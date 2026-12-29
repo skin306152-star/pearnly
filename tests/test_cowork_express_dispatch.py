@@ -1926,7 +1926,7 @@ class Ledger(unittest.TestCase):
                     continue
                 self.assertEqual((row.status, row.result_unknown, row.reason, attempt.status, lock.holder), ("manual", 1, self.ledger.WROTE_ELSEWHERE, "unknown", None))
                 self.assertFalse(getattr(row, "external_docnum", None))
-                self.assertEqual(json.loads(attempt.response_json)["meta"]["wrote_elsewhere"], {"book": wrote or "", "docnum": "HP0000334"})
+                self.assertEqual(json.loads(attempt.response_json)["meta"]["wrote_elsewhere"], {"book": wrote or "", "docnum": "HP0000334", "absent": wrote == r"S:\B"})
                 self.assertTrue(result["kept_unknown"])
                 self.assertEqual(queue_contracts.ack_response(result)["status"], "success")   # 电脑那边照常收尾，不重录
                 with mock.patch.object(self.ledger, "lost_attempts", return_value=1):
@@ -1959,24 +1959,25 @@ class Ledger(unittest.TestCase):
             with self.subTest(there=there, payload=payload):
                 row = Record(name="CWP-1", status="leased", wire_attempt=1, branch="legacy", failure_count=0, fence=1, result_unknown=0, history="H-1", connection="CONN",
                              account_key="k2", written_by_device=A, active_attempt="AT", reason="", payload_json=payload)
-                with mock.patch.object(self.ledger.frappe, "log_error", mock.Mock(), create=True), mock.patch.object(self.ledger, "_written_earlier"):
+                with mock.patch.object(self.ledger.frappe, "log_error", mock.Mock(), create=True), mock.patch.object(self.ledger, "_written_earlier"), \
+                        mock.patch.object(self.ledger.account_pool, "canonical", lambda connection, device, path: {r"S:\A": "k1"}.get(path, ""), create=True):
                     result, row, _attempt, _lock = self._half({"operator": {"batch": "T1", **({"written_in": there} if there else {})}}, outcome="needs_review", row=row,
                                                               error="[OPERATOR_COMPANY_MISMATCH] already entered")
                 self.assertEqual((row.status, row.reason == self.ledger.WROTE_ELSEWHERE), ("manual", asked))
                 if asked:
                     reply = queue_contracts.ack_response(result)
                     self.assertEqual((reply["status"], reply["stage"]), ("manual", "needs_review"))
-                    self.assertEqual(self.ledger.written_book.told(json.loads(row.response_json)["meta"]), {"docnum": "HP0000334", "book": r"S:\A"})
+                    self.assertEqual(self.ledger.written_book.told(json.loads(row.response_json)["meta"]), {"docnum": "HP0000334", "book": r"S:\A", "absent": True})
 
     def test_what_a_person_is_told_about_the_document_in_the_other_account_set(self):
         """两产品的 ``status`` 都从存下的回执取：单号与账套写目录的最后两级；说不全的不写。"""
         told = self.ledger.written_book.told
         for book, said in (("\\\\srv\\d$\\ACCOUNT\\69EXP\\TEST", "69EXP\\TEST"), ("S:\\69EXP\\TEST\\", "69EXP\\TEST"), ("S:/69EXP/TEST", "69EXP\\TEST")):
-            self.assertEqual(told({"wrote_elsewhere": {"book": book, "docnum": "HP1"}}), {"docnum": "HP1", "book": said})
+            self.assertEqual(told({"wrote_elsewhere": {"book": book, "docnum": "HP1"}}), {"docnum": "HP1", "book": said, "absent": False})
         for found in ({}, None, {"wrote_elsewhere": {"book": "", "docnum": "HP1"}}, {"wrote_elsewhere": {"book": "S:\\A", "docnum": ""}}, {"wrote_elsewhere": "x"}):
             self.assertEqual(told(found), {})
         _result, row, _attempt, _lock = self._wrote(r"S:\B")
-        self.assertEqual(told(json.loads(row.response_json)["meta"]), {"docnum": "HP0000334", "book": r"S:\B"})   # 票上那条记录就取得到
+        self.assertEqual(told(json.loads(row.response_json)["meta"]), {"docnum": "HP0000334", "book": r"S:\B", "absent": True})   # 票上那条记录就取得到
 
     def test_the_way_the_account_set_was_written_when_it_was_handed_over_still_counts(self):
         """领单以后心跳报上文件号、规范键变了：回执说的正是派单时发给它的那个写法，就是要写的那本。"""

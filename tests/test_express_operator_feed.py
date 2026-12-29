@@ -581,9 +581,9 @@ class ProjectionTests(unittest.TestCase):
         # ERP 单据上记的是写账通道的码，同样不算失败（12-23 真机：写成「失败 1 张：需要处理」）
         self.assertEqual(said("attention", [_doc(1, "not_done", "cc_desktop.result_unknown")]), "结果不明 1 张")
         # 录进了另一本账套的（D-252）：步骤行、待答卡、结果卡、报告都写明录进了哪本、几号；没有的不多写
-        self.feed._ = lambda text, lang=None: {**words, "operator.wrote_elsewhere": "已录入账套 {1}，单号 {0}"}.get(text, text)
-        gone = _doc(1, "not_done", "push.result_unknown", blocked_by="in: HP0000334 · 69EXP\\TEST")
-        line = "已录入账套 69EXP\\TEST，单号 HP0000334"
+        self.feed._ = lambda text, lang=None: {**words, "operator.wrote_elsewhere": "已录入账套 {1}，单号 {0}", "operator.not_in_the_selected_book": "所选账套中没有此单"}.get(text, text)
+        gone = _doc(1, "not_done", "push.result_unknown", blocked_by="only in: HP0000334 · 69EXP\\TEST")
+        line = "已录入账套 69EXP\\TEST，单号 HP0000334 · 所选账套中没有此单"
         shown = self.project(_task("attention", [gone]))
         steps = [json.loads(event["content"][0]["text"]) for event in shown if event["type"] == "agent.tool_result" and "elsewhere" in str(event["content"])]
         self.assertEqual([step["elsewhere"] for step in steps], [line])
@@ -591,6 +591,8 @@ class ProjectionTests(unittest.TestCase):
         self.assertTrue(card["input"]["docs"][0]["reason_text"].endswith(line))
         self.assertEqual(self.feed.report_rows(_task("attention", [gone]), self.feed._)[1][5], line)
         self.assertNotIn("elsewhere", str(self.project(_task("attention", [_doc(1, "not_done", "push.result_unknown")]))))
+        # 认不出是不是所选的那本：只说录进了哪本，不说所选的那本里没有
+        self.assertEqual(self.feed.wrote_elsewhere({**gone, "blocked_by": "in: HP0000334 · 69EXP\\TEST"}), "已录入账套 69EXP\\TEST，单号 HP0000334")
         # 同一栏排队时记「被哪张、谁家的单挡着」：没清掉也不能把对方写成账套
         self.assertEqual(self.feed.wrote_elsewhere(_doc(1, "not_done", "push.result_unknown", blocked_by="IV0000009 · บริษัท ก")), "")
         shown = self.project(_task("attention", [_doc(1, "not_done", "cc_desktop.result_unknown")]))
@@ -1098,7 +1100,7 @@ class LifecycleTests(unittest.TestCase):
         # 录进了另一本账套的（D-252）：结果卡同样写明哪本、几号
         self.state["statuses"] = {"H-5": {"state": "not_done", "reason": "cc_desktop.result_unknown", "elsewhere": {"docnum": "HP0000334", "book": "69EXP\\TEST"}}}
         self.tasks.settle(name)
-        self.feed._ = lambda text, lang=None: {"operator.wrote_elsewhere": "已录入账套 {1}，单号 {0}"}.get(text, text)
+        self.feed._ = lambda text, lang=None: {"operator.wrote_elsewhere": "已录入账套 {1}，单号 {0}", "operator.not_in_the_selected_book": "所选账套中没有此单"}.get(text, text)
         self.assertTrue(self.feed.outcomes(f"op_{name}", ["H-5"])["H-5"]["reason_text"].endswith("已录入账套 69EXP\\TEST，单号 HP0000334"))
         self.state["frappe"].session.user = "b@example.com"
         self.assertEqual(self.feed.outcomes(f"op_{name}", ids), {})

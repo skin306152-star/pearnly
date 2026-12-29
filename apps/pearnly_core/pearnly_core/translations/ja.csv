@@ -625,6 +625,7 @@ Not enough stock,在庫が足りません
 Not enough storage space. The export could not be created.,保存容量が不足しているため、エクスポートファイルを作成できませんでした。
 Not found,見つかりません
 Not in the account set yet,会計データにまだありません
+Not in the selected account set,選択した会計データにこの伝票はありません
 Not linked,未連携
 Not permitted,権限がありません
 Not posted,記帳されていません
@@ -1796,6 +1797,7 @@ operator.end.result_unknown,結果不明 {0} 件
 operator.end.stopped,停止しました
 operator.left_empty.retry,再試行
 operator.left_empty.void,取消
+operator.not_in_the_selected_book,選択した会計データにこの伝票はありません
 operator.report.column.number,Express 番号
 operator.report.column.party,取引先
 operator.report.column.reason,理由

@@ -625,6 +625,7 @@ Not enough stock,สต็อกไม่พอ
 Not enough storage space. The export could not be created.,พื้นที่จัดเก็บไม่เพียงพอ ไม่สามารถสร้างไฟล์ส่งออกได้
 Not found,ไม่พบ
 Not in the account set yet,ยังไม่มีในชุดบัญชี
+Not in the selected account set,ไม่มีเอกสารนี้ในชุดบัญชีที่เลือก
 Not linked,ยังไม่ผูก
 Not permitted,ไม่ได้รับอนุญาต
 Not posted,ยังไม่บันทึกบัญชี
@@ -1796,6 +1797,7 @@ operator.end.result_unknown,ไม่ทราบผล {0} ใบ
 operator.end.stopped,หยุดแล้ว
 operator.left_empty.retry,ลองใหม่
 operator.left_empty.void,ยกเลิก
+operator.not_in_the_selected_book,ไม่มีเอกสารนี้ในชุดบัญชีที่เลือก
 operator.report.column.number,เลขที่ใน Express
 operator.report.column.party,คู่ค้า
 operator.report.column.reason,สาเหตุ

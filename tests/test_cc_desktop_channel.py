@@ -725,7 +725,7 @@ class Queue(Base):
                     self.assertEqual(jobs.find_by_name(job)["status"], "manual")
                     self.assertEqual(self.lease(self.office)["jobs"], [])
                     kept = json.loads(fake.STATE.db.table(documents.JOB)[job]["meta_json"])
-                    self.assertEqual(kept["wrote_elsewhere"], {"book": wrote or "", "docnum": "HP0000334"})
+                    self.assertEqual(kept["wrote_elsewhere"], {"book": wrote or "", "docnum": "HP0000334", "absent": wrote == PATH})
 
     def test_a_person_who_said_it_was_not_entered_is_not_overruled_by_the_other_account_set(self):
         self.two_books("1.12.79")
@@ -807,7 +807,7 @@ class Queue(Base):
         self.assertEqual((reply["status"], reply["stage"]), ("manual", "needs_review"))
         found = jobs.find_by_name(job)
         self.assertEqual((found["status"], found["reason"], found["outlet"]), ("manual", jobs.LOST, unknown_rules.ASK))
-        self.assertEqual(json.loads(fake.STATE.db.table(documents.JOB)[job]["meta_json"])["wrote_elsewhere"], {"book": PATH, "docnum": "HP0000334"})
+        self.assertEqual(json.loads(fake.STATE.db.table(documents.JOB)[job]["meta_json"])["wrote_elsewhere"], {"book": PATH, "docnum": "HP0000334", "absent": True})
 
     def test_only_an_operator_receipt_that_says_where_and_which_number_is_asked_about(self):
         """说不全在哪本、几号的，和直写的，照原来的收：不记成「录进了另一本」。"""

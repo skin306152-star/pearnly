@@ -624,6 +624,7 @@ Not enough stock,Not enough stock
 Not enough storage space. The export could not be created.,Not enough storage space. The export could not be created.
 Not found,Not found
 Not in the account set yet,Not in the account set yet
+Not in the selected account set,Not in the selected account set
 Not linked,Not linked
 Not permitted,Not permitted
 Not posted,Not posted
@@ -1794,6 +1795,7 @@ operator.end.result_unknown,{0} with result unknown
 operator.end.stopped,Stopped
 operator.left_empty.retry,Retry
 operator.left_empty.void,Void
+operator.not_in_the_selected_book,Not in the selected account set
 operator.report.column.number,Express no.
 operator.report.column.party,Party
 operator.report.column.reason,Reason

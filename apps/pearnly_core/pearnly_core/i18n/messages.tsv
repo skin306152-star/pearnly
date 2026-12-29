@@ -1005,6 +1005,7 @@ Voided {0}	已作废 {0}	ยกเลิก {0} แล้ว	取消済み {0}	op
 Needs handling	需要处理	ต้องดำเนินการ	対応が必要	operator.report.reason.unknown
 Result unknown	结果不明	ไม่ทราบผล	結果不明	operator.report.reason.result_unknown
 Entered in account set {1} as {0}	已录入账套 {1}，单号 {0}	บันทึกในชุดบัญชี {1} เลขที่ {0}	会計データ {1} に番号 {0} で登録済み	operator.wrote_elsewhere
+Not in the selected account set	所选账套中没有此单	ไม่มีเอกสารนี้ในชุดบัญชีที่เลือก	選択した会計データにこの伝票はありません	operator.not_in_the_selected_book
 Party not in Express	Express 中没有此对方	ไม่มีคู่ค้านี้ใน Express	Express に取引先がありません	operator.report.reason.party_missing
 Item not in Express	Express 中没有此物料	ไม่มีสินค้านี้ใน Express	Express に品目がありません	operator.report.reason.item_missing
 Warehouse not in Express	Express 中没有此仓库	ไม่มีคลังนี้ใน Express	Express に倉庫がありません	operator.report.reason.warehouse_missing

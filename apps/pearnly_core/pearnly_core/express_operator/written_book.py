@@ -21,7 +21,8 @@ from pearnly_core.express_rules.targets.identity import normalize_express_accoun
 
 ELSEWHERE = "wrote_elsewhere"   # 服务端存下的：``{"book", "docnum"}``，那张录进了哪本、几号。不叫 ``maybe_written``：那是给人核对要写的那本用的单号
 SWITCHES_FROM = (1, 12, 79)    # 从这一版起，换了账套会重开 Express、按新的那本录。1.12.78 只有测试包，不带这次修复，照旧版算
-# 光看版本号不够：退回包是旧代码改个更大的版本号（历来编 1.12.90）。它报的最高载荷版本还是旧的（1.12.49 = 26），两样都够才算
+# 光看版本号不够：退回包是旧代码改个更大的版本号（历来编 1.12.90）。它报的最高载荷版本还是旧的（1.12.49 = 26），两样都够才算。
+# 以后谁用 1.12.79 以前的代码出退回包、又把载荷上限抬到 31，这道就失效：先把 D-252 的桌面端修复带上
 SWITCHES_PAYLOAD = 31
 KEEP_SECONDS = 30 * 24 * 3600  # 记多久；查以前的写账记录也只看这么久（任务 7 天没动静就失效）
 EARLIER_MAX = 50
@@ -102,6 +103,13 @@ def elsewhere(meta: Any, docnum: Any) -> dict:
     return {"book": str(there.get(META) or operator.get(META) or ""), "docnum": str(there.get("docnum") or docnum or "")[:40]}
 
 
+def noted(meta: Any, docnum: Any, book: str, canonical: Callable[[str], str]) -> dict:
+    """录错本的那张要存下的：:func:`elsewhere`，加 ``absent``：确实认得出是另一本，要写的那本（``book``）里就没有它。写法认不出的可能正是那本，不说没有。"""
+    where = elsewhere(meta, docnum)
+    seen = str(canonical(where["book"]) or "") if where["book"] else ""
+    return {**where, "absent": bool(seen) and seen != str(book)}
+
+
 def kept_out(meta: Any, payload: Any) -> bool:
     """失败回执里说这张在另一本已经录过、所以这次没录（``meta.operator.written_in``）：同录错本的，记「结果不明」、写明在哪本问人。不当成普通的
     「公司不符」：那种给【继续】，点了又原样拦一次（D-252）。"""
@@ -110,11 +118,11 @@ def kept_out(meta: Any, payload: Any) -> bool:
 
 
 def told(meta: Any) -> dict:
-    """存下的回执 meta 里录进了另一本的那张 → 给人看的 ``{"docnum", "book"}``（账套写目录的最后两级，会计认得的那个名字）；没有、说不全回空。"""
+    """存下的回执 meta 里录进了另一本的那张 → 给人看的 ``{"docnum", "book", "absent"}``（账套写目录的最后两级，会计认得的那个名字）；没有、说不全回空。"""
     found = meta.get(ELSEWHERE) if isinstance(meta, Mapping) else None
     if not isinstance(found, Mapping) or not found.get("book") or not found.get("docnum"):
         return {}
-    return {"docnum": str(found["docnum"]), "book": "\\".join([part for part in str(found["book"]).replace("/", "\\").split("\\") if part][-2:])}
+    return {"docnum": str(found["docnum"]), "absent": found.get("absent") is True, "book": "\\".join([part for part in str(found["book"]).replace("/", "\\").split("\\") if part][-2:])}
 
 
 def misplaced(meta: Any, payload: Any, device: str, book: str, canonical: Callable[[str], str], earliest: Callable[[str], str]) -> bool:
@@ -131,4 +139,4 @@ def misplaced(meta: Any, payload: Any, device: str, book: str, canonical: Callab
     return seen != str(book) if seen else _moved(payload, device, book, earliest)
 
 
-__all__ = ["EARLIER_MAX", "ELSEWHERE", "KEEP_SECONDS", "META", "earliest_of", "elsewhere", "handed", "kept_out", "misplaced", "stays_on_first", "told"]
+__all__ = ["EARLIER_MAX", "ELSEWHERE", "KEEP_SECONDS", "META", "earliest_of", "elsewhere", "handed", "kept_out", "misplaced", "noted", "stays_on_first", "told"]

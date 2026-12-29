@@ -158,9 +158,14 @@ def next_step(raw) -> str:
 
 def wrote_elsewhere(row, translate=None) -> str:
     """结果不明、却录进了另一本账套的那张：录进了哪本、几号（`tasks._refresh` 记的）。人要去那一本作废它（D-252）；别的回空。"""
-    noted = str(_get(row, "blocked_by") or "")
-    docnum, _sep, book = noted.removeprefix(contracts.WROTE_IN).partition(" · ") if noted.startswith(contracts.WROTE_IN) else ("", "", "")
-    return (translate or _)("operator.wrote_elsewhere").format(docnum, book) if book and _get(row, "state") == "not_done" and result_unknown(row) else ""
+    noted, say = str(_get(row, "blocked_by") or ""), translate or _
+    mark = next((mark for mark in (contracts.WROTE_ONLY_IN, contracts.WROTE_IN) if noted.startswith(mark)), "")
+    docnum, _sep, book = noted.removeprefix(mark).partition(" · ") if mark else ("", "", "")
+    if not book or _get(row, "state") != "not_done" or not result_unknown(row):
+        return ""
+    # 所选的那本里没有它也写明：只看「已录入」会去点【已入账】，这张就在没有它的那本里记成功
+    absent = [say("operator.not_in_the_selected_book")] if mark == contracts.WROTE_ONLY_IN else []
+    return " · ".join([say("operator.wrote_elsewhere").format(docnum, book), *absent])
 
 
 def left_behind(row) -> str:

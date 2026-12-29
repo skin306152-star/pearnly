@@ -927,7 +927,7 @@ def _late_partial(doc, request, success) -> bool:
 def _misplaced(doc, request, told, answered) -> dict:
     """代录报写成了、录进的却是另一本（`express_operator.written_book`，D-252）：要写的那本里没有它。不记成功：结果不明、直接问人，不再交给电脑
     （它会照本机记的再报一次成功）。人已经核对过的照人说的。实际录进哪本、单号留在回执里，另记一条错误日志，那张要人去作废。"""
-    where = written_book.elsewhere(told, request["express_docnum"])
+    where = written_book.noted(told, request["express_docnum"], doc.book_key, lambda path: books.canonical(doc.lease_device or doc.last_device, path))
     frappe.log_error(title="Express operator document written into another account set",
                      message=f"{doc.name} {doc.source_doctype}:{doc.source_name} wanted {doc.book_key} wrote {where['book'] or '?'} docnum {where['docnum'] or '-'}")
     if not answered:

@@ -625,6 +625,7 @@ Not enough stock,库存不够
 Not enough storage space. The export could not be created.,存储空间不足，导出文件生成失败。
 Not found,未找到
 Not in the account set yet,账套中未建
+Not in the selected account set,所选账套中没有此单
 Not linked,未绑定
 Not permitted,没有权限
 Not posted,没有入账
@@ -1796,6 +1797,7 @@ operator.end.result_unknown,结果不明 {0} 张
 operator.end.stopped,已停止
 operator.left_empty.retry,重试
 operator.left_empty.void,作废
+operator.not_in_the_selected_book,所选账套中没有此单
 operator.report.column.number,Express 单号
 operator.report.column.party,对方
 operator.report.column.reason,原因
