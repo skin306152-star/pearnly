@@ -40,7 +40,7 @@ def test_picking_a_book_on_a_drive_root_finds_the_drive_root_as_its_data_root(mo
     book = "Z:\\NLT2565"
     assert parent_of(book) == "Z:\\"
     counts = {"Z:\\": 1}
-    monkeypatch.setattr(express_machine, "sccomp_company_count", lambda p: counts.get(p, 0) if p != book else 0)
+    monkeypatch.setattr("companion.express_locate.sccomp_company_count", lambda p: counts.get(p, 0) if p != book else 0)
     from companion.scan_pace import GATE
 
     monkeypatch.setattr(GATE, "reachable", lambda _p: True)

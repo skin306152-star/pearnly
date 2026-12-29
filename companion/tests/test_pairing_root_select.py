@@ -209,6 +209,27 @@ def test_changing_the_machine_root_updates_every_member_and_keeps_what_still_fit
     assert [cfg.bearer_token for cfg in (first, second, third)] == ["exp_a_1", "exp_b_2", "exp_c_3"]
 
 
+def test_a_member_whose_year_is_held_open_keeps_it_when_places_change(tmp_path, monkeypatch):
+    """D-242：登记表正被占着，核不了成员原来的账套在不在：同暂时访问不到的一样，主根、账套、科目都不动，不把主根换成另一年。"""
+    held, other = tmp_path / "69EXP", tmp_path / "70EXP"
+    _registry(held, 1)
+    _registry(other, 1)
+    store = ProfileStore.load(tmp_path / "c.json", protector=_Protector())
+    _member(store, "exp_a_1", str(held), str(held / "DAT"), revenue="4999")
+
+    def unreadable(root, include_details=True):
+        if str(root) == str(held):
+            raise PermissionError(13, "sharing violation")
+        return []
+
+    monkeypatch.setattr(gui_pairing, "probe_account_sets", unreadable)
+    monkeypatch.setattr(gui_pairing, "registry_shut", lambda root: str(root) == str(held), raising=False)
+    gui_pairing.apply_roots(store, [str(other), str(held)])
+    kept = store.runtime_config(store.profiles[0].profile_id)
+    assert (kept.express_root, kept.account_dir, kept.revenue_acc) == (str(held), str(held / "DAT"), "4999")
+    assert list(kept.authorized_roots) == [str(other), str(held)]
+
+
 def test_a_member_whose_account_set_is_gone_keeps_it_instead_of_taking_another_real_one(tmp_path, monkeypatch):
     """11-06 测试机：去掉所选账套所在的位置后，CC 把成员自动换成了新位置里第一本账套（S 盘一本真实客户的账）。现在原样留着所选，
     不去读新位置里有哪些账套来挑，也不读它的默认科目；主根与授权名单照样换成新的。"""

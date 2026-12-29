@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Iterable, List, Optional
 
 from .account_probe import AccountSet, probe_account_sets, probe_default_accounts
-from .express_locate import _deep_scan, _scan_exp_roots, candidate_roots, sccomp_company_count, sccomp_path
+from .express_locate import _deep_scan, _scan_exp_roots, candidate_roots, is_year_folder, registry_shut, sccomp_company_count, sccomp_path
 from .logger import get_logger
 from .pairing import ACCOUNT_MAP_KEYS
 
@@ -49,13 +49,13 @@ def root_identity(root: str):
 
 
 def rank_roots(candidates: Iterable[str]):
-    """有效数据根（有登记表）去重后按年度新→旧、公司多→少排：[(根, 公司数)]。"""
+    """有效数据根（有登记表）去重后按年度新→旧、公司多→少排：[(根, 公司数)]；登记表在、这会儿打不开的也算，公司数记 0（D-242）。"""
     seen, roots = set(), []
     for candidate in candidates:
         if not norm_root(candidate):
             continue
         company_count = sccomp_company_count(candidate)
-        if company_count <= 0:
+        if company_count <= 0 and not registry_shut(candidate):
             continue
         identity = root_identity(candidate)
         if identity in seen:
@@ -67,11 +67,11 @@ def rank_roots(candidates: Iterable[str]):
 
 
 def pick_default(roots) -> str:
-    """默认数据根：最新的、公司数够多的那一年（次年刚建、几乎空的不选）。"""
+    """默认数据根：最新的、公司数够多的那一年（次年刚建、几乎空的不选）；都不够多就取第一个读得开的。"""
     for root, company_count in roots:
         if company_count >= _DEFAULT_MIN_COMPANIES:
             return root
-    return roots[0][0]
+    return next((root for root, company_count in roots if company_count > 0), roots[0][0])
 
 
 def express_members(store) -> list:
@@ -278,9 +278,9 @@ def places_roots(places: Iterable[str], *, seconds: float = PICK_SECONDS) -> Lis
     for place in places:
         if not GATE.reachable(place):
             continue
-        if sccomp_company_count(place) > 0:
+        if is_year_folder(place):
             found.append(place)
-        elif parent_of(place) and sccomp_company_count(parent_of(place)) > 0:
+        elif parent_of(place) and is_year_folder(parent_of(place)):
             found.append(trim_root(parent_of(place)))  # 选的是某一本账套
         else:
             deep.append(place)
@@ -337,11 +337,12 @@ def apply_roots(store, roots: List[str], offline: Iterable[str] = ()) -> int:
     就一个都不改。服务端在下一次心跳拿到新的账套与数据根，不用重新配对。
 
     ``offline``：其中暂时访问不到、只是保留授权的数据根（:func:`rescan_roots`）：不去读它们的登记表；成员的主数据根就是
-    其中之一时它的账套、科目原样不动（核不了，不当作「不在了」换掉）。
+    其中之一时它的账套、科目原样不动（核不了，不当作「不在了」换掉）。登记表这会儿打不开的同样核不了，一样对待（D-242）。
     """
     if not roots:
         raise ValueError("no Express data root")
-    offline = [root for root in offline or ()]
+    offline = list(offline or ())
+    offline += [root for root in roots if root not in offline and registry_shut(root)]
     reachable = [root for root in roots if not any(same_root(root, away) for away in offline)]
     listed: dict = {}
 

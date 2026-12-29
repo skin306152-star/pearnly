@@ -143,7 +143,7 @@ def _signature(roots: list[str], account_dir: str, with_chart: bool) -> tuple:
 def _discover(roots: list[str], places) -> list[str]:
     """在「Express 位置」下面重新找年度文件夹(新建的 71EXP 等,express_places,用户 10-24:不再整台电脑、局域网去搜);
     同一份登记表经映射盘和共享路径各见一次的只算一次。"""
-    from .express_locate import sccomp_company_count
+    from .express_locate import is_year_folder
     from .express_machine import places_roots
 
     known = {_norm(root) for root in roots}
@@ -154,7 +154,7 @@ def _discover(roots: list[str], places) -> list[str]:
         stamp = _sccomp_stamp(root) if root else None
         if not root or _norm(root) in known or stamp is None or stamp in stamps:
             continue
-        if sccomp_company_count(root) <= 0:
+        if not is_year_folder(root):
             continue
         known.add(_norm(root))
         stamps.add(stamp)

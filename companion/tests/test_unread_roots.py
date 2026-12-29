@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import builtins
 import os
 import time
 from pathlib import Path
@@ -15,7 +16,7 @@ from pathlib import Path
 import dbf
 import pytest
 
-from companion import express_locate, master_refresh, projection_refresh, scan_pace
+from companion import express_locate, express_machine, master_refresh, projection_refresh, scan_pace
 from test_account_index import _bump, _complete, _data_root, _isinfo
 
 
@@ -91,6 +92,14 @@ class _Locked:
             return real(table, *args, **kwargs)
 
         monkeypatch.setattr(dbf.Table, "open", opening)
+        plain = builtins.open
+
+        def reading(file, *args, **kwargs):
+            if self.on and str(file).lower() == target:
+                raise PermissionError(13, "sharing violation")
+            return plain(file, *args, **kwargs)
+
+        monkeypatch.setattr(express_locate, "open", reading, raising=False)
 
 
 def test_a_server_out_of_reach_keeps_its_account_sets(books, monkeypatch):
@@ -320,3 +329,33 @@ def test_three_stalls_on_one_server_never_shorten_the_list_and_it_catches_up_by_
     for member in members:
         look(member)
     assert [look(member) for member in members] == [codes | {"NEW"} for codes in full]
+
+
+def test_a_place_whose_registry_is_held_open_is_still_a_year_folder(tmp_path, monkeypatch):
+    """D-242（真机 CF-6）：头一次连站时一个位置的登记表正被 Express 占着，找位置就把它当成「没有账套」丢掉：不进授权、也不算没读成，
+    剩下的那一处被当成整份名单报。选的是它自己、它的上一级、它里面的一本，都要认出来；读得开而不是登记表的照旧不认。"""
+    old, new = _data_root(tmp_path / "69EXP", ["X"]), _data_root(tmp_path / "70EXP", ["A"])
+    junk = tmp_path / "BAD" / "secure"
+    junk.mkdir(parents=True)
+    (junk / "SCCOMP.DBF").write_bytes(b"not a table")
+    lock = _Locked(monkeypatch, new / "secure" / "SCCOMP.DBF")
+    for places in ([str(old), str(new)], [str(tmp_path)], [str(old), str(new / "A")]):
+        assert express_machine.places_roots(places) == [str(old), str(new)]   # 默认的主根取读得开的
+    assert express_machine.places_roots([str(junk.parent)]) == []
+    assert express_machine.places_roots([str(new)]) == [str(new)]             # 只有它一个也认
+    lock.on = False
+    assert express_machine.places_roots([str(old), str(new)]) == [str(new), str(old)]
+
+
+def test_a_held_place_found_during_a_scan_counts_as_unread_and_is_read_once_it_is_free(tmp_path, monkeypatch):
+    """同上，走到名单那一层：扫描途中在位置下找到的占着的年度，记成没读成、记进授权名单；放开后下一遍读进来。"""
+    old, new = _data_root(tmp_path / "69EXP", ["X"]), _data_root(tmp_path / "70EXP", ["A"])
+    lock = _Locked(monkeypatch, new / "secure" / "SCCOMP.DBF")
+    ask = {"discover": (str(tmp_path),)}
+    payload, version = _complete(old, old / "X", **ask)
+    assert payload["unread_roots"] == [str(new)] and payload["roots"] == [str(old), str(new)]
+    assert projection_refresh.gaps(payload, payload["account_sets"], []) == [str(new)]
+    lock.on = False
+    master_refresh.rescan_soon()
+    payload, _version = _complete(old, old / "X", newer_than=version, authorized_roots=[str(new)])
+    assert sorted(row["code"] for row in payload["account_sets"]) == ["A", "X"] and "unread_roots" not in payload
