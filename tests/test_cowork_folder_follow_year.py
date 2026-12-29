@@ -894,7 +894,30 @@ class ChosenBookAwayTests(Base):
         self.choose(T9, paths=(T9,))
         self.assertEqual(self.send(self.rule(), self.ticket("H3", date(2025, 6, 30)))["account_set"], _key(T9))
         self.assertEqual(len(self.years()), 2)          # 没有分店号的那一项还在：别的分店照旧认它
-        self.assertEqual(policy_rules.current_book_years(self.years(), f"tax:{TAX}", "00001", "C1"), [("2025-01-01", _key(T8))])
+        self.assertEqual(policy_rules.current_book_years(self.years(), f"tax:{TAX}", "00001", "C1", "2025-06-30"), [("2025-01-01", _key(T8))])
+
+    def test_choosing_again_replaces_the_answer_kept_without_a_branch(self):
+        """第五轮复审（12-29）：T8 报分店号、T9 不报。T8 不见时改选了 T9（没有分店号）；两本都回来又选 T8；T8 再不见：停下，不写 T9。"""
+        catalog = self.catalog
+        books = lambda: [{**item, "branch": "" if _key(item["key"]) == _key(T9) else item["branch"]} for item in tasks.books_of(self.company, "C1")]
+
+        def answer(book):
+            found = current_book.answer("WS1", f"tax:{TAX}", "2025-06-30", books(), _key(book), current_book.listed_of(books()), books())
+            self.record(found)
+
+        catalog(T9)
+        answer(T9)
+        self.assertEqual(self.years(), {f"current_book_year|tax:{TAX}||C1|2025-01-01": "|" + _key(T9)})
+        catalog(T8, T9)
+        answer(T8)
+        self.assertEqual([value.partition("|")[2] for value in self.years().values()], [_key(T8)])
+        catalog(T9)
+        self.assertEqual(current_book.pick("WS1", f"tax:{TAX}", "2025-06-30", books(), current_book.listed_of(books()))[0].get("away"), _key(T8))
+
+    def test_a_choice_without_a_branch_still_counts_on_days_the_branchs_own_one_does_not_cover(self):
+        stored = {f"current_book_year|tax:{TAX}||C1|2025-04-01": "|t8", f"current_book_year|tax:{TAX}|00000|C1|2025-01-01": "|t9"}
+        years = lambda day: sorted(book for _start, book in policy_rules.current_book_years(stored, f"tax:{TAX}", "00000", "C1", day))
+        self.assertEqual((years("2025-06-30"), years("2026-02-01")), (["t9"], ["t8", "t9"]))
 
     def test_this_years_choice_made_elsewhere_comes_before_last_years_made_here(self):
         table = frappe.db.tables["Cowork Workspace"]["WS1"]

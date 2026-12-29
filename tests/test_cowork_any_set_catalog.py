@@ -805,6 +805,20 @@ class DeviceRouting(unittest.TestCase):
         self.assertNotIn("catalog_state", self.ask())
         self.assertTrue(refresh.full_catalog(pool.facts("CONN", KEYS["DEMO02"])["_catalog_version"]))
 
+    def test_an_older_computer_that_reports_a_shorter_list_makes_it_incomplete_again(self):
+        self.version = "1.12.78"
+        self.beat(self.a)
+        self.ask()
+        self.read(self.a, {**self.NEW, "products": [*self.NEW["products"], {"code": "P2", "name": "Far", "kind": "stock", "unit": "กล"}]})
+        self.assertNotIn("catalog_state", self.ask())
+        self.version = "1.12.49"
+        self.beat(self.b)
+        self.now += timedelta(minutes=31)
+        refresh.create(self.doc, "account_set", KEYS["DEMO02"], state.scope(KEYS["DEMO02"], "express")[2],
+                       actor="", identity="R-E", signature="e", now=self.now - timedelta(minutes=1))
+        self.read(self.b, self.OLD)
+        self.assertEqual(self.ask()["catalog_state"], "reading")
+
     def test_a_list_read_without_the_unit_table_is_not_taken_as_complete(self):
         self.old_read()
         self.version = "1.12.78"

@@ -108,22 +108,24 @@ def _catalog_notes(doc, account, values, member, asked):
     """这次带了物料目录 → ``(要落的主档, 附注)``：记下是哪一版报的（D-235）。``asked``：请它按账套读的那次。
 
     - 新版：有库存品却没有单位表、或请它读的这次物料没落下（读回是空的先不认）：记「没读全」，按读不到处理，过一阵再读；
-    - 旧版（一新一旧两台轮流报）：盖不掉新版读到的单位，按码接着用原来的；带来了原来没有的库存品，就说不出它的单位，去掉附注让新版重读。"""
-    rows = values.get('reported_products')
+    - 旧版（一新一旧两台轮流报）：盖不掉新版读到的单位，按码接着用原来的；带来了原来没有的库存品（说不出它的单位），
+      或原来有的库存品没报来（旧版只报前两万条），去掉附注让新版重读。"""
+    rows, full = values.get('reported_products'), refresh.full_catalog(member.version)
+    if not isinstance(rows, list):   # 只带科目表的心跳（每拍）：不多读一次账套资料
+        return values, {pool.CATALOG_VERSION: pool.CATALOG_PARTIAL + member.version} if full and asked else {}
     before = pool.facts(doc.name, account) or {}
-    if refresh.full_catalog(member.version):
-        if not isinstance(rows, list):
-            return values, {pool.CATALOG_VERSION: pool.CATALOG_PARTIAL + member.version} if asked else {}
+    if full:
         units = values.get('reported_units') if 'reported_units' in values else before.get('reported_units')
         whole = bool(units) or not any(isinstance(row, dict) and row.get('kind') == 'stock' for row in rows)
         return values, {pool.CATALOG_VERSION: ('' if whole else pool.CATALOG_PARTIAL) + member.version}
-    if not isinstance(rows, list) or not refresh.full_catalog(before.get('_catalog_version')):
+    if not refresh.full_catalog(before.get('_catalog_version')):
         return values, {}
     known = {row.get('code'): row for row in before.get('reported_products') or [] if isinstance(row, dict)}
     kept = [{**{key: known[row['code']][key] for key in UNIT_KEYS if key in known[row['code']]}, **row}
             if isinstance(row, dict) and row.get('code') in known else row for row in rows]
-    fresh = any(isinstance(row, dict) and row.get('kind') == 'stock' and (known.get(row.get('code')) or {}).get('kind') != 'stock' for row in rows)
-    return {**values, 'reported_products': kept}, {pool.CATALOG_VERSION: ''} if fresh else {}
+    stock = {row.get('code') for row in rows if isinstance(row, dict) and row.get('kind') == 'stock'}
+    changed = stock != {code for code, row in known.items() if row.get('kind') == 'stock'}
+    return {**values, 'reported_products': kept}, {pool.CATALOG_VERSION: ''} if changed else {}
 
 
 def _held_observation(doc, account, observation, held):

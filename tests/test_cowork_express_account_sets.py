@@ -563,6 +563,21 @@ class Facts(Base):
         self.assertFalse(pool.add_units("CONN", key, ["XX"]))            # 读回过的不动
         self.assertFalse(pool.add_units("CONN", "nowhere", ["ชน"]))
 
+    def test_a_material_created_by_an_older_desktop_makes_the_list_incomplete_again(self):
+        """D-235：旧版的回执不带新物料的单位：目录不能还算读全了。带了单位的、不是库存品的不变。"""
+        self.a.report(body(row(r"S:\X\B", r"S:\X", uid="u1"), selected=r"S:\X\B",
+                           catalog={"products": [{"code": "P1", "name": "a", "kind": "stock", "unit": "กล"}], "customers": []}), NOW)
+        key, target = r"\\acc-01\s$\x\b", {"account_set": r"\\acc-01\s$\x\b", "root_key": r"\\acc-01\s$\x"}
+        customer = {"customers": [{"code": "C1", "name": "c"}]}
+        for number, (new, left) in enumerate(((customer, "1.12.78"), ({"products": [{"code": "N1", "name": "n", "kind": "non_stock"}]}, "1.12.78"),
+                                              ({"products": [{"code": "P2", "name": "b", "kind": "stock", "unit": "ชน"}]}, "1.12.78"),
+                                              ({"products": [{"code": "P3", "name": "c", "kind": "stock"}]}, ""))):
+            with self.subTest(number=number):
+                pool.set_fact_notes("CONN", key, {pool.CATALOG_VERSION: "1.12.78", "other": "kept"})
+                self.assertEqual(stock_effects.add_new_masters("CONN", target, new)["state"], "applied")
+                self.assertEqual(pool.facts("CONN", key)["_catalog_version"], left)
+                self.assertEqual(pool.fact_note("CONN", key, "other"), "kept")
+
     def test_new_master_rows_from_a_receipt_join_the_account_sets_catalog(self):
         """写成回执带回的新建主档行（CC 桌面版 meta.new_masters，12-05）并进这份账套资料的目录：同名 / 相似判定不等定时读回；
         已有的码不动、重发幂等、没读过的目录不建、下一次读回整张换掉不重复、冻结的根不同如实回状态。"""
