@@ -132,6 +132,41 @@ def result(tool_input, rows) -> str:
                        "writable": found["writable"], "held": found["held"]}, ensure_ascii=False, default=str)
 
 
+# ── 打字作答（``pearnly_precheck`` 念题、``pearnly_precheck_answer`` 记答案）：不经题卡，按哪本账套出的题记在这段对话名下 ──
+DRAWN_SECONDS = 24 * 3600
+TYPED_MOVED_INSTRUCTION = ("The user switched the account set after you asked, so these answers were for another account set and nothing was "
+                           "saved. The questions here are for the account set now chosen: ask the user again.")
+
+
+def _drawn_key() -> str:
+    return "pearnly_precheck_drawn:" + str((getattr(frappe.local, "pearnly_assistant", None) or {}).get("session_id") or "")
+
+
+def _drawn(ledger) -> None:
+    if ledger:
+        frappe.cache.set_value(_drawn_key(), ledger, expires_in_sec=DRAWN_SECONDS)
+
+
+def typed_check(tool_input) -> str:
+    """工具 ``pearnly_precheck``：判定照 `write_precheck.api.tool_check`，出题之前记下此刻是哪本。"""
+    ledger = _ledger()
+    out = precheck_api.tool_check(tool_input)
+    _drawn(ledger)
+    return out
+
+
+def typed_answer(tool_input) -> str:
+    """工具 ``pearnly_precheck_answer``：念完题以后用户换了账套，答的是另一本的编码、科目，一条都不记，回此刻这本的题（同题卡 :func:`result`）；
+    念题时账套还没定的不比。"""
+    now = _ledger()
+    before = str(frappe.cache.get_value(_drawn_key(), expires=True) or "") if now else ""
+    if before and before != now:
+        shown = {key: value for key, value in (tool_input or {}).items() if key in ("company", "doc_ids")}
+        found = json.loads(typed_check(shown))
+        return json.dumps({**found, "errors": [LEDGER_MOVED], "instruction": TYPED_MOVED_INSTRUCTION}, ensure_ascii=False, default=str)
+    return precheck_api.tool_answer(tool_input)
+
+
 def skipped(tool_input) -> str:
     """关掉卡片：一项都不记，卡上的单这次都留下（「做不做」与没点过的预选都不生效）。"""
     held = documents.held_on_card((tool_input or {}).get("card") or {})

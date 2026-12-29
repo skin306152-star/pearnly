@@ -617,11 +617,10 @@ def submit(company, doc_ids, batch, computer, answers=None) -> list:
     from pearnly_cowork.assistant import precheck_source as checking
 
     memory = rules.groups(company)
-    results = []
     again = set((batch or {}).get("again") or ())
     if target(company) == "mrerp":
         _release_kick(doc_ids)
-    from pearnly_core.express_operator import isolate, limits
+    from pearnly_core.express_operator import in_turn, limits
 
     def one(index, name):
         kept = not (name in again or (answers or {}).get(name)) or not _moved(batch)  # 交到一半换了账套：对原来那本答的不算数
@@ -643,11 +642,8 @@ def submit(company, doc_ids, batch, computer, answers=None) -> list:
         return {"doc_id": name, "status": result.get("status") or "", "reason": str(result.get("reason") or ""),
                 **({"computer": result["computer"]} if result.get("computer") else {})}
 
-    for index, name in enumerate(doc_ids, start=1 + int((batch or {}).get("offset") or 0)):  # 分批交的接着前面的数
-        # 一张单数据读坏只坏它自己（`express_operator.isolate`，12-04 真机：一张旧坏单让整次开始失败）：回滚这一张、原因
-        # read_failed，后面几张照交
-        results.append(isolate.one(name, lambda: one(index, name), "cowork.operator.submit") or isolate.failed(name))
-    return results
+    # 一张单数据读坏只坏它自己（12-04 真机：一张旧坏单让整次开始失败）；途中点了停止，后面的不再交；同一张票不会两个任务同时交出两张
+    return in_turn.hand(company, doc_ids, batch, one, "cowork.operator.submit")
 
 
 def status(company, doc_ids) -> list:

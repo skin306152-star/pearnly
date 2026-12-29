@@ -714,6 +714,7 @@ Exported {0} shifts,Exported {0} shifts
 Exporting the stock receipt-issue report,Exporting the stock receipt-issue report
 Express,Express
 Express Account Set,Express Account Set
+Express Account Set Source,Express Account Set Source
 Express Choices Needed,Express Choices Needed
 Express Code,Express Code
 Express Company,Express Company
@@ -1357,6 +1358,7 @@ Recent Orders,Recent Orders
 Recent Transactions,Recent Transactions
 Recognition,Recognition
 Recognition Result,Recognition Result
+Recognition Review,Recognition Review
 Recognition could not start. Please try again.,Recognition could not start. Please try again.
 Recognition is busy right now. Please try again in a minute.,Recognition is busy right now. Please try again in a minute.
 Recognition is not configured for this account,Recognition is not configured for this account

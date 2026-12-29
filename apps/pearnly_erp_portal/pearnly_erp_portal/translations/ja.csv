@@ -714,6 +714,7 @@ Exported {0} shifts,{0}件のシフトを出力しました
 Exporting the stock receipt-issue report,入出庫レポートを出力しています
 Express,Express
 Express Account Set,Express 会計データ
+Express Account Set Source,Express 会計データの指定元
 Express Choices Needed,Express の選択待ち
 Express Code,Express コード
 Express Company,Express 会社
@@ -1357,6 +1358,7 @@ Recent Orders,最近の会計
 Recent Transactions,最近の取引
 Recognition,読み取り
 Recognition Result,読み取り結果
+Recognition Review,読み取り確認
 Recognition could not start. Please try again.,読み取りを開始できませんでした。もう一度お試しください。
 Recognition is busy right now. Please try again in a minute.,読み取りが混み合っています。1 分後にもう一度お試しください。
 Recognition is not configured for this account,文字認識が設定されていません

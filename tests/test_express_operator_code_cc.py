@@ -2066,6 +2066,65 @@ class HandsInByBatches(Base):
         STATE["attrs"]["p.submit"] = submit
         self.assertTrue(api.hand_in("CO-1", self.task, self.ids[:2])["results"])   # 之后再写照交
 
+    def _in_turn(self, before=lambda doc_id: None):
+        """产品真用的那一圈（`in_turn.hand`）：``before(单)`` 在交每一张之前跑；回 (真交出去的单, 撤回的单)。"""
+        from pearnly_core.express_operator import in_turn
+
+        STATE["hooks"]["pearnly_express_operator"]["withdraw"] = "p.withdraw"
+        handed, taken = [], []
+
+        def one(index, doc_id):
+            before(doc_id)
+            handed.append(doc_id)
+            return {"doc_id": doc_id, "status": "sent"}
+        STATE["attrs"]["p.withdraw"] = lambda company, ids, task="": taken.extend(ids) or {i: "withdrawn" for i in ids}
+        STATE["attrs"]["p.submit"] = lambda company, ids, batch, computer, answers=None: in_turn.hand(company, ids, batch, one, "t")
+        return handed, taken
+
+    def test_a_stop_in_the_middle_of_a_hand_in_leaves_the_rest_unhanded(self):
+        # 原来要等这一批（最多 200 张）全交完才一起撤，这段时间电脑领走的照写
+        stop_at = self.ids[2]
+        handed, taken = self._in_turn(lambda doc_id: tasks.push_control(self.task, tasks.STOP, []) if doc_id == stop_at else None)
+        out = api.hand_in("CO-1", self.task, self.ids)
+        self.assertEqual(handed, self.ids[:3])                       # 点停止时正在交的那张交完，后面的不再交
+        self.assertEqual((out["results"], out["status"]), ([], api.NOTHING_HANDED_IN))
+        self.assertTrue(set(handed) <= set(taken))
+        self.assertEqual({row.reason for row in self.rows_of().values()}, {tasks.STOPPED_REASON})
+        handed, _taken = self._in_turn()
+        self.addCleanup(STATE.update, now=STATE["now"])
+        STATE["now"] += datetime.timedelta(seconds=5)
+        self.assertTrue(api.hand_in("CO-1", self.task, self.ids[:2])["results"])   # 之后再写照交
+        self.assertEqual(handed, self.ids[:2])
+
+    def test_every_document_waits_its_turn_and_reads_again_after_it(self):
+        """两个任务同一瞬间各交同一张票：同一家公司一张一张来，拿到以后先结束读快照再查、落定以后才放开（D-209 的「已知」）。锁用不了照旧交。"""
+        from pearnly_core.express_operator import in_turn
+
+        seen = []
+
+        class Turn:
+            def __init__(self, key, **how):
+                seen.append(("lock", key.rpartition(":")[2]))
+
+            def acquire(self):
+                seen.append(("acquire",))
+                return True
+
+            def release(self):
+                seen.append(("release",))
+        cache = types.SimpleNamespace(lock=Turn)
+        commit = frappe.db.commit
+        with mock.patch.object(frappe, "cache", cache, create=True), \
+                mock.patch.object(frappe.db, "commit", lambda: (seen.append(("commit",)), commit())[1]):
+            in_turn.hand("CO-1", ["A", "B"], {}, lambda index, doc_id: seen.append(("hand", index, doc_id)) or {"doc_id": doc_id, "status": "sent"}, "t")
+        one = lambda index, doc_id: [("lock", "CO-1"), ("acquire",), ("commit",), ("hand", index, doc_id), ("commit",), ("release",)]  # noqa: E731
+        self.assertEqual(seen, one(1, "A") + one(2, "B"))
+
+        def broken(*_args, **_how):
+            raise ConnectionError("no redis")
+        with mock.patch.object(frappe, "cache", types.SimpleNamespace(lock=broken), create=True), mock.patch.object(frappe, "log_error", lambda **k: None, create=True):
+            self.assertEqual(in_turn.hand("CO-1", ["A"], {"offset": 4}, lambda index, doc_id: {"doc_id": doc_id, "status": index}, "t"), [{"doc_id": "A", "status": 5}])
+
     def test_a_stop_while_the_documents_are_still_checked_hands_in_nothing(self):
         # 独立审查：点了「写入」、还在逐张核对时停止，比 hand_in 早，原来当成以前的停止
         STATE["hooks"]["pearnly_express_operator"]["withdraw"] = "p.withdraw"

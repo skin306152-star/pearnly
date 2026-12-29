@@ -138,7 +138,7 @@ CORE_TOOLS = [
          "mode": {"type": "string", "enum": ["direct", "operator", "pending"]},
          "hint": {"type": "string", "description": "The expense category the user stated, in their words."}},
          "required": ["company", "doc_ids"]},
-     "handler": "pearnly_core.write_precheck.api.tool_check"},
+     "handler": "pearnly_core.assistant.guide_tool.typed_check"},
     {"name": "pearnly_guide",
      "label": "Asked before posting",
      "approval": True,
@@ -196,7 +196,7 @@ CORE_TOOLS = [
              "required": ["key", "value"]}},
          "resume": {"type": "boolean"}},
          "required": ["company", "doc_ids", "answers"]},
-     "handler": "pearnly_core.write_precheck.api.tool_answer"},
+     "handler": "pearnly_core.assistant.guide_tool.typed_answer"},
     {"name": "pearnly_write_plan",
      "label": "Made a write plan",
      "description": "Before entering any documents into Express or MR.ERP (direct push or an operator task), make the "

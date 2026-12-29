@@ -708,6 +708,8 @@ class MasterSync(Base):
         store = {}
 
         class Cache:
+            lock = fake.Turn
+
             def hset(self, name, key, value):
                 store.setdefault(name, {})[key] = value
 

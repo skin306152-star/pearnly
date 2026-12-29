@@ -714,6 +714,7 @@ Exported {0} shifts,已导出 {0} 个班次
 Exporting the stock receipt-issue report,正在导出收发存报表
 Express,Express
 Express Account Set,Express 账套
+Express Account Set Source,Express 账套来源
 Express Choices Needed,Express 待选项
 Express Code,Express 编码
 Express Company,Express 公司
@@ -1357,6 +1358,7 @@ Recent Orders,最近订单
 Recent Transactions,最近交易
 Recognition,识别
 Recognition Result,识别结果
+Recognition Review,识别复核
 Recognition could not start. Please try again.,无法启动识别，请重试。
 Recognition is busy right now. Please try again in a minute.,识别服务繁忙，请一分钟后再试。
 Recognition is not configured for this account,尚未配置文字识别

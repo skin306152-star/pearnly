@@ -128,6 +128,40 @@ class LedgerMoved(Fakes):
         self.assertEqual(json.loads(guide_tool.result(given, rows))["status"], "answered")
 
 
+class TypedAnswers(Fakes):
+    """打字作答（不经题卡）：念完题用户换了账套，一条都不记，回此刻这本的题；再答照记（D-201 记着的「已知」）。"""
+
+    def setUp(self):
+        super().setUp()
+        self.kept, api = {}, guide_tool.precheck_api
+        self.addCleanup(setattr, api, "_in_conversation", api._in_conversation)
+        api._in_conversation = lambda: True
+        cache = types.SimpleNamespace(set_value=lambda key, value, expires_in_sec=None: self.kept.update({key: value}),
+                                      get_value=lambda key, expires=False: self.kept.get(key))
+        patch = mock.patch.object(guide_tool.frappe, "cache", cache, create=True)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_typed_answers_for_another_book_are_not_recorded(self):
+        given = {"company": "C1", "doc_ids": ["d1"], "answers": [{"key": "k", "value": "cash"}]}
+        guide_tool.typed_check({"company": "C1", "doc_ids": ["d1"]})
+        LEDGER["view"] = {"current": "B2", "options": []}
+        moved = json.loads(guide_tool.typed_answer(given))
+        self.assertEqual((moved["errors"], self.recorded), (["ledger_changed"], []))
+        self.assertTrue(moved["groups"])                     # 带着此刻这本的题
+        guide_tool.typed_answer(given)
+        self.assertEqual(len(self.recorded), 1)
+
+    def test_the_same_book_or_none_chosen_when_asked_is_recorded_as_before(self):
+        given = {"company": "C1", "doc_ids": ["d1"], "answers": []}
+        guide_tool.typed_answer(given)                      # 没念过题
+        LEDGER["view"] = {"current": "", "options": []}
+        guide_tool.typed_check({"company": "C1", "doc_ids": ["d1"]})
+        LEDGER["view"] = {"current": "B1", "options": []}
+        guide_tool.typed_answer(given)
+        self.assertEqual(len(self.recorded), 2)
+
+
 class ConnectEntry(Fakes):
     """12-05：打字开的卡（pearnly_guide）遇到「没有账套」也带「连接」入口，与引导运行的卡同一处定（`documents.card_for`）。"""
 
