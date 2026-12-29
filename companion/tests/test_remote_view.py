@@ -533,6 +533,9 @@ def test_the_page_and_the_remote_control_service_mean_the_same_held_keys():
     names = {"0x10": "shift", "0x11": "ctrl", "0x12": "alt", "0x5B": "win"}
     assert {names[key]: bit for bit, key in pressed} == sent
     changes = (host / "apply.py").read_text(encoding="utf-8")
+    # 断线松键：每一下都记着，松开时真的送出去、再清掉
+    release = changes[changes.index("public void ReleaseHeldButton()"):changes.index('"    public void PasteDroppedFiles("),')]
+    assert "KeyChord.Track(_heldKeys, steps)" in changes and release.index("MakeVkInput(key, false)") < release.index("SendInput(") < release.index("_heldKeys.Clear()")
     assert "Pearnly.KeyChord.Plan(vk, isDown, modifiers)" in changes and '("key_chord.cs", "PearnlyKeyChord.cs")' in changes
 
 
@@ -591,6 +594,8 @@ def test_the_picture_road_checks_who_asks_and_takes_one():
     assert Pictures(url, token="wrong").code == b"403"
     assert Pictures(url, token=said[0]["url"].rsplit("/", 1)[1]).code == b"403"   # 两条路的口令不通用
     assert Page(said[0]["url"], token=url.rsplit("/", 1)[1]).code == b"200"       # 拿画面的口令开不了收小包那条
+    again = Pictures(url)   # 上面那次口令对的已经占着：第二条收下就关，里面没有画面
+    assert again.line.recv(1) == b""
     page = Page(said[0]["url"])
     assert page.code == b"101"
     with pytest.raises(OSError):   # 接上以后两条都不再收

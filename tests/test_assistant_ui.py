@@ -1034,7 +1034,7 @@ way = road(); ({ socket, said, view } = start(way.body.getReader({ mode: "byob" 
 
 let answer: any = { ok: true, url: "ws://127.0.0.1:9/once" };
 (globalThis as any).bridge = async (method: string) => (assert.equal(method, "remote_view_open"), answer);
-let opened = await openView(); assert.equal(opened.socket.url, "ws://127.0.0.1:9/once"); assert.equal(opened.pictures, null); // 旧桌面版没给画面那条路 assert.equal(Socket.last.binaryType, "arraybuffer");
+let opened = await openView(); assert.equal(opened.socket.url, "ws://127.0.0.1:9/once"); assert.equal(opened.pictures, null); assert.equal(Socket.last.binaryType, "arraybuffer"); // 旧桌面版没给画面那条路
 answer = { ok: true, url: "ws://127.0.0.1:9/both", pictures: "http://127.0.0.1:9/road" };
 way = road(); let asked: any[] = [];
 (globalThis as any).fetch = async (url: string, more: any) => (asked.push(url, more.credentials), assert.notEqual(Socket.last.url, "ws://127.0.0.1:9/both"), { ok: true, body: way.body }); // 画面那条先接
