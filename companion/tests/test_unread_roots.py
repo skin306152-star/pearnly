@@ -16,7 +16,7 @@ from pathlib import Path
 import dbf
 import pytest
 
-from companion import express_locate, express_machine, master_refresh, projection_refresh, scan_pace
+from companion import dbf_schema, express_locate, express_machine, master_refresh, projection_refresh, scan_pace
 from test_account_index import _bump, _complete, _data_root, _isinfo
 
 
@@ -99,7 +99,7 @@ class _Locked:
                 raise PermissionError(13, "sharing violation")
             return plain(file, *args, **kwargs)
 
-        monkeypatch.setattr(express_locate, "open", reading, raising=False)
+        monkeypatch.setattr(dbf_schema, "open", reading, raising=False)   # 读取层按字节打开的那一处
 
 
 def test_a_server_out_of_reach_keeps_its_account_sets(books, monkeypatch):
