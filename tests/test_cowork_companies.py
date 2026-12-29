@@ -2004,6 +2004,14 @@ class OperatorSourceTests(unittest.TestCase):
 
     outlet = "ask"
 
+    def setUp(self):
+        # 逐张交单前看一眼停止（`in_turn`，自己的用例在 test_express_operator_code_cc）：这里的取值替身不分查的是哪张表
+        from pearnly_core.express_operator import tasks
+
+        patch = mock.patch.object(tasks, "stopped_after", lambda name, since: False)
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def load(self, checks=None, pages=None, memory=None, docs=None):
         calls = []
         self.pages = {name: json.loads(json.dumps(value)) for name, value in (pages or {}).items()}
@@ -2309,7 +2317,7 @@ class OperatorSourceTests(unittest.TestCase):
             module.submit("CO1", ["h2"], {"id": "b1", "total": 1, "task": "T1", "again": ["h2"]}, "CCD-1")  # 人点了「再写一次」的照交
         self.assertEqual(len([call for call in calls if call[0] == "push"]), 1)
         # 第四轮审查：放行、答案是对另一本答的（交到一半换了账套）——不算数，照查同票
-        moved = types.SimpleNamespace(moved=lambda batch: batch["book"] != "B")
+        moved = types.SimpleNamespace(moved=lambda batch: batch["book"] != "B", now_datetime=lambda: None, stopped_after=lambda name, since: False)
         with mock.patch.dict(sys.modules, {"pearnly_core.express_operator.tasks": moved}), \
                 mock.patch.object(sys.modules["pearnly_core.express_operator"], "tasks", moved, create=True), \
                 mock.patch.object(frappe.db, "get_value", lambda doctype, *a, **k: mine if doctype == module.HISTORY else "RR1", create=True), \
