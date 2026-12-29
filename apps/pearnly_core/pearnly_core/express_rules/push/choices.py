@@ -526,6 +526,13 @@ def cash_customer_missing(rows) -> bool:
     return not any(str(row.get("code") or "").strip() == WALK_IN_CODE or _plain(row.get("name")) in cash for row in rows)
 
 
+def _walk_in_unclear(rows) -> bool:
+    """记着「เงินสด」、账套里没有这个码、现金客户却不止一个：电脑端定不了是哪个、会停下（CC 桌面版 ``master_create.cash_customer_unclear``，同一条
+    判断），记着的不再算数、重新问一次。正好一个的电脑端认得出，照用（12-29）。"""
+    cash = {_plain(name) for name in CASH_CUSTOMER_NAMES}
+    return WALK_IN_CODE not in _codes(rows) and sum(1 for row in rows if _plain(row.get("name")) in cash) > 1
+
+
 def customer_options(rows, usual="") -> List[Dict[str, Any]]:
     """整份客户表作选项；账套里没有现金客户这一档时末尾补上它（选了由 CC 桌面版认账套自己的现金客户，没有就建）。要人定的那几个名称明确的现金
     客户排最前（用户 12-28）；只是名称像的留在原来的位置（复审：排最前容易把一家真公司点成散客）。``usual``：按历史推荐的那个
@@ -552,7 +559,7 @@ def _walk_in_customer(config, remembered, applied, needed, book, name="", day=Fa
         value = known[0]  # 答过的照答的，不因为账套里后来多了、少了一个散客档而变
     elif not value and raw is not None and not day and _no_walk_in(config, known):
         value = WALK_IN_CODE  # 同人选了补上的那一项：CC 桌面版认账套自己的现金客户，没有就建
-    if value and (value == WALK_IN_CODE or value in _codes(rows)):
+    if value and (value in _codes(rows) or value == WALK_IN_CODE and (day or not _walk_in_unclear(rows))):
         applied["party"], applied["customer_picked"] = value, subject
         return
     if day and raw is not None and not known:
@@ -568,7 +575,7 @@ def _missing_customer(fields, config, remembered, applied, needed) -> None:
     raw = config.get("reported_customers")
     rows = _rows(raw)
     value = str(((remembered.get("party") or {}).get(subject)) or "").strip()
-    if value and (value == WALK_IN_CODE or value in _codes(rows)):
+    if value and (value in _codes(rows) or value == WALK_IN_CODE and not _walk_in_unclear(rows)):
         applied["party"] = value
         applied["customer_picked"] = subject
         return
