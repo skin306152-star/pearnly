@@ -1362,7 +1362,7 @@ def rehand(doc, doc_ids, answers=None, again=(), fresh=(), groups=None, book=Non
         handed = [row for row in handed if row not in done]
     _wrap_up(doc)
     _save(doc)
-    results = [{"doc_id": row.doc_id, "status": "queued" if row.state == "queued" else "not_done",
+    results = [{"doc_id": row.doc_id, "status": HANDING_IN if _handing(row) else "queued" if row.state == "queued" else "not_done",  # 还没交出去的照实说，结果卡才认得（`guide.documents`）
                 **({"reason": row.reason} if row.state != "queued" and row.reason else {})} for row in handed]
     return results, skipped
 
@@ -1449,7 +1449,7 @@ def answer(name, doc_id, answers, book=None, passed=None) -> dict:
     if row.doc_id in dropped:
         _undrop(doc, {row.doc_id})
     _resubmit(doc, [row], {row.doc_id: list(answers or [])}, book=book if answers else None, **_through(passed))
-    if answers:
+    if answers and not _handing(row):  # 这张自己都没轮到（`in_turn`）：答案产品还没记下，别的先交会就同一题再停一次
         # 同一任务里别的「要人选」的单一起交回（11-08 生产：同一客户在 24 张上各停一次、要答 24 遍）：答案刚由产品记下，
         # 那几张交回时照记下的用（不重带答案：产品只认这一张能选的值）；还缺别的项的照常再停、只问它缺的；交回的那几张的卡片自动收口
         others = [r for r in doc.get("documents") or []
@@ -1513,7 +1513,7 @@ def answer_many(name, answers, book=None, passed=None) -> dict:
     _resubmit(doc, picked, {r.doc_id: list(answers[r.doc_id] or []) for r in picked}, book=book if any(answers.values()) else None, **_through(passed))
     others = [r for r in doc.get("documents") or []
               if r not in picked and r.state == "not_done" and str(r.reason or "").startswith(CHOICE_NEEDED)]
-    if others:
+    if others and not any(_handing(row) for row in picked):  # 同 :func:`answer`
         _resubmit(doc, others, **_through(passed))
     _wrap_up(doc)
     _save(doc)

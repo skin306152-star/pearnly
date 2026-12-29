@@ -2183,10 +2183,10 @@ class HandsInByBatches(Base):
         answer = [{"kind": "payment", "value": "cash"}]
         for row in self.rows_of().values():
             row.state, row.reason = "not_done", "choice_needed:payment"
-        api.task_answer(self.task, "D0001", answer)
+        api.task_answer(self.task, "D0000", answer)
         self.assertEqual(handed, [])
         self.assertTrue(self.notes)                                            # 等着的时候留了记号，别人才让得出来
-        self.assertEqual({(row.state, row.reason) for row in self.rows_of().values()}, {("queued", tasks.HANDING_IN)})
+        self.assertEqual([(row.state, row.reason) for row in self.rows_of().values()], [("queued", tasks.HANDING_IN)] + [("not_done", "choice_needed:payment")] * 2)
         self.assertIn(tasks.HAND_JOB, [job for job, _kw in self.queued])
         given.clear()
         tasks.hand_next(self.task)                                              # 还没轮到：不空转，等下一分钟
@@ -2194,8 +2194,8 @@ class HandsInByBatches(Base):
         busy[0] = False
         given.clear()
         tasks.hand_next(self.task)
-        self.assertEqual((sorted(handed), given.get("D0001")), (self.ids[:3], answer))
-        self.assertEqual({(row.state, row.reason) for row in self.rows_of().values()}, {("queued", "")})
+        self.assertEqual((handed, given.get("D0000")), (["D0000"], answer))
+        self.assertEqual((self.rows_of()["D0000"].state, self.rows_of()["D0000"].reason), ("queued", ""))
         self.assertFalse(tasks._held(self.task))                                # 交出去了才清
 
     def test_the_first_hand_in_whose_turn_does_not_come_keeps_everything_for_later(self):
@@ -2227,32 +2227,92 @@ class HandsInByBatches(Base):
         self.finish_handing()
         self.assertEqual(self.waiting(), [])
 
+    def stops_at(self, nth, act):
+        """交第 ``nth`` 张的途中点停止，之后时间接着走；回真交出去的单。停止只经「看停止」那一处看到（不真的存任务），看的是起点对不对。"""
+        at = []
+
+        def before(_doc_id):
+            STATE["now"] += datetime.timedelta(seconds=1)
+            if len(handed) == nth - 1:
+                at.append(STATE["now"])
+            STATE["now"] += datetime.timedelta(seconds=1)
+        handed, _taken = self._in_turn(before)
+        with mock.patch.object(tasks, "stopped_after", lambda name, since: bool(at) and at[0] >= since):
+            act()
+        self.assertTrue(at)
+        return handed
+
     def test_a_stop_during_the_first_part_of_one_action_is_seen_by_the_parts_after_it(self):
         """D-245：答完一张、接着带交其余：交那一张的途中点的停止，第二次交单原来重新取起点、判成没停过，其余照交。"""
-        for way, act in {"answer": lambda: api.task_answer(self.task, "D0000", [{"kind": "payment", "value": "cash"}]),
-                         "answer_many": lambda: api.task_answer_many(self.task, {"D0000": [{"kind": "payment", "value": "cash"}]}),
-                         "settle": lambda: tasks.settle(self.task)}.items():
+        given = [{"kind": "payment", "value": "cash"}]
+        asked, waits = ("not_done", "choice_needed:payment"), ("queued", tasks.WAITING_FOR_CC)
+        for way, (row_is, nth, act) in {
+                "answer": (asked, 1, lambda: api.task_answer(self.task, "D0000", given)),
+                "answer_many": (asked, 1, lambda: api.task_answer_many(self.task, {"D0000": given})),
+                # 收尾先交 20 张探路，再匀着交一次；锁住任务以后才定起点
+                "settle": (waits, 3, lambda: tasks.settle(self.task))}.items():
             with self.subTest(way=way):
                 self.doCleanups()
                 self.setUp()
                 self.addCleanup(STATE.update, now=STATE["now"])
                 api.hand_in("CO-1", self.task, self.ids[:60])
                 for row in self.rows_of().values():
-                    row.state, row.reason = ("queued", tasks.WAITING_FOR_CC) if way == "settle" else ("not_done", "choice_needed:payment")
-                handed, taken = [], []
-                first = 20 if way == "settle" else 1
+                    row.state, row.reason = row_is
+                self.assertEqual(len(self.stops_at(nth, act)), nth)
 
-                def stop(doc_id):
-                    STATE["now"] += datetime.timedelta(seconds=1)
-                    if len(handed) == first - 1:
-                        STATE["stopping"] = STATE["now"]
-                handed, taken = self._in_turn(stop)
-                at = STATE["now"]
-                with mock.patch.object(tasks, "stopped_after", lambda name, since: "stopping" in STATE and STATE["stopping"] >= since):
-                    act()
-                STATE.pop("stopping")
-                self.assertGreater(STATE["now"], at)
-                self.assertEqual(len(handed), first)
+    def watched(self, act):
+        """这次操作定下的起点（``[(任务, 时刻)]``）；每看一次时钟走 1 秒。"""
+        from pearnly_core.express_operator import in_turn
+
+        seen, real = [], in_turn.watch
+        with mock.patch.object(in_turn, "watch", lambda task, since: (seen.append((task, since)), real(task, since))[1]):
+            act()
+        return seen
+
+    def test_every_way_of_handing_in_settles_from_when_a_stop_counts(self):
+        """D-245：收尾在锁住任务以后、后台在每批读任务之前、第一次写入用点「写入」的那一刻；别的任务留下的起点不算。"""
+        from pearnly_core.express_operator import in_turn
+
+        self.addCleanup(STATE.update, now=STATE["now"])
+        since = STATE["now"] - datetime.timedelta(seconds=9)
+        self.assertEqual(self.watched(lambda: api.hand_in("CO-1", self.task, self.ids, since=since)), [(self.task, since)])
+        STATE["now"] += datetime.timedelta(seconds=5)
+        self.assertEqual(self.watched(lambda: tasks.settle(self.task)), [(self.task, STATE["now"])])
+        self.assertEqual(set(self.watched(lambda: tasks.hand_next(self.task))), {(self.task, STATE["now"])})
+        asked = []
+        with mock.patch.object(tasks, "stopped_after", lambda name, at: asked.append((name, at))):
+            in_turn.watch("other", since)
+            in_turn._stop_watch({"task": self.task})()
+            in_turn.watch(self.task, since)
+            in_turn._stop_watch({"task": self.task})()
+        self.assertEqual(asked, [(self.task, STATE["now"]), (self.task, since)])
+
+    def test_the_others_wait_when_the_one_answered_did_not_get_its_turn(self):
+        """D-245 审查：答案还没被产品记下，别的先交会就同一题再停一次；也不让人再多等 15 秒。"""
+        given = [{"kind": "payment", "value": "cash"}]
+        for way, act in {"answer": lambda: api.task_answer(self.task, "D0000", given), "many": lambda: api.task_answer_many(self.task, {"D0000": given})}.items():
+            with self.subTest(way=way):
+                self.doCleanups()
+                self.setUp()
+                api.hand_in("CO-1", self.task, self.ids[:3])
+                for row in self.rows_of().values():
+                    row.state, row.reason = "not_done", "choice_needed:payment"
+                in_turn = self.queue(lambda key: "operator_ticket" in key)
+                handed, _taken = self._in_turn()
+                act()
+                self.assertEqual((handed, [(row.state, row.reason) for row in self.rows_of().values()]),
+                                 ([], [("queued", tasks.HANDING_IN)] + [("not_done", "choice_needed:payment")] * 2))
+                self.assertLess(self.clock, in_turn.WAIT_SECONDS + 1)
+
+    def test_writing_again_says_which_ones_are_not_handed_in_yet(self):
+        """D-245 审查：交过一次的任务再点「写入」没轮到：回「排着等交」，结果卡才知道还没交，不拿上一次停下的原因说失败。"""
+        api.hand_in("CO-1", self.task, self.ids[:2])
+        for row in self.rows_of().values():
+            row.state, row.reason = "not_done", "choice_needed:payment"
+        self.queue(lambda key: "operator_ticket" in key)
+        self._in_turn()
+        out = api.hand_in("CO-1", self.task, self.ids[:2])
+        self.assertEqual([row["status"] for row in out["results"]], [tasks.HANDING_IN] * 2)
 
     def test_a_stop_while_the_documents_are_still_checked_hands_in_nothing(self):
         # 独立审查：点了「写入」、还在逐张核对时停止，比 hand_in 早，原来当成以前的停止
