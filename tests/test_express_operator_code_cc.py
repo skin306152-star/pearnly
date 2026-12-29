@@ -2106,24 +2106,153 @@ class HandsInByBatches(Base):
             def __init__(self, key, **how):
                 seen.append(("lock", key.rpartition(":")[2]))
 
-            def acquire(self):
+            def acquire(self, blocking=True):
                 seen.append(("acquire",))
                 return True
 
             def release(self):
                 seen.append(("release",))
-        cache = types.SimpleNamespace(lock=Turn)
+        cache = types.SimpleNamespace(lock=Turn, get=lambda key: None)
         commit = frappe.db.commit
         with mock.patch.object(frappe, "cache", cache, create=True), \
                 mock.patch.object(frappe.db, "commit", lambda: (seen.append(("commit",)), commit())[1]):
             in_turn.hand("CO-1", ["A", "B"], {}, lambda index, doc_id: seen.append(("hand", index, doc_id)) or {"doc_id": doc_id, "status": "sent"}, "t")
-        one = lambda index, doc_id: [("lock", "CO-1"), ("acquire",), ("commit",), ("hand", index, doc_id), ("commit",), ("release",)]  # noqa: E731
+        one = lambda index, doc_id: [("commit",), ("lock", "CO-1"), ("acquire",), ("commit",), ("hand", index, doc_id), ("commit",), ("release",)]  # noqa: E731
         self.assertEqual(seen, one(1, "A") + one(2, "B"))
 
         def broken(*_args, **_how):
             raise ConnectionError("no redis")
         with mock.patch.object(frappe, "cache", types.SimpleNamespace(lock=broken), create=True), mock.patch.object(frappe, "log_error", lambda **k: None, create=True):
             self.assertEqual(in_turn.hand("CO-1", ["A"], {"offset": 4}, lambda index, doc_id: {"doc_id": doc_id, "status": index}, "t"), [{"doc_id": "A", "status": 5}])
+
+    def queue(self, taken=lambda key: False):
+        """按公司排队的那把锁与「有人在等」的记号，时间自己走（``self.clock``）；``taken(锁名)`` 真 = 别处正拿着。"""
+        from pearnly_core.express_operator import in_turn
+
+        self.clock, self.slept, self.notes, case = 0.0, [], {}, self
+
+        class Turn:
+            def __init__(self, key, timeout):
+                self.key = key
+
+            def acquire(self, blocking=True):
+                return blocking is False and not taken(self.key)
+
+            def locked(self):
+                return False
+
+            def release(self):
+                pass
+
+        def sleep(seconds):
+            case.slept.append(seconds)
+            case.clock += seconds
+        for patcher in (mock.patch.object(frappe.cache, "lock", Turn),
+                        mock.patch.object(frappe.cache, "get", lambda key: self.notes.get(key, ("", 0))[0].encode() if self.notes.get(key, ("", 0))[1] > self.clock else None, create=True),
+                        mock.patch.object(frappe.cache, "set", lambda key, value, px: self.notes.__setitem__(key, (value, self.clock + px / 1000)), create=True),
+                        mock.patch.object(in_turn, "time", types.SimpleNamespace(monotonic=lambda: self.clock, sleep=sleep)),
+                        mock.patch.object(frappe.local, "pearnly_operator_turn", "me", create=True)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return in_turn
+
+    def test_the_one_handing_in_steps_aside_for_someone_waiting_but_not_for_nobody(self):
+        """D-245：交完一张马上又拿锁的，等的那边抢不到。有人在等就停得比它试两次还久；没人等、等的是自己刚才留下的，不停。"""
+        in_turn, self.said = self.queue(), []
+        one = lambda index, doc_id: {"doc_id": doc_id, "status": "sent"}  # noqa: E731
+        for note, stops in ((None, []), ("me", []), ("other", [in_turn.GIVE_WAY_SECONDS] * 2)):
+            with self.subTest(note=note):
+                self.slept.clear()
+                self.notes.clear()
+                if note:
+                    self.notes[in_turn._key("CO-1") + ":waiting"] = (note, self.clock + 99)
+                in_turn.hand("CO-1", ["A", "B", "C"], {}, one, "t")
+                self.assertEqual(self.slept, stops)
+        self.assertGreater(in_turn.GIVE_WAY_SECONDS, 2 * in_turn.POLL_SECONDS)
+        self.assertGreater(in_turn.WAITING_MS / 1000, in_turn.GIVE_WAY_SECONDS)
+
+    def test_someone_whose_turn_does_not_come_is_not_handed_in_without_it_and_keeps_the_answer(self):
+        """D-245：原来等满 15 秒不拿锁照交，同一张票又能同时交两张。现在排着等后台接着交，答案与「再写一次」都留着。"""
+        api.hand_in("CO-1", self.task, self.ids[:3])
+        busy = [True]
+        in_turn = self.queue(lambda key: busy[0] and "operator_ticket" in key)
+        handed, _taken = self._in_turn()
+        given = {}
+        real = STATE["attrs"]["p.submit"]
+        STATE["attrs"]["p.submit"] = lambda company, ids, batch, computer, answers=None: (given.update(answers or {}), real(company, ids, batch, computer, answers))[1]
+        answer = [{"kind": "payment", "value": "cash"}]
+        for row in self.rows_of().values():
+            row.state, row.reason = "not_done", "choice_needed:payment"
+        api.task_answer(self.task, "D0001", answer)
+        self.assertEqual(handed, [])
+        self.assertTrue(self.notes)                                            # 等着的时候留了记号，别人才让得出来
+        self.assertEqual({(row.state, row.reason) for row in self.rows_of().values()}, {("queued", tasks.HANDING_IN)})
+        self.assertIn(tasks.HAND_JOB, [job for job, _kw in self.queued])
+        given.clear()
+        tasks.hand_next(self.task)                                              # 还没轮到：不空转，等下一分钟
+        self.assertEqual((handed, len([s for s in self.slept if s == in_turn.POLL_SECONDS]) < 700), ([], True))
+        busy[0] = False
+        given.clear()
+        tasks.hand_next(self.task)
+        self.assertEqual((sorted(handed), given.get("D0001")), (self.ids[:3], answer))
+        self.assertEqual({(row.state, row.reason) for row in self.rows_of().values()}, {("queued", "")})
+        self.assertFalse(tasks._held(self.task))                                # 交出去了才清
+
+    def test_the_first_hand_in_whose_turn_does_not_come_keeps_everything_for_later(self):
+        busy = [True]
+        self.queue(lambda key: busy[0] and "operator_ticket" in key)
+        handed, _taken = self._in_turn()
+        answer = [{"kind": "payment", "value": "cash"}]
+        out = api.hand_in("CO-1", self.task, self.ids[:3], again=["D0002"], answers={"D0001": answer})
+        self.assertEqual((handed, [row["status"] for row in out["results"]]), ([], [tasks.HANDING_IN] * 3))
+        held = tasks._held(self.task)
+        self.assertEqual((held["D0001"]["answers"], held["D0002"]["again"]), (answer, True))
+        self.assertIn(tasks.HAND_JOB, [job for job, _kw in self.queued])
+        busy[0] = False
+        tasks.hand_next(self.task)
+        self.assertEqual(sorted(handed), self.ids[:3])
+
+    def test_a_batch_of_no_task_says_to_try_again(self):
+        in_turn = self.queue(lambda key: True)
+        out = in_turn.hand("CO-1", ["A", "B"], {}, mock.Mock(side_effect=AssertionError("handed in")), "t")
+        self.assertEqual([(row["status"], row["reason"]) for row in out], [("failed", "Please try again later")] * 2)
+
+    def test_the_background_stays_off_a_task_a_person_is_answering(self):
+        """D-245：后台还在接着交、每批存一次任务，人答一张会反复撞上。"""
+        api.hand_in("CO-1", self.task, self.ids)
+        self.submitted.clear()
+        with mock.patch.object(tasks, "_written_by_person", lambda name: len(self.submitted) >= 2):
+            tasks.hand_next(self.task)
+        self.assertEqual((len(self.submitted), len(self.waiting())), (2, 210))   # 手上这批交完就让开
+        self.finish_handing()
+        self.assertEqual(self.waiting(), [])
+
+    def test_a_stop_during_the_first_part_of_one_action_is_seen_by_the_parts_after_it(self):
+        """D-245：答完一张、接着带交其余：交那一张的途中点的停止，第二次交单原来重新取起点、判成没停过，其余照交。"""
+        for way, act in {"answer": lambda: api.task_answer(self.task, "D0000", [{"kind": "payment", "value": "cash"}]),
+                         "answer_many": lambda: api.task_answer_many(self.task, {"D0000": [{"kind": "payment", "value": "cash"}]}),
+                         "settle": lambda: tasks.settle(self.task)}.items():
+            with self.subTest(way=way):
+                self.doCleanups()
+                self.setUp()
+                self.addCleanup(STATE.update, now=STATE["now"])
+                api.hand_in("CO-1", self.task, self.ids[:60])
+                for row in self.rows_of().values():
+                    row.state, row.reason = ("queued", tasks.WAITING_FOR_CC) if way == "settle" else ("not_done", "choice_needed:payment")
+                handed, taken = [], []
+                first = 20 if way == "settle" else 1
+
+                def stop(doc_id):
+                    STATE["now"] += datetime.timedelta(seconds=1)
+                    if len(handed) == first - 1:
+                        STATE["stopping"] = STATE["now"]
+                handed, taken = self._in_turn(stop)
+                at = STATE["now"]
+                with mock.patch.object(tasks, "stopped_after", lambda name, since: "stopping" in STATE and STATE["stopping"] >= since):
+                    act()
+                STATE.pop("stopping")
+                self.assertGreater(STATE["now"], at)
+                self.assertEqual(len(handed), first)
 
     def test_a_stop_while_the_documents_are_still_checked_hands_in_nothing(self):
         # 独立审查：点了「写入」、还在逐张核对时停止，比 hand_in 早，原来当成以前的停止

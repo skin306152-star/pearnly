@@ -290,6 +290,7 @@ def _env(test, tasks_path=CORE / "express_operator/tasks.py"):
     package.shapes = _load("pearnly_core.express_operator.shapes", CORE / "express_operator/shapes.py")
     assistant.ledger = types.SimpleNamespace(of_task=lambda name: {}, same=lambda project, left, right: left == right,
                                              held=lambda task, book: contextlib.nullcontext())
+    package.in_turn = types.SimpleNamespace(watch=lambda task, since: None)
     package.book_change = _load("pearnly_core.express_operator.book_change", CORE / "express_operator/book_change.py")
     package.same_ticket = _load("pearnly_core.express_operator.same_ticket", CORE / "express_operator/same_ticket.py")
     package.tasks = _load("pearnly_core.express_operator.tasks", tasks_path)

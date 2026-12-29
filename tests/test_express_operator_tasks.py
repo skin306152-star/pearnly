@@ -262,6 +262,7 @@ class TaskTests(unittest.TestCase):
                             "pearnly_core.assistant.guided": guided})
         assistant.ledger = types.SimpleNamespace(of_task=lambda name: {}, same=lambda project, left, right: left == right,
                                                  held=lambda task, book: contextlib.nullcontext())
+        package.in_turn = types.SimpleNamespace(watch=lambda task, since: None)   # 逐张排队（`in_turn`）：自己的用例在 test_express_operator_code_cc
         change = importlib.util.spec_from_file_location("op_book_change", ROOT / "apps/pearnly_core/pearnly_core/express_operator/book_change.py")
         package.book_change = importlib.util.module_from_spec(change)
         change.loader.exec_module(package.book_change)
