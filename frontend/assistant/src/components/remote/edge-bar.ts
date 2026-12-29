@@ -1,6 +1,6 @@
 // 全屏时浮在画面上的工具栏什么时候出来（D-254）：平时收着，鼠标停在顶边才出，离开就收。
 // 对方窗口的标题栏常常就贴着顶边，所以认得很窄：只认最顶上几像素、工具栏自己那一段（两个角留给对方窗口的按钮），
-// 停住一下才算；按着键（把对方的窗口拖到顶边）不算，刚在顶边点过也不算，要离开顶边再来。
+// 停住一下才算；按着键（把对方的窗口拖到顶边）不算；在顶上按过、松过键也不算（刚拖到顶边松手、点了对方的标题栏），要先离开那一条再来。
 
 /** 顶边多高算「碰到顶边」；停多久才出；离开多久收；刚进全屏先露多久，让人知道它在哪。 */
 export const EDGE_PX = 2, DWELL_MS = 300, LEAVE_MS = 500, INTRO_MS = 3000;
@@ -19,6 +19,7 @@ export function bindEdgeBar(bar: HTMLElement, set: (open: boolean) => void): () 
     next = to;
     timer = setTimeout(() => {
       next = null;
+      if (!to && bar.matches(":hover")) return; // 鼠标一直停在上面没动过（刚点了「全屏」）：不从底下收走，动了再说
       set((open = to));
     }, ms);
   };
@@ -32,27 +33,28 @@ export function bindEdgeBar(bar: HTMLElement, set: (open: boolean) => void): () 
       if (!open) set((open = true)); // 因为别的原因露着（没连着、菜单开着）时鼠标进来了：那个原因没了也先别从鼠标底下收走
       return;
     }
-    const edge = within(e, EDGE_PX);
-    if (!edge) clicked = false;
-    if (edge && !clicked && !e.buttons) later(true, DWELL_MS);
+    if (!within(e, bar.offsetHeight)) clicked = false;
+    if (within(e, EDGE_PX) && !clicked && !e.buttons) later(true, DWELL_MS);
     else forget();
   };
-  const down = () => {
+  const press = (e: PointerEvent) => {
     if (shown()) return;
-    clicked = true;
+    clicked = within(e, bar.offsetHeight);
     forget();
   };
   /** 鼠标出了这一屏（顶上还有一台显示器）：没停在顶边。 */
   const leave = () => (shown() ? later(false, LEAVE_MS) : forget());
   const root = document.documentElement;
   document.addEventListener("pointermove", move, true);
-  document.addEventListener("pointerdown", down, true);
+  document.addEventListener("pointerdown", press, true);
+  document.addEventListener("pointerup", press, true);
   root.addEventListener("pointerleave", leave);
   later(false, INTRO_MS);
   return () => {
     forget();
     document.removeEventListener("pointermove", move, true);
-    document.removeEventListener("pointerdown", down, true);
+    document.removeEventListener("pointerdown", press, true);
+    document.removeEventListener("pointerup", press, true);
     root.removeEventListener("pointerleave", leave);
   };
 }

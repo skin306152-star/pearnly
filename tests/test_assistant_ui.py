@@ -758,7 +758,8 @@ const pass = (ms: number) => { clock += ms; for (const job of jobs.filter((one) 
 const on: Record<string, (e?: any) => void> = {};
 const listen = { addEventListener: (name: string, run: any) => { on[name] = run; }, removeEventListener: (name: string) => { delete on[name]; } };
 (globalThis as any).document = { ...listen, documentElement: listen };
-const bar: any = { offsetLeft: 600, offsetWidth: 700, offsetHeight: 40, dataset: {} };
+let hover = false;
+const bar: any = { offsetLeft: 600, offsetWidth: 700, offsetHeight: 40, dataset: {}, matches: () => hover };
 let forced = false, near = true;
 const paint = () => { if (near || forced) delete bar.dataset.closed; else bar.dataset.closed = ""; };
 const off = bindEdgeBar(bar, (open) => { near = open; paint(); });
@@ -772,11 +773,12 @@ at(900, 500); pass(INTRO_MS - 1); assert.ok(shown()); pass(1); assert.ok(!shown(
 at(900, 0); pass(DWELL_MS - 1); at(900, 12); pass(5000); assert.ok(!shown());
 at(900, 2); pass(5000); assert.ok(!shown());
 at(1919, 0); pass(5000); at(10, 0); pass(5000); assert.ok(!shown());
-// 拖着窗口到顶边不出；松开了、手还停着，要动一下才算
-at(900, 0, 1); pass(5000); assert.ok(!shown());
-// 在顶边点了一下：离开顶边再来才算
-at(900, 300); at(900, 0); on.pointerdown(); pass(5000); at(901, 0); pass(5000); assert.ok(!shown());
-at(900, 300); at(900, 0); pass(DWELL_MS); assert.ok(shown());
+// 拖着窗口到顶边不出；松了手、手抖一下也不出，要离开标题栏那么高再来
+at(900, 0, 1); pass(5000); on.pointerup({ clientX: 900, clientY: 0 }); at(901, 0); pass(5000); at(901, 3); at(901, 1); pass(5000); assert.ok(!shown());
+// 在顶边点了一下：同上
+at(900, 300); at(900, 0); on.pointerdown({ clientX: 900, clientY: 0 }); pass(5000); at(901, 0); pass(5000); assert.ok(!shown());
+// 在画面中间点完马上甩到顶边：要出
+at(900, 300); on.pointerdown({ clientX: 900, clientY: 300 }); on.pointerup({ clientX: 900, clientY: 300 }); at(900, 0); pass(DWELL_MS); assert.ok(shown());
 // 停在上面一直露着；离开一下又回来不收；真离开才收
 at(900, 30); pass(9000); assert.ok(shown());
 at(900, 60); pass(LEAVE_MS - 1); at(900, 20); pass(9000); assert.ok(shown());
@@ -789,7 +791,11 @@ forced = true; paint(); at(900, 20); forced = false; paint(); pass(9000); assert
 away();
 // 断线时露着，鼠标在别处：接回来就收
 forced = true; paint(); at(900, 500); pass(LEAVE_MS); assert.ok(shown()); forced = false; paint(); assert.ok(!shown());
-off(); assert.deepEqual([Object.keys(on), jobs], [[], []]);
+// 刚进全屏、鼠标就停在上面没动过：不收走
+off(); near = true; paint(); hover = true;
+const again = bindEdgeBar(bar, (open) => { near = open; paint(); });
+pass(INTRO_MS + 5000); assert.ok(shown()); hover = false; away();
+again(); assert.deepEqual([Object.keys(on), jobs], [[], []]);
 (globalThis as any).done();
 """)
 

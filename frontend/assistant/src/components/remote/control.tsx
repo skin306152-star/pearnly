@@ -495,10 +495,15 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
       setNear(true);
     };
   }, [floating, failed]);
-  // 收起来的按钮不能还占着键盘
+  // 收起来的按钮不能还占着键盘；落点丢在这一屏自己身上的也要回来
   useEffect(() => {
-    if (!open && tools.current?.contains(document.activeElement)) grab();
+    const at = document.activeElement;
+    if (!open && (!at || at === document.body || at.matches(".cc-remote-screen") || tools.current?.contains(at))) grab();
   }, [open, grab]);
+  // 连不上时工具栏整条不在了：菜单也算关了，不然重试时自己弹出来
+  useEffect(() => {
+    if (failed) setMore(false);
+  }, [failed]);
   useEffect(() => {
     if (on && picture === "seen") grab();
   }, [on, picture, grab]);
@@ -592,7 +597,8 @@ export function RemoteScreen({ name, phase, picture, link, version, rtt, since, 
       {on && panel === "keyboard" && <Keys link={link} held={held} setHeld={setHeld} />}
       </div>
       {!failed && (
-        <div ref={tools} role="toolbar" aria-label={rc.title} className="cc-remote-bar" data-closed={!open || undefined}>
+        <div ref={tools} role="toolbar" aria-label={rc.title} className="cc-remote-bar" data-closed={!open || undefined}
+          onMouseDown={(e) => desk && !(e.target as Element).closest("button") && e.preventDefault()}>
           {bar && desk && <span className="cc-remote-bar-name" aria-hidden="true"><Marquee className="block">{name}</Marquee></span>}
           <ToolButton label={rc.exitShort} aria-label={rc.exit} onClick={onExit}><XIcon /></ToolButton>
           {on ? <LinkQuality rtt={rtt} since={since} /> : <span className="flex-1" />}
