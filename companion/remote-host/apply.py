@@ -218,6 +218,23 @@ CHANGES = {
         ("Math.Max(q.Mode == StreamQualityModes.Locked ? 1 : 15, q.MaxFps)", "Math.Max(1, q.MaxFps)"),
         # Windows 的编码器最低收 15 帧：编码器照 15 帧配，只把抓屏放慢
         ("int encoderFps = locked || originalRelay ? Math.Max(15, effFps) : effFps;", "int encoderFps = Math.Max(15, effFps);"),
+        # 连着时换了分辨率、缩放（D-255）：尺寸跟着换，下面按新尺寸重开编码器；马上送一张整帧，对面收到新尺寸，点的位置才对得上
+        ("            while (!ct.IsCancellationRequested)\n            {\n                if (_streamPaused)\n",
+         "            var screen = new Pearnly.ScreenSize(Win32Interop.GetSystemMetrics(Win32Interop.SM_CXSCREEN),\n"
+         "                Win32Interop.GetSystemMetrics(Win32Interop.SM_CYSCREEN), Win32Interop.GetDpiScale(IntPtr.Zero));\n"
+         "            while (!ct.IsCancellationRequested)\n            {\n                if (_streamPaused)\n"),
+        ("                long frameStartMs = sw.ElapsedMilliseconds;\n",
+         "                long frameStartMs = sw.ElapsedMilliseconds;\n\n"
+         "                if (_isFullDesktop)\n                {\n"
+         "                    int nowW = Win32Interop.GetSystemMetrics(Win32Interop.SM_CXSCREEN), nowH = Win32Interop.GetSystemMetrics(Win32Interop.SM_CYSCREEN);\n"
+         "                    double nowScale = Win32Interop.GetDpiScale(IntPtr.Zero);\n"
+         "                    if (screen.Changed(nowW, nowH, nowScale))\n                    {\n"
+         "                        lock (_sync)\n                        {\n"
+         "                            _physicalWidth = nowW;\n                            _physicalHeight = nowH;\n"
+         "                            _logicalWidth = (float)(nowW / nowScale);\n                            _logicalHeight = (float)(nowH / nowScale);\n"
+         "                        }\n                        _forceKeyframe = true;\n"
+         "                        OpenUULogger.Shared.Info(\"CAPTURE\", $\"screen is now {nowW}x{nowH} scale={nowScale}\");\n"
+         "                    }\n                }\n"),
     ],
     # ── 用户看得到的名字（D-202）：文件、日志、数据文件夹、局域网里的名字 ──
     APP + "app.manifest": [('name="ren.onekb.openuu.windows"', 'name="Pearnly.CC.RemoteControl"')],
@@ -462,7 +479,7 @@ def main(root: pathlib.Path) -> int:
     for name in ("direct_files.rs", "signed_in_user.rs"):
         shutil.copyfile(pathlib.Path(__file__).with_name(name), root / "crates/openuu-core/src" / name)
     for name, target in (("power.cs", "PearnlyPower.cs"), ("restart_pass.cs", "PearnlyRestartPass.cs"), ("clipboard_marks.cs", "PearnlyClipboardMarks.cs"),
-                         ("key_chord.cs", "PearnlyKeyChord.cs")):
+                         ("key_chord.cs", "PearnlyKeyChord.cs"), ("screen_size.cs", "PearnlyScreenSize.cs")):
         shutil.copyfile(pathlib.Path(__file__).with_name(name), root / APP / "Service" / target)
     shutil.copyfile(pathlib.Path(__file__).resolve().parents[1] / "assets/cc.ico", root / APP / "Resources/AppIcon.ico")
     print(f"改好 {len(ready)} 个文件、{sum(map(len, CHANGES.values()))} 处")

@@ -50,4 +50,5 @@ RestartPass.Leave(dir, pin, now);
 Age(-60);
 Is("条的时间在以后（时钟被改过）：收回", RestartPass.DropStale(dir, now) && Take() is null);
 KeyChordTest.Run(Is);
+ScreenSizeTest.Run(Is);
 return failed;
