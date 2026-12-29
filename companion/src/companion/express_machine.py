@@ -131,7 +131,14 @@ def machine_roots(store) -> List[str]:
 def detect_roots(store, extra: Iterable[str] = ()) -> List[str]:
     """还没有成员时自动找 Express：已配过的根（``extra``：断开连接前这台电脑授权过的）、注册表、快捷方式、常见盘位，
     默认年度排第一。"""
-    ranked = rank_roots([*machine_roots(store), *extra, *profile_root_candidates(store), *candidate_roots()])
+    return _default_first(_detected(store, extra))
+
+
+def _detected(store, extra: Iterable[str] = ()) -> list:
+    return rank_roots([*machine_roots(store), *extra, *profile_root_candidates(store), *candidate_roots()])
+
+
+def _default_first(ranked: list) -> List[str]:
     if not ranked:
         return []
     first = pick_default(ranked)
@@ -296,11 +303,16 @@ def places_roots(places: Iterable[str], *, seconds: float = PICK_SECONDS) -> Lis
 
 def default_places(store) -> List[str]:
     """第一次装、还没添加过位置：自动找一个 Express（全机 + 局域网，同原来第一次连接），取它所在的位置作默认（用户可移除、改）。
-    登记表正被占着、不在这个位置下面的一并放进来：这会儿比不出哪处才是在用的，漏了它就不会再找，剩下那处的旧副本会被当成唯一一本（D-242）。"""
-    roots = detect_roots(store)
-    places = [place_of(root) for root in roots[:1]]
-    for root in roots[1:]:
-        if not reaches(root, places) and registry_shut(root):
+    登记表正被占着、不在这个位置下面的，读得开时可能就选它的（年度不比选中的旧，或选中的公司不够多）一并放进来：漏了它就不会再找，剩下那处的
+    旧副本会被当成唯一一本（D-242）。占没占着按排次序那一刻的算，不再看第二眼。"""
+    ranked = _detected(store)
+    if not ranked:
+        return []
+    first = _default_first(ranked)[0]
+    few = next(count for root, count in ranked if root == first) < _DEFAULT_MIN_COMPANIES
+    places = [place_of(first)]
+    for root, count in ranked:
+        if not count and (few or year_key(root) >= year_key(first)) and not reaches(root, places):
             places.append(place_of(root))
     return places
 

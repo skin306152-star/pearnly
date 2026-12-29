@@ -366,8 +366,24 @@ def test_the_first_default_place_does_not_leave_a_held_one_behind(tmp_path, monk
     monkeypatch.setattr(express_machine, "place_of", lambda root: str(Path(root).parent))
     lock = _Locked(monkeypatch, new / "secure" / "SCCOMP.DBF")
     assert express_machine.default_places(store) == [str(old.parent), str(new.parent)]
-    lock.on = False
-    assert express_machine.default_places(store) == [str(new.parent)]
+    real = express_machine.rank_roots
+    monkeypatch.setattr(express_machine, "rank_roots", lambda found: (real(found), setattr(lock, "on", False))[0])
+    assert express_machine.default_places(store) == [str(old.parent), str(new.parent)]   # 排完次序才放开的也不漏
+    assert express_machine.default_places(store) == [str(new.parent)]                    # 都读得开：照旧只取一处
+
+
+def test_a_held_older_year_is_not_added_next_to_a_year_in_full_use(tmp_path, monkeypatch):
+    """独立审查第二轮：选中的那年账套够多、占着的那处年度更旧，读得开也轮不到它：不放进默认位置；占着的更新才放。"""
+    from types import SimpleNamespace
+
+    used = _data_root(tmp_path / "C" / "70EXP", [f"A{n}" for n in range(12)])
+    store = SimpleNamespace(profiles=[], global_settings=SimpleNamespace(express_places=()))
+    monkeypatch.setattr(express_machine, "place_of", lambda root: str(Path(root).parent))
+    for name, expected in (("69EXP", ["C"]), ("71EXP", ["C", "S71EXP"])):
+        held = _data_root(tmp_path / f"S{name}" / name, ["X"])
+        monkeypatch.setattr(express_machine, "candidate_roots", lambda held=held: [str(used), str(held)])
+        _Locked(monkeypatch, held / "secure" / "SCCOMP.DBF")
+        assert [Path(place).name for place in express_machine.default_places(store)] == expected
 
 
 def test_a_held_place_found_during_a_scan_counts_as_unread_and_is_read_once_it_is_free(tmp_path, monkeypatch):
