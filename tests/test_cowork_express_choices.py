@@ -909,6 +909,21 @@ class Undecided(unittest.TestCase):
         # 没读到客户的完整税票照旧问，不自动记散客
         self.assertEqual(kinds(self.ask(self.sold(), "sales", config={**CONFIG, "reported_customers": UNSOLD}))[0], "party")
 
+    def test_a_kept_cash_customer_is_asked_again_once_the_book_has_several_and_not_that_code(self):
+        """12-29 独立审查：账套里没有现金客户时选过补上的「เงินสด」、按账套记住；之后 Express 里新建了两个别的现金客户，电脑端定不了是哪个会停下，
+        服务端照旧给「เงินสด」就每张散客票都停、不出题。这时重新问；只有一个的、有这个码的、收银日汇总照旧。"""
+        receipt = {**self.sold(document_type="receipt"), "walk_in": True}
+        rows = lambda *names: {**CONFIG, "reported_customers": [*CUSTOMERS, *({"code": f"K-{n}", "name": name} for n, name in enumerate(names))]}  # noqa: E731
+        kept = {"party": {C.walk_in_subject(): "เงินสด"}}
+        for config, fields, asks in ((rows("ขายสด", "ลูกค้าเงินสด"), receipt, True), (rows("ขายสด"), receipt, False), (rows(), receipt, False),
+                                     ({"reported_customers": [*rows("ขายสด", "ลูกค้าเงินสด")["reported_customers"], {"code": "เงินสด", "name": "x"}]}, receipt, False),
+                                     (rows("ขายสด", "ลูกค้าเงินสด"), {**receipt, "walk_in": C.POS_DAY}, False)):
+            got = self.ask(fields, "sales", config={**CONFIG, **config}, remembered=kept)
+            found = [item for item in got["needed"] if item["kind"] == "party"]
+            self.assertEqual((bool(found), got["applied"].get("party")), (asks, None if asks else "เงินสด"), (config["reported_customers"][-2:], fields["walk_in"]))
+            if asks:
+                self.assertTrue({"K-0", "K-1"} <= {option["code"] for option in found[0]["options"]})
+
     def test_no_walk_in_customer_is_only_certain_when_everything_says_so(self):
         """用户 12-28「拿不准就问一次，按历史推荐」：五条缺一条就问；旧版 CC 没报现销张数也问、不推荐。"""
         receipt = {**self.sold(document_type="receipt"), "walk_in": True}
