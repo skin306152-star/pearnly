@@ -301,8 +301,12 @@ class Book:
         if then is None:
             if self.total_balance(stkcod) > 0 or self.has_cost(place):
                 return True
-            # 先进先出：当前批刚好出完、后面还有批在等，也是有货。总结存把别的仓卖超的也算进来了，不能只看它（12-29，D-244）
-            return self.methods[stkcod] == stock_chain.FIFO and any(lot.qty > 0 for lot in self._chain(slot)[1])
+            # 先进先出、按仓走链：当前批刚好出完、后面还有批在等，也是有货。总结存把别的仓卖超的也算进来了，不能只看它（12-29，D-244）。
+            # 这个仓自己的结存要是正的：旧行没重算成的，欠着的货早占掉了进来的批，那几批还挂在链上
+            if slot[1] is None or self.methods[stkcod] != stock_chain.FIFO:
+                return False
+            here = (self.opened[slot].held or Decimal(0)) + sum((row.qty for row in self.mine.get(slot, ())), Decimal(0))
+            return here > 0 and any(lot.qty > 0 for lot in self._chain(slot)[1])
         chain, order = then[0], stock_chain.order_of(posopr, self.docnum, seq)
         if chain.bal > 0 or then[1] or (self.methods[stkcod] == stock_chain.AVERAGE and chain.val > 0):
             return True
