@@ -19,4 +19,14 @@ public static class KeyChord
         else steps.AddRange(Enumerable.Reverse(held));
         return steps;
     }
+
+    /// <summary>记着还有哪些键没松开：对面断线时照这个松。</summary>
+    public static void Track(List<ushort> held, IEnumerable<(ushort Key, bool Down)> steps)
+    {
+        foreach (var (key, down) in steps)
+        {
+            held.Remove(key);
+            if (down) held.Add(key);
+        }
+    }
 }

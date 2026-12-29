@@ -24,6 +24,12 @@ static class KeyChordTest
         Same("什么都没按着", D, 0);
         foreach (ushort key in new ushort[] { 0x10, 0x11, 0x12, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0x5B, 0x5C })
             Same($"辅助键 {key:X} 自己来的只按它自己", key, 15);
+        var left = new List<ushort>();
+        KeyChord.Track(left, KeyChord.Plan(D, true, 8));
+        KeyChord.Track(left, KeyChord.Plan(D, true, 8));
+        Is("按到一半断线：知道 Windows 键和 D 还按着，重复按的只记一次", left.SequenceEqual(new[] { Win, D }));
+        KeyChord.Track(left, KeyChord.Plan(D, false, 8));
+        Is("松开了就不再记着", left.Count == 0);
         // 每一下按住的都有松开：对面不会卡着键
         Is("每种组合按下的都松开", Enumerable.Range(0, 256).All(mods =>
             KeyChord.Plan(D, true, (uint)mods).Select(one => one.Key).Order().SequenceEqual(KeyChord.Plan(D, false, (uint)mods).Select(one => one.Key).Order())));

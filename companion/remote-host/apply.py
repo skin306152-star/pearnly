@@ -120,14 +120,19 @@ CHANGES = {
          "                    : !MaySend(pipe, req.Cmd)\n                        ? new ServiceIpcResponse { Ok = false, Error = \"Not allowed.\" }\n"
          "                        : _dispatcher.Invoke(() => ProcessIpcRequestOnDispatcher(req));"),
     ],
-    # ── 拖到一半断线：松开按着的鼠标键，不然办公室的电脑会一直拖着 ──
+    # ── 拖到一半、按着组合键时断线：松开按着的鼠标键与键盘键，不然办公室的电脑会一直拖着、打字全成了快捷键 ──
     APP + "Host/InputInjector.cs": [
         ("    public void PasteDroppedFiles(",
-         "    private uint _heldUpFlag;\n\n"
-         "    /// <summary>Pearnly: the phone left with a button down (its link dropped in the middle of a drag).</summary>\n"
+         "    private uint _heldUpFlag;\n    private readonly List<ushort> _heldKeys = new(); // only touched on the input thread\n\n"
+         "    /// <summary>Pearnly: the phone left with a button or a key down (its link dropped in the middle of a drag or a key press).</summary>\n"
          "    public void ReleaseHeldButton()\n    {\n        if (_disposed) return;\n        _queue.TryAdd(() =>\n        {\n"
-         "            if (_heldUpFlag == 0 || !Win32Interop.GetCursorPos(out var at)) return;\n"
+         "            if (_heldUpFlag == 0 && _heldKeys.Count == 0) return;\n"
          "            EnsureInputThreadSyncedToDesktop(forceNow: true);\n"
+         "            if (_heldKeys.Count > 0)\n            {\n"
+         "                var up = Enumerable.Reverse(_heldKeys).Select(key => MakeVkInput(key, false)).ToArray();\n"
+         "                Win32Interop.SendInput((uint)up.Length, up, Marshal.SizeOf<Win32Interop.INPUT>());\n"
+         "                _heldKeys.Clear();\n            }\n"
+         "            if (_heldUpFlag == 0 || !Win32Interop.GetCursorPos(out var at)) return;\n"
          "            SendMouseAbsolute(at.X, at.Y, _heldUpFlag, 0);\n            _heldUpFlag = 0;\n        });\n    }\n\n"
          "    public void PasteDroppedFiles("),
         ("                    if (SendMouseAbsolute(px, py, downFlag, 0) == 0 && !IsCurrentProcessAdmin && !IsRunningAsSystem)\n                    {\n                        WarnUipiBlocked(Win32Interop.GetForegroundWindow(), 0);",
@@ -173,6 +178,7 @@ CHANGES = {
          "        }\n"
          "\n",
          "        var steps = Pearnly.KeyChord.Plan(vk, isDown, modifiers);\n"
+         "        Pearnly.KeyChord.Track(_heldKeys, steps);\n"
          "\n"
          "        if (isDown && vk == 0x56 /* V */ && (modifiers & KeyCodeMapper.ModCtrl) != 0)\n"
          "        {\n"
