@@ -809,6 +809,17 @@ class Queue(Base):
         self.assertEqual((found["status"], found["reason"], found["outlet"]), ("manual", jobs.LOST, unknown_rules.ASK))
         self.assertEqual(json.loads(fake.STATE.db.table(documents.JOB)[job]["meta_json"])["wrote_elsewhere"], {"book": PATH, "docnum": "HP0000334", "absent": True})
 
+    def test_a_chosen_account_set_with_an_unfinished_document_is_not_said_to_be_without_it(self):
+        """在所选的那本录到一半停下、在另一本录成、再改回来：所选的那本里留着没录完的，不写「所选账套中没有此单」。"""
+        self.two_books("1.12.79")
+        _key, job = self.operate("PI-3", PATH_B, "vsn:9999/9")
+        self.lease(self.office)
+        meta = {"operator": {"batch": "T1", "maybe_written": True, "written_in": {"account_dir": PATH, "docnum": "HP0000334"}}}
+        self.ack(self.office, job, result="failed", express_docnum=None, outcome="needs_review", error="[OPERATOR_COMPANY_MISMATCH] already entered", meta=meta)
+        found = jobs.find_by_name(job)
+        self.assertEqual((found["status"], found["reason"], found["outlet"]), ("manual", jobs.LOST, unknown_rules.ASK))
+        self.assertEqual(json.loads(fake.STATE.db.table(documents.JOB)[job]["meta_json"])["wrote_elsewhere"], {"book": PATH, "docnum": "HP0000334", "absent": False})
+
     def test_only_an_operator_receipt_that_says_where_and_which_number_is_asked_about(self):
         """说不全在哪本、几号的，和直写的，照原来的收：不记成「录进了另一本」。"""
         whole = {"account_dir": PATH, "docnum": "HP0000334"}

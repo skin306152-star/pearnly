@@ -1984,6 +1984,10 @@ class Ledger(unittest.TestCase):
         told = self.ledger.written_book.told
         for book, said in (("\\\\srv\\d$\\ACCOUNT\\69EXP\\TEST", "69EXP\\TEST"), ("S:\\69EXP\\TEST\\", "69EXP\\TEST"), ("S:/69EXP/TEST", "69EXP\\TEST")):
             self.assertEqual(told({"wrote_elsewhere": {"book": book, "docnum": "HP1"}}), {"docnum": "HP1", "book": said, "absent": False})
+        noted = self.ledger.written_book.noted   # 要写的那本里也留着没录完的：不说没有（同 ERP）
+        for unsure in (False, True):
+            meta = {"operator": {"written_in": {"account_dir": r"S:\B", "docnum": "HP1", **({"unsure": True} if unsure else {})}}}
+            self.assertEqual(noted(meta, "", "k1", lambda path: "k2", lambda: True)["absent"], not unsure)
         for found in ({}, None, {"wrote_elsewhere": {"book": "", "docnum": "HP1"}}, {"wrote_elsewhere": {"book": "S:\\A", "docnum": ""}}, {"wrote_elsewhere": "x"}):
             self.assertEqual(told(found), {})
         _result, row, _attempt, _lock = self._wrote(r"S:\B")

@@ -739,7 +739,8 @@ def clean_operator_meta(raw: Any) -> Dict[str, Any]:
         out[OPERATOR_WROTE_BOOK] = wrote.strip()[:OPERATOR_PATH_MAX]
     there = raw.get(OPERATOR_WRITTEN_IN)
     if isinstance(there, dict) and all(isinstance(there.get(key), str) and there[key].strip() for key in (OPERATOR_WROTE_BOOK, "docnum")):
-        out[OPERATOR_WRITTEN_IN] = {OPERATOR_WROTE_BOOK: there[OPERATOR_WROTE_BOOK].strip()[:OPERATOR_PATH_MAX], "docnum": there["docnum"].strip()[:OPERATOR_DOCNUM_MAX]}
+        out[OPERATOR_WRITTEN_IN] = {OPERATOR_WROTE_BOOK: there[OPERATOR_WROTE_BOOK].strip()[:OPERATOR_PATH_MAX], "docnum": there["docnum"].strip()[:OPERATOR_DOCNUM_MAX],
+                                    **({"unsure": True} if raw.get("maybe_written") is True else {})}   # 要写的那本里也留着没录完的、或读不准
     if out:
         out.update({key: raw[key].strip()[:OPERATOR_ID_MAX] for key in ("batch", "doc") if isinstance(raw.get(key), str) and raw[key].strip()})
     return out

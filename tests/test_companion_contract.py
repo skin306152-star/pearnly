@@ -846,6 +846,7 @@ class WriteCheck(unittest.TestCase):
             self.assertEqual(kept(account_dir=raw).get("account_dir"), wanted, raw)
         there = {"account_dir": "S:\\A", "docnum": "HP0000334"}
         self.assertEqual(kept(written_in={**there, "other": 1})["written_in"], there)
+        self.assertEqual(kept(written_in=there, maybe_written=True)["written_in"], {**there, "unsure": True})   # 要写的那本里也留着没录完的
         for broken in ({"account_dir": "S:\\A"}, {"docnum": "HP1"}, "S:\\A", {**there, "docnum": 5}):
             self.assertNotIn("written_in", kept(written_in=broken), broken)
         gate = (ROOT / "apps/pearnly_core/pearnly_core/express_operator/written_book.py").read_text(encoding="utf-8")
