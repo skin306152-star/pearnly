@@ -1340,7 +1340,7 @@ await directly(); link.press(1, 1); pass(5); fall(100, () => { link.drag(5, 5); 
 // 人还按着、拖着：不替他抬，也不再按一次
 await directly(); link.press(1, 1); pass(5); fall(100); pass(1000); assert.deepEqual([[...host.buttons], host.did], [[0], ["down"]]); link.drag(3, 3); link.release(3, 3); clean("还拖着");
 // 问了以后才按的，那一声的回音不算数
-await directly(); ping(); pass(1); link.key(1, MOD.ctrl); pass(5); fall(100); clean("回音之后");
+await directly(); ping(); pass(1); link.key(1, MOD.ctrl); pass(2); fall(100, () => link.text("x")); clean("回音之后"); // 按下到了、松开丢了，早先那一声的回音这时才到
 // 补过的、换路以前的，下一次断了不再补
 await directly(); link.key(1, MOD.ctrl); fall(100); pass(6000); upgrade(); pass(10); g.sent.length = 0; fall(100); assert.deepEqual(inputs(), []);
 // 得到确认的不再补：右键多抬一次会多弹一个菜单
