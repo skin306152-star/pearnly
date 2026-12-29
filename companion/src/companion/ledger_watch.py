@@ -361,7 +361,7 @@ def for_member(profile_id: str) -> Watcher:
 
 
 def changed(account_dir, names: Iterable[str]) -> None:
-    """写账时发现服务端手里的资料旧了（``master_create.cash_customer_unclear``）：替盯着这本账套的每个成员记一次变化，随下一拍心跳报，服务端
+    """写账时发现服务端手里的资料旧了（散客票停下问人）：替盯着这本账套的每个成员记一次变化，随下一拍心跳报，服务端
     照「账套变了」重读。没盯着的不报（那本服务端没存着资料）。"""
     names, place = list(names), _norm(str(account_dir))
     with _REGISTRY_LOCK:
