@@ -5,6 +5,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import socket
 import struct
 import threading
@@ -493,3 +494,15 @@ def test_the_people_never_see_the_name_of_the_project_it_is_built_from():
     assert "RenameFile" not in installer   # 正在运行的程序也能改名，拿改名当「放开了」会漏删旧文件
     said = (host / "THIRD-PARTY-LICENSE.txt").read_text(encoding="utf-8")
     assert "MIT License" in said and "Copyright (c) 2026 onekb" in said and "OpenUU" in said
+
+
+def test_the_page_and_the_remote_control_service_mean_the_same_held_keys():
+    """D-229：网页发来的辅助键位与被控组件按下的键是同一套；Windows 键不再换成 Ctrl。"""
+    host = COMPANION / "remote-host"
+    page = (COMPANION.parent / "frontend/assistant/src/lib/remote-link.ts").read_text(encoding="utf-8")
+    sent = dict(re.findall(r"(\w+): (\d+)", re.search(r"export const MOD = \{(.*?)\}", page).group(1)))
+    pressed = re.findall(r"\((\d+), (0x[0-9A-F]+)\)", (host / "key_chord.cs").read_text(encoding="utf-8"))
+    names = {"0x10": "shift", "0x11": "ctrl", "0x12": "alt", "0x5B": "win"}
+    assert {names[key]: bit for bit, key in pressed} == sent
+    changes = (host / "apply.py").read_text(encoding="utf-8")
+    assert "Pearnly.KeyChord.Plan(vk, isDown, modifiers)" in changes and '("key_chord.cs", "PearnlyKeyChord.cs")' in changes

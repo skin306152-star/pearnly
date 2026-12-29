@@ -135,6 +135,52 @@ CHANGES = {
          "                    if (SendMouseAbsolute(px, py, downFlag, 0) == 0 && !IsCurrentProcessAdmin && !IsRunningAsSystem)\n                    {\n                        WarnUipiBlocked(Win32Interop.GetForegroundWindow(), 0);"),
         ("                    SendMouseAbsolute(px, py, upFlag, 0);\n                }\n                InspectAndEmitCursor();\n                break;\n            }\n            case \"scroll\":\n            {\n                var (wheelX, wheelY) = ComputeScrollWheelDeltas(\n                    MultiWindowCaptureManager.FullDesktopWindowId,",
          "                    SendMouseAbsolute(px, py, upFlag, 0);\n                    _heldUpFlag = 0;\n                }\n                InspectAndEmitCursor();\n                break;\n            }\n            case \"scroll\":\n            {\n                var (wheelX, wheelY) = ComputeScrollWheelDeltas(\n                    MultiWindowCaptureManager.FullDesktopWindowId,"),
+        # 8 这一位是 Windows 键，不是苹果的 ⌘（D-229）：按哪几下由 key_chord.cs 定；关窗口那条只认上游自己的「关窗口」位
+        ('if ((msg.IsDown ?? true) && kc == 13 /* W */ && ((mods & KeyCodeMapper.ModCmd) != 0 || (mods & 256u) != 0))',
+         'if ((msg.IsDown ?? true) && kc == 13 /* W */ && (mods & 256u) != 0)'),
+        ('if (hwnd != IntPtr.Zero && cgKeyCode == 13 /* W */ && ((modifiers & KeyCodeMapper.ModCmd) != 0 || (modifiers & 256u) != 0))',
+         'if (hwnd != IntPtr.Zero && cgKeyCode == 13 /* W */ && (modifiers & 256u) != 0)'),
+        ("        bool isModifierKey = vk is 0x10 or 0xA0 or 0xA1 or 0x11 or 0xA2 or 0xA3 or 0x12 or 0xA4 or 0xA5 or 0x5B or 0x5C;\n"
+         "\n"
+         "        // Translate Mac/iOS/Android Command+<Key> shortcuts (Copy/Paste/Undo/Zoom `⌘+`/`⌘-`, Send `⌘+Enter`,\n"
+         "        // Comment `⌘+/`, Jump/Delete Word `⌘+←/→/⌫`, Switch Tab `⌘+Tab`, etc.) into Windows Ctrl+<Key>\n"
+         "        bool cmdAsCtrl = (modifiers & KeyCodeMapper.ModCmd) != 0 && !isModifierKey && vk != 0x1B;\n"
+         "        bool wantCtrl = ((modifiers & KeyCodeMapper.ModCtrl) != 0) || cmdAsCtrl;\n"
+         "        bool wantShift = (modifiers & KeyCodeMapper.ModShift) != 0;\n"
+         "        bool wantAlt = (modifiers & KeyCodeMapper.ModAlt) != 0;\n"
+         "\n"
+         "        if (isDown && vk == 0x56 /* V */ && wantCtrl)\n"
+         "        {\n"
+         "            AwaitPendingClipboardCommits();\n"
+         "        }\n"
+         "\n"
+         "        var inputs = new List<Win32Interop.INPUT>(8);\n"
+         "\n"
+         "        if (isDown && !isModifierKey)\n"
+         "        {\n"
+         "            if (wantCtrl) inputs.Add(MakeVkInput(0x11, true));\n"
+         "            if (wantShift) inputs.Add(MakeVkInput(0x10, true));\n"
+         "            if (wantAlt) inputs.Add(MakeVkInput(0x12, true));\n"
+         "        }\n"
+         "\n"
+         "        inputs.Add(MakeVkInput(vk, isDown));\n"
+         "\n"
+         "        if (!isDown && !isModifierKey)\n"
+         "        {\n"
+         "            if (wantAlt) inputs.Add(MakeVkInput(0x12, false));\n"
+         "            if (wantShift) inputs.Add(MakeVkInput(0x10, false));\n"
+         "            if (wantCtrl) inputs.Add(MakeVkInput(0x11, false));\n"
+         "        }\n"
+         "\n",
+         "        var steps = Pearnly.KeyChord.Plan(vk, isDown, modifiers);\n"
+         "\n"
+         "        if (isDown && vk == 0x56 /* V */ && (modifiers & KeyCodeMapper.ModCtrl) != 0)\n"
+         "        {\n"
+         "            AwaitPendingClipboardCommits();\n"
+         "        }\n"
+         "\n"
+         "        var inputs = steps.Select(one => MakeVkInput(one.Key, one.Down)).ToList();\n"
+         "\n"),
     ],
     # ── 手机上久没人动时把帧率压到 1 帧（上游最低 15 帧）──
     # 剪贴板只互通文字。上游还会把电脑上复制的文件（最大 512 MB）、图片自动整个发出去：没人要它，白烧流量，去掉。
@@ -409,7 +455,8 @@ def main(root: pathlib.Path) -> int:
         path.write_text(text, encoding="utf-8")
     for name in ("direct_files.rs", "signed_in_user.rs"):
         shutil.copyfile(pathlib.Path(__file__).with_name(name), root / "crates/openuu-core/src" / name)
-    for name, target in (("power.cs", "PearnlyPower.cs"), ("restart_pass.cs", "PearnlyRestartPass.cs"), ("clipboard_marks.cs", "PearnlyClipboardMarks.cs")):
+    for name, target in (("power.cs", "PearnlyPower.cs"), ("restart_pass.cs", "PearnlyRestartPass.cs"), ("clipboard_marks.cs", "PearnlyClipboardMarks.cs"),
+                         ("key_chord.cs", "PearnlyKeyChord.cs")):
         shutil.copyfile(pathlib.Path(__file__).with_name(name), root / APP / "Service" / target)
     shutil.copyfile(pathlib.Path(__file__).resolve().parents[1] / "assets/cc.ico", root / APP / "Resources/AppIcon.ico")
     print(f"改好 {len(ready)} 个文件、{sum(map(len, CHANGES.values()))} 处")

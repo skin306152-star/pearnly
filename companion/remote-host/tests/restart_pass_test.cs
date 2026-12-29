@@ -49,4 +49,5 @@ Is("过了两分钟还没关：重启被人取消了，条收回", RestartPass.D
 RestartPass.Leave(dir, pin, now);
 Age(-60);
 Is("条的时间在以后（时钟被改过）：收回", RestartPass.DropStale(dir, now) && Take() is null);
+KeyChordTest.Run(Is);
 return failed;
