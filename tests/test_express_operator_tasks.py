@@ -603,7 +603,7 @@ class TaskTests(unittest.TestCase):
         made = self.tasks.create("CO-1", "2026-10")
         self.tasks.attach(made["name"], [{"doc_id": "h1", "status": "sent"}])
         self.statuses = {"h1": {"state": "not_done", "reason": "push.result_unknown", "elsewhere": {"docnum": "HP0000334", "book": "69EXP\\TEST"}}}
-        self.assertEqual(self.tasks.settle(made["name"])["documents"][0]["blocked_by"], "HP0000334 · 69EXP\\TEST")
+        self.assertEqual(self.tasks.settle(made["name"])["documents"][0]["blocked_by"], "in: HP0000334 · 69EXP\\TEST")
         self.statuses = {"h1": {"state": "saved", "docnum": "HP0000340"}}
         self.assertEqual(self.tasks.settle(made["name"])["documents"][0]["blocked_by"], "")
 

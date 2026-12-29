@@ -338,14 +338,14 @@ def _claim(credential, device, request, now):
         reservation = _context(row, credential)
         adapter = _adapter(credential.connection, delivery_store.owner(credential), device=device,
                            device_owner=owner or '', route=decision.route, version=version)
+        if decision.take and ledger.lock_busy(row.name, context=reservation):
+            continue  # 不加锁先看一眼：锁被占、该让着别的单。省掉注定等锁的整份重核
         if not decision.take or written_book.stays_on_first(row.payload_json, device, key, version, first):  # loop-query: 只对要领的这一张，旧版 CC 才查
             # 代录任务换了账套、这一版 CC 却仍会录进第一本的（D-252）：同下，请人更新
             # 归这张单、够得到它的电脑没有一台支持这张单的载荷版本：等不来，转人工（与以前准备时就拦下同一个原因与词条），
             # 这份账套后面的单照常写。旧版不报最高版本的不算（`route_contracts.supports`）
             ledger.quarantine_pending(row.name, context=reservation, adapter=adapter, reason='payload_version_outdated')
             continue
-        if ledger.lock_busy(row.name, context=reservation):
-            continue  # 不加锁先看一眼：锁被占、该让着别的单。省掉注定等锁的整份重核
         try:
             claim = ledger.lease(row.name, context=reservation, adapter=adapter, now=now,
                                  writer=helper if decision.route == route_contracts.STAND_IN else '')

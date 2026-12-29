@@ -771,6 +771,18 @@ class Queue(Base):
         self.ack(self.office, again, meta={"operator": {"batch": "T1", "account_dir": PATH_B}})
         self.assertEqual(jobs.find_by_name(again)["status"], "success")
 
+    def test_the_first_account_set_is_the_earliest_one_this_computer_was_given(self):
+        """第一本 = 这台电脑领过的最早那件：别的电脑领的、没领过的、别的任务的都不算（取反了就会放旧版 CC 录进第一本）。"""
+        self.two_books("1.12.79")
+        table = fake.STATE.db.table(documents.JOB)
+        made = {}
+        for name, path, uid, device in (("PI-0", PATH_B, "vsn:9999/9", "other"), ("PI-1", PATH_B, "vsn:9999/9", ""), ("PI-2", PATH, "vsn:1234/5", self.office), ("PI-3", PATH_B, "vsn:9999/9", self.office)):
+            made[name], job = self.operate(name, path, uid)
+            table[job]["last_device"] = device
+        self.assertEqual(jobs._first_book(self.office)("T1"), made["PI-2"])
+        self.assertEqual(jobs._first_book("other")("T1"), made["PI-0"])
+        self.assertEqual((jobs._first_book("nobody")("T1"), jobs._first_book(self.office)("T9")), ("", ""))
+
     def test_a_lost_document_is_not_sent_again_to_a_cc_that_would_enter_it_into_the_first_account_set(self):
         """D-252 审查：换过账套、已经派出去又丢了的那张，重发给旧版 CC 会录进第一本：转人工、问人。"""
         self.two_books("1.12.79")

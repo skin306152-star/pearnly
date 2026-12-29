@@ -582,7 +582,7 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual(said("attention", [_doc(1, "not_done", "cc_desktop.result_unknown")]), "结果不明 1 张")
         # 录进了另一本账套的（D-252）：步骤行、待答卡、结果卡、报告都写明录进了哪本、几号；没有的不多写
         self.feed._ = lambda text, lang=None: {**words, "operator.wrote_elsewhere": "已录入账套 {1}，单号 {0}"}.get(text, text)
-        gone = _doc(1, "not_done", "push.result_unknown", blocked_by="HP0000334 · 69EXP\\TEST")
+        gone = _doc(1, "not_done", "push.result_unknown", blocked_by="in: HP0000334 · 69EXP\\TEST")
         line = "已录入账套 69EXP\\TEST，单号 HP0000334"
         shown = self.project(_task("attention", [gone]))
         steps = [json.loads(event["content"][0]["text"]) for event in shown if event["type"] == "agent.tool_result" and "elsewhere" in str(event["content"])]
@@ -591,6 +591,8 @@ class ProjectionTests(unittest.TestCase):
         self.assertTrue(card["input"]["docs"][0]["reason_text"].endswith(line))
         self.assertEqual(self.feed.report_rows(_task("attention", [gone]), self.feed._)[1][5], line)
         self.assertNotIn("elsewhere", str(self.project(_task("attention", [_doc(1, "not_done", "push.result_unknown")]))))
+        # 同一栏排队时记「被哪张、谁家的单挡着」：没清掉也不能把对方写成账套
+        self.assertEqual(self.feed.wrote_elsewhere(_doc(1, "not_done", "push.result_unknown", blocked_by="IV0000009 · บริษัท ก")), "")
         shown = self.project(_task("attention", [_doc(1, "not_done", "cc_desktop.result_unknown")]))
         row = next(json.loads(e["content"][0]["text"]) for e in shown if e["type"] == "agent.tool_result"
                    and "docnum" in e["content"][0]["text"])
@@ -1093,6 +1095,11 @@ class LifecycleTests(unittest.TestCase):
             "H-4": {"status": "failed", "reason_text": f"{reason} RR4"}})
         self.assertEqual(self.feed.outcomes(f"op_{name}", ["H-1"]), {"H-1": {"status": "entered", "docnum": "RR1"}})
         self.assertEqual((self.feed.outcomes("", ids), self.feed.outcomes(f"op_{name}", [])), ({}, {}))
+        # 录进了另一本账套的（D-252）：结果卡同样写明哪本、几号
+        self.state["statuses"] = {"H-5": {"state": "not_done", "reason": "cc_desktop.result_unknown", "elsewhere": {"docnum": "HP0000334", "book": "69EXP\\TEST"}}}
+        self.tasks.settle(name)
+        self.feed._ = lambda text, lang=None: {"operator.wrote_elsewhere": "已录入账套 {1}，单号 {0}"}.get(text, text)
+        self.assertTrue(self.feed.outcomes(f"op_{name}", ["H-5"])["H-5"]["reason_text"].endswith("已录入账套 69EXP\\TEST，单号 HP0000334"))
         self.state["frappe"].session.user = "b@example.com"
         self.assertEqual(self.feed.outcomes(f"op_{name}", ids), {})
 

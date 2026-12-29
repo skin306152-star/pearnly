@@ -158,7 +158,8 @@ def next_step(raw) -> str:
 
 def wrote_elsewhere(row, translate=None) -> str:
     """结果不明、却录进了另一本账套的那张：录进了哪本、几号（`tasks._refresh` 记的）。人要去那一本作废它（D-252）；别的回空。"""
-    docnum, _sep, book = str(_get(row, "blocked_by") or "").partition(" · ")
+    noted = str(_get(row, "blocked_by") or "")
+    docnum, _sep, book = noted.removeprefix(contracts.WROTE_IN).partition(" · ") if noted.startswith(contracts.WROTE_IN) else ("", "", "")
     return (translate or _)("operator.wrote_elsewhere").format(docnum, book) if book and _get(row, "state") == "not_done" and result_unknown(row) else ""
 
 

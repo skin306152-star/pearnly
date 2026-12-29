@@ -238,7 +238,7 @@ def get_all(doctype, filters=None, fields=None, pluck=None, limit=None, order_by
             filters["name"] = ["in", parents & set(filters["name"][1]) if "name" in filters else parents]
     rows = [row for row in STATE.db.table(doctype).values() if _match(row, filters)
             and (not or_filters or any(_match(row, {key: value if op == "=" else [op, value]}) for key, op, value in or_filters))]
-    rows.sort(key=lambda row: (row.get("creation") or datetime.min, row.get("name")))
+    rows.sort(key=lambda row: (row.get("creation") or datetime.min, row.get("name")), reverse=str(order_by or "").startswith("creation desc"))
     if group_by:   # 同 SQL GROUP BY：每个值只留第一行
         seen, kept = set(), []
         for row in rows:

@@ -1932,6 +1932,23 @@ class Ledger(unittest.TestCase):
                 self._wrote(wrote, first=first, row=row, attempt=attempt)                      # 回执重发：不再动
                 self.assertEqual((row.status, self.saves), ("manual", 0))
 
+    def test_the_first_account_set_is_the_earliest_one_this_computer_was_given(self):
+        """同 ERP：第一本 = 这条连接上这台电脑领过的最早那条，别的电脑、别的连接、别的任务的都不算。"""
+        text = lambda task: json.dumps({"entry_mode": "operator", "operator": {"batch": {"id": task}}})  # noqa: E731
+        table = [("CONN", B, "T1", "k9", 1), ("OTHER", A, "T1", "k8", 2), ("CONN", A, "T1", "k1", 4), ("CONN", A, "T1", "k2", 5), ("CONN", A, "T2", "k7", 3)]
+
+        def get_all(_doctype, filters, fields, order_by, limit_page_length):
+            rows = [Record(connection=c, written_by_device=d, payload_json=text(t), account_key=k, created_at=at) for c, d, t, k, at in table]
+            rows = [row for row in rows if all(getattr(row, key) == value for key, value in filters.items() if not isinstance(value, list))
+                    and filters["payload_json"][1].strip("%") in row.payload_json]
+            rows.sort(key=lambda row: row.created_at, reverse=order_by.endswith("desc"))
+            return [Record(payload=row.payload_json, book=row.account_key) for row in rows[:limit_page_length]]
+
+        with mock.patch.object(self.ledger.frappe, "get_all", get_all, create=True):
+            for device, task, book in ((A, "T1", "k1"), (B, "T1", "k9"), (A, "T2", "k7"), (A, "T9", "")):
+                with self.subTest(device=device, task=task):
+                    self.assertEqual(self.ledger.first_book("CONN", device)(task), book)
+
     def test_a_document_already_in_the_other_account_set_is_asked_about_once(self):
         """同 ERP：在原来那本已经录过、CC 没有再录的，记结果不明、写明在哪本，不给点了又原样拦一次的【继续】。"""
         operator = json.dumps({"entry_mode": "operator", "operator": {"batch": {"id": "T1"}}})

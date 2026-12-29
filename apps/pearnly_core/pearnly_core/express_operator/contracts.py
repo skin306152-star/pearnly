@@ -71,6 +71,9 @@ BATCH_STOPPERS = frozenset({"company_mismatch", "login_failed", "login_missing",
                             "budget", "account_in_use", "account_set_unavailable"})
 
 
+# 任务行借「被谁挡着」那一栏记这张录进了哪本（`written_book.told`，D-252）：开头带它，与「单号 · 对方」分得开
+WROTE_IN = "in: "
+
 # 预检 ``written``、交单回执 ``written`` 的原因：不是已写进账本，是另一张还没写完。也是共用原因表的码（`guide.reasons`）
 QUEUED = "already_queued"               # 另一张排队中 / 录入中
 UNKNOWN = "last_write_result_unknown"   # 另一张写没写进去不知道
