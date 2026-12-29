@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -316,7 +317,7 @@ class Readback(unittest.TestCase):
                 (deploy / 'scripts/production/product-map.json').write_text('{"version": 1, "config": {}, "rows": []}\n')
             (deploy / 'infrastructure/production').mkdir(parents=True)
             (deploy / 'infrastructure/production/compose.yml').write_text(
-                'services:\n  mariadb:\n' + ''.join(f'  {s}:\n    profiles: [x]\n' for s in services if broken != 'compose'))
+                'services:\n  mariadb:\n' + ''.join(f'  {s}:\n    profiles: [x]\n' for s in (*services, 'billing-web') if broken != 'compose'))
             for product in ('erp', 'cowork', 'dms'):
                 (deploy / f'active-image-{product}.json').write_text(json.dumps([record]) + '\n')
             (root / 'containers.json').write_text(json.dumps(containers))
@@ -346,7 +347,8 @@ elif args[0] == "exec" and "UPLOAD_MAX_BYTES" in args[-1]:
     print("" if "{broken}" == "limits" else "46137344 47185920 {bench_max}")
 elif args[0] == "exec" and "time_zone" in args[-1]:
     print("Asia/Bangkok")
-elif args[0] == "exec" and "sum(error" in args[-1]:
+elif args[0] == "exec" and "sum(method" in args[-1]:
+    open("{root}/count.sql", "w").write(args[-1])
     print("{errors} {rejected} {browser} {browser_before}")
 elif args[0] == "exec":
     print("2026-10-28 10:00:00 Traceback sample")
@@ -368,6 +370,7 @@ case "$url" in {''.join(f'{u}) printf {c} ;; ' for u, c in codes.items())}*assis
             result = subprocess.run(['bash', str(READBACK), IMAGE, '1761600000'], env=env, text=True,
                                     capture_output=True, timeout=60)
             marker = state / 'last-readback-ok'
+            result.count_sql = (root / 'count.sql').read_text() if (root / 'count.sql').exists() else ''
             result.readback_ok = marker.read_text().strip() if marker.exists() else ''
             if liff_seen is not None:
                 seen = root / 'liff-stdin'
@@ -393,7 +396,8 @@ case "$url" in {''.join(f'{u}) printf {c} ;; ' for u, c in codes.items())}*assis
         for given, said in (({'broken': 'ps'}, 'cannot list the containers'), ({'broken': 'image'}, 'pearnly-production-erp-web-1: cannot read its image'),
                             ({'containers': {'someone-else-1': IMAGE}}, 'no pearnly-production containers found'),
                             ({'containers': no_worker}, 'no ocr-worker containers found'),
-                            ({'containers': no_worker}, 'pearnly-production-cowork-web-1 is not running'), ({'broken': 'compose'}, 'cannot read the services'),
+                            ({'containers': no_worker}, 'pearnly-production-cowork-web-1 is not running'), ({'containers': no_worker}, 'pearnly-production-billing-web-1 is not running'),
+                            ({'broken': 'compose'}, 'cannot read the services'),
                             ({'broken': 'zone'}, 'site-a-erp.pearnly.com: cannot read its time zone'),
                             ({'broken': 'limits'}, 'pearnly-production-erp-web-1: upload limits are unreadable'),
                             ({'broken': 'nginx'}, 'cannot read '), ({'nginx_sites': ()}, 'no tenant nginx configuration')):
@@ -433,7 +437,18 @@ case "$url" in {''.join(f'{u}) printf {c} ;; ' for u, c in codes.items())}*assis
     def test_scheduler_rejected_in_maintenance_is_listed_not_a_problem(self):
         result = self.run_readback(errors='NULL', rejected=4)
         self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertIn('maintenance_rejected_jobs=4', result.stdout)
+        self.assertIn('rejected_in_maintenance=4', result.stdout)
+
+    def test_what_a_closed_site_logs_by_itself_is_told_apart_from_new_errors(self):
+        # D-251 以后每个站都真的进维护：被挡的网页请求（SessionStopped）也会记进 Error Log，算成新报错就每次都停在回读
+        sql = self.run_readback().count_sql
+        rows = [('new.py ValueError: x', 'A'), ("InReadOnlyMode: Scheduled jobs can't run in maintenance mode.", 'B'),
+                ('frappe.exceptions.SessionStopped: Session Stopped', 'C'), ('TypeError', 'Browser error: x')]
+        db = sqlite3.connect(':memory:')
+        db.execute('create table `tabError Log` (error text, method text, creation text)')
+        db.executemany("insert into `tabError Log` values (?, ?, '2999-01-01 00:00:00')", rows)
+        counted = db.execute(re.sub(r",\s*\(select count.*?\) *\n", "\n", sql, flags=re.S)).fetchone()
+        self.assertEqual(counted, (2, 2, 1), sql)
 
     def test_browser_error_reports_are_listed_per_tenant(self):
         result = self.run_readback(errors=2, browser=2, browser_before=5)
@@ -441,7 +456,7 @@ case "$url" in {''.join(f'{u}) printf {c} ;; ' for u, c in codes.items())}*assis
         self.assertIn('browser_errors_since=2 browser_errors_24h_before=5', result.stdout)
         clean = self.run_readback(browser_before=5)
         self.assertEqual(clean.returncode, 0, clean.stdout)
-        self.assertIn('site-a-erp.pearnly.com maintenance=0 errors_since=0 maintenance_rejected_jobs=0 browser_errors_since=0', clean.stdout)
+        self.assertIn('site-a-erp.pearnly.com maintenance=0 errors_since=0 rejected_in_maintenance=0 browser_errors_since=0', clean.stdout)
 
     def test_must_verify_entries_run_after_the_liff_check_with_the_image_map(self):
         result = self.run_readback()

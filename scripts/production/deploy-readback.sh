@@ -5,7 +5,7 @@
 #   - pearnly-production- 下的 Frappe 容器全在新镜像，三个产品的 active-image-<产品>.json 是新镜像；
 #   - 识别进程带 FRAPPE_BACKGROUND_WORKERS_NOFORK=1；
 #   - 三个产品网页容器里的全部站点 maintenance_mode=0、部署开始后 Error Log 为 0（按各站点自己的时区换算）；
-#     进维护那一分钟定时任务被拒的「Scheduled jobs can't run in maintenance mode」单独列出、不算问题（10-25 人工回读同样判定）；
+#     维护中定时任务被拒的「Scheduled jobs can't run in maintenance mode」与网页请求被挡的 SessionStopped 单独列出、不算问题（10-25 人工回读同样判定）；
 #     每个租户另列页面报错回传（Error Log「Browser error」）：部署后的条数（算在 Error Log 里、非 0 即问题）和部署前 24 小时的条数（对照）；
 #   - mrerp / erpcowork / ris 的 /api/method/ping 200，fatcc.com 首页 200（它的 ping 本来就 403；刚换完基础层会 502 十几秒，每个域名最多重试 6 次）；
 #   - 配了 LIFF 的每个站点（站点配置 pearnly_line_liff_id）：LIFF 落地地址是规定的（ERP / Cowork 站点根，DMS /liff/dms-booking），
@@ -30,7 +30,7 @@ names=$(docker ps --format '{{.Names}}') || problem "cannot list the containers"
 production=$(grep '^pearnly-production-' <<< "$names")
 [[ -n "$production" ]] || problem "no pearnly-production containers found"
 # 该在跑的服务名单取自 compose：少了的、停了的不在 `docker ps` 里，光查在跑的发现不了
-services=$(grep -oE '^  (erp|cowork|dms)-[a-z-]+:$' "$ROOT/infrastructure/production/compose.yml" | tr -d ' :')
+services=$(grep -oE '^  ((erp|cowork|dms)-[a-z-]+|billing-web):$' "$ROOT/infrastructure/production/compose.yml" | tr -d ' :')
 [[ -n "$services" ]] || problem "cannot read the services from compose.yml"
 for service in $services; do
   grep -qxF "pearnly-production-$service-1" <<< "$production" || problem "pearnly-production-$service-1 is not running"
@@ -69,7 +69,9 @@ for s in sorted(os.listdir("sites")):
     if os.path.isfile(path):
         conf = json.load(open(path))
         print(s, conf.get("maintenance_mode", 0), str(conf.get("pearnly_line_liff_id") or "").strip() or "-")'
-maintenance_reject="Scheduled jobs can''t run in maintenance mode"
+# 停服那一段本来就会记下的两种，单独列出、不算问题：定时任务被拒，网页请求被挡（SessionStopped，Frappe 只在维护中抛）。
+# 每个站都关站以后（D-251）每站都会有，算成新报错的话部署必停在回读、续跑也过不去
+in_maintenance="(error like '%Scheduled jobs can''t run in maintenance mode%' or error like '%SessionStopped%')"
 liff_rows=""
 for product in erp cowork dms; do
   web=pearnly-production-$product-web-1
@@ -87,7 +89,7 @@ for product in erp cowork dms; do
     local_since=$(python3 -c 'import datetime, sys, zoneinfo
 print(datetime.datetime.fromtimestamp(int(sys.argv[1]), zoneinfo.ZoneInfo(sys.argv[2] or "Asia/Bangkok")).strftime("%Y-%m-%d %H:%M:%S"))' "$since" "${zone:-Asia/Bangkok}")
     counts=$(docker exec -w /home/frappe/frappe-bench "$web" bench --site "$site" mariadb -N -e \
-      "select sum(error not like '%$maintenance_reject%'), sum(error like '%$maintenance_reject%'), sum(method like 'Browser error%'),
+      "select sum(not $in_maintenance), sum($in_maintenance), sum(method like 'Browser error%'),
               (select count(*) from \`tabError Log\` where method like 'Browser error%' and creation >= '$local_since' - interval 1 day and creation < '$local_since')
        from \`tabError Log\` where creation >= '$local_since'" \
       </dev/null 2>/dev/null | tail -1)
@@ -95,11 +97,11 @@ print(datetime.datetime.fromtimestamp(int(sys.argv[1]), zoneinfo.ZoneInfo(sys.ar
     [[ "$errors" == NULL ]] && errors=0
     [[ "$rejected" == NULL ]] && rejected=0
     [[ "$browser" == NULL ]] && browser=0
-    echo "  $site maintenance=$maintenance errors_since=${errors:-?} maintenance_rejected_jobs=${rejected:-?} browser_errors_since=${browser:-?} browser_errors_24h_before=${browser_before:-?} (${zone:-Asia/Bangkok} $local_since)"
+    echo "  $site maintenance=$maintenance errors_since=${errors:-?} rejected_in_maintenance=${rejected:-?} browser_errors_since=${browser:-?} browser_errors_24h_before=${browser_before:-?} (${zone:-Asia/Bangkok} $local_since)"
     if [[ "$errors" != 0 ]]; then
       problem "$site Error Log since deploy: ${errors:-unreadable}"
       docker exec -w /home/frappe/frappe-bench "$web" bench --site "$site" mariadb -N -e \
-        "select creation, left(error, 160) from \`tabError Log\` where creation >= '$local_since' and error not like '%$maintenance_reject%' order by creation desc limit 3" </dev/null 2>/dev/null | sed 's/^/    /'
+        "select creation, left(error, 160) from \`tabError Log\` where creation >= '$local_since' and not $in_maintenance order by creation desc limit 3" </dev/null 2>/dev/null | sed 's/^/    /'
     fi
   done <<< "$sites"
 done

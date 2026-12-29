@@ -350,6 +350,9 @@ if 'env/bin/python - ' in joined:
             json.dump({'maintenance_mode': want}, open(site + '/site_config.json', 'w'))
     sys.exit(scope['main'](words, write=write))
 if 'maintenance_mode' in joined:
+    if os.environ.get('FAKE_STATE_UNREAD') == 'one':   # 退出 0，但少印了一个站
+        print('state', args[-1], 'off')
+        sys.exit(0)
     if os.environ.get('FAKE_STATE_UNREAD'):
         sys.exit(1)
     os.execvp('python3', ['python3', '-c', args[args.index('-c') + 1].replace('/home/frappe/frappe-bench/sites', sites_dir), *args[args.index('-c') + 2:]])
@@ -403,7 +406,7 @@ elif 'ps' in args:
             (root / 'deploy/scripts/production/site_maintenance.py').write_text(SOURCE.with_name('site_maintenance.py').read_text() if tool else '')
             env = dict(os.environ, PATH=str(root)+os.pathsep+os.environ['PATH'], FAKE_SITES_DIR=str(folder_of_sites), FAKE_LATE=' '.join(late),
                        FAKE_GONE=' '.join(gone), FAKE_MODE_FAILS=' '.join(mode_fails), FAKE_MODE_IGNORED=' '.join(mode_ignored),
-                       FAKE_STATE_UNREAD='1' if state_unread else '', TRACE=str(root/'trace'), FAIL_AT=failure, FAKE_CONTAINERS=json.dumps(containers or {}),
+                       FAKE_STATE_UNREAD=str(state_unread or ''), TRACE=str(root/'trace'), FAIL_AT=failure, FAKE_CONTAINERS=json.dumps(containers or {}),
                        FAKE_SITES='\n'.join(sites), FAKE_UNFINISHED=' '.join(unfinished), FAIL_SITE=fail_site,
                        FAKE_LOSE_SITE=lose_site, FAKE_UNCOUNTABLE=uncountable, FAKE_LONG_EXIT=long_exit, FAKE_LISTING=listing)
             result = subprocess.run(['bash', str(script), IMAGE, product], env=env,
@@ -722,18 +725,32 @@ elif 'ps' in args:
         # 上次激活停在半路、还没迁移完的站：这次关站出错时不能顺手把它开放
         result, trace = self.run_activation(sites=self.THREE, closed=('a.example.test',), mode_fails=('c.example.test=on',))
         self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(self.modes['a.example.test'], 'on')
-        self.assertEqual(self.mode_calls(trace, 'off'), [])
-        self.assertIn('Open before: b.example.test c.example.test ; reopen each by hand', result.stderr)
+        self.assertEqual(self.modes, {'a.example.test': 'on', 'b.example.test': 'off', 'c.example.test': 'off'})
+        self.assertIn('every site is as it was', result.stderr)
+        result, trace = self.run_activation(sites=self.THREE, closed=self.THREE, failure='close')   # 全都已在维护里：一个也不开
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual((set(self.modes.values()), self.mode_calls(trace, 'off')), ({'on'}, []))
         self.assertIn('already in maintenance', result.stderr)
         result, _ = self.run_activation(sites=self.THREE, closed=('a.example.test',))   # 走完的照样全部开放
         self.assertEqual((result.returncode, set(self.modes.values())), (0, {'off'}), result.stderr)
 
-    def test_unreadable_maintenance_state_stops_before_anything_is_touched(self):
-        result, trace = self.run_activation(product='erp', state_unread=True)
+    def test_undoing_goes_on_to_the_end_when_it_cannot_even_print_and_never_carries_on(self):
+        # 磁盘满时连提示都写不出去：站点照样开回、长任务后台照样起回，然后退出，不接着激活
+        source = SOURCE.read_text().replace("printf 'Activation failed before anything was migrated; every site", "false 'Activation failed before anything was migrated; every site")
+        with tempfile.TemporaryDirectory() as folder:
+            script = Path(folder) / 'activate-product.sh'
+            script.write_text(source)
+            result, trace = self.run_activation(product='erp', failure='close', source_file=script)
         self.assertEqual(result.returncode, 1)
-        self.assertIn('no service was stopped and no site was changed', result.stderr)
-        self.assertFalse([row for row in trace if 'stop' in row['args'] or 'python - o' in row['args'][-1]])
+        self.assertIn(['start', 'erp-masters-worker'], [row['args'][-2:] for row in trace])
+        self.assertFalse([row for row in trace if {'backup', 'migrate', 'up', '660'} & set(row['args'])])
+
+    def test_unreadable_maintenance_state_stops_before_anything_is_touched(self):
+        for how in (True, 'one'):
+            result, trace = self.run_activation(product='erp', state_unread=how)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn('no service was stopped and no site was changed', result.stderr)
+            self.assertFalse([row for row in trace if 'stop' in row['args'] or 'python - o' in row['args'][-1]])
         result, trace = self.run_activation(tool=False)   # 共用的那份没同步过来：同样在动手之前停
         self.assertEqual(result.returncode, 1)
         self.assertIn('site_maintenance.py is missing', result.stderr)
@@ -937,9 +954,18 @@ class SiteMaintenance(unittest.TestCase):
         self.assertEqual((code, out.splitlines()[-1]), (1, 'wrong b.example.test'))
         self.assertIn('site b.example.test unreadable', out)
 
-    def test_a_list_that_differs_from_the_directory_changes_nothing(self):
+    def test_reopening_only_touches_the_listed_sites_and_is_not_held_by_one_that_changed(self):
+        code, out = self.run_tool('off', 'a.example.test')   # 目录里多一个：不碰它，照开
+        self.assertEqual((code, out.splitlines()[-1]), (0, 'ok 1'))
+        self.assertIn('only here b.example.test', out)
+        self.assertEqual(self.written['b.example.test'], '{}')
+        code, out = self.run_tool('off', 'a.example.test', 'gone.example.test', sites=('a.example.test',))
+        self.assertEqual((code, out.splitlines()[-1]), (1, 'wrong gone.example.test'))
+        self.assertIn('0', self.written['a.example.test'])
+
+    def test_closing_with_a_list_that_differs_from_the_directory_changes_nothing(self):
         for words, sites in ((('on', 'a.example.test'), ('a.example.test', 'b.example.test')),
-                             (('on', 'a.example.test', 'b.example.test'), ('a.example.test',)), (('on',), ()), (('maybe',), ('a.example.test',)), ((), ())):
+                             (('on', 'a.example.test', 'b.example.test'), ('a.example.test',)), (('on',), ()), (('off', 'a.example.test'), ()), (('maybe',), ('a.example.test',)), ((), ())):
             with self.subTest(words=words, sites=sites):
                 self.assertEqual(self.run_tool(*words, sites=sites)[0], 2)
                 self.assertEqual(set(self.written.values()) - {'{}'}, set())

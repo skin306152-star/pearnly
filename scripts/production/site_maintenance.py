@@ -5,8 +5,8 @@
 
     … exec -T <产品>-web sh -c 'cd /home/frappe/frappe-bench/sites && ../env/bin/python - on|off [站点 …]' < site_maintenance.py
 
-给了站点名单就先核目录里正好是这些站，多一个少一个都不动手、退出 2（读清单之后有人开户或删站）。一站写不成不影响别的站，全部写完再
-从文件逐站回读：``site <名字> on|off``，末行 ``ok <数>`` 或 ``wrong <名字 …>``（退出 1）。
+关站（on）给了站点名单就先核目录里正好是这些站，多一个少一个都不动手、退出 2（读清单之后有人开户或删站）。开站（off）只动名单里的站：
+多出来的说一声、不碰，少了的算没开成——不能为了一个变了的站让别的站一直停着。一站写不成不影响别的站，全部写完再从文件逐站回读：``site <名字> on|off``，末行 ``ok <数>`` 或 ``wrong <名字 …>``（退出 1）。
 """
 import json
 import os
@@ -37,12 +37,18 @@ def main(argv, write=write):
     if not argv or argv[0] not in ("on", "off"):
         print("usage: site_maintenance.py on|off [site ...]", file=sys.stderr)
         return 2
-    want, sites = int(argv[0] == "on"), found()
-    if not sites or (argv[1:] and sorted(argv[1:]) != sites):
-        print("sites differ from the list: only here", " ".join(sorted(set(sites) - set(argv[1:]))) or "-",
-              "| only in the list", " ".join(sorted(set(argv[1:]) - set(sites))) or "-", "| nothing was changed", file=sys.stderr)
-        return 2
+    want, here = int(argv[0] == "on"), found()
+    sites = sorted(set(argv[1:])) or here
+    if not here or sites != here:
+        keep_going = here and not want
+        print("sites differ from the list: only here", " ".join(sorted(set(here) - set(sites))) or "-",
+              "| only in the list", " ".join(sorted(set(sites) - set(here))) or "-",
+              "| only the listed ones are changed" if keep_going else "| nothing was changed", file=sys.stderr)
+        if not keep_going:
+            return 2
     for site in sites:
+        if site not in here:
+            continue
         try:
             write(site, want)
         except Exception as error:  # noqa: BLE001  一站不成照样做完别的，下面回读会报出来

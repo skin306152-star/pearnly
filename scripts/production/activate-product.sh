@@ -97,7 +97,7 @@ sites_in() {  # sites_in <on|off>：印出处在这个状态的站点（一行�
   printf '%s' "$found"
 }
 # 关站、开站与回读的写法全仓只有一份（site_maintenance.py，退版脚本用的也是它）：从宿主机经标准输入送进容器，关站时跑着的旧镜像里没有这个文件。
-# 目录里的站点与给的名单不一样就一站都不动（退出 2）；有一站没改成退出 1，末行 `wrong <名字…>`。
+# 关站时目录里的站点与给的名单不一样就一站都不动（退出 2），开站只动名单里的；有一站没改成退出 1，末行 `wrong <名字…>`。
 site_maintenance=/opt/pearnly/deploy/scripts/production/site_maintenance.py
 [[ -s "$site_maintenance" ]] || { printf '%s is missing; no service was stopped and no site was changed.\n' "$site_maintenance" >&2; exit 1; }
 set_maintenance() {  # set_maintenance <on|off> <站点 …>
@@ -119,11 +119,11 @@ if [[ "$product" == erp ]]; then long_worker=erp-masters-worker; fi
 closing=
 undo_close() {
   trap - ERR
+  set +e  # 一步没做成（连打印都失败，比如磁盘满）也要把后面的做完
+  # 名单为空时不调：不带名单是「全部」
   # shellcheck disable=SC2086
-  if [[ -n "$closing" && "$open_before" != "$sites" ]]; then
-    printf 'Activation failed before anything was migrated. Sites that were open before may be closed now; some others were already in maintenance, so none was reopened. Open before: %s; reopen each by hand: bench --site <site> set-maintenance-mode off\n' "${open_before:-none}" >&2
-  elif [[ -n "$closing" ]] && ! set_maintenance off $sites; then
-    printf 'Activation failed before anything was migrated, and not every site was reopened (the wrong line above names those still in maintenance; without one, check all of: %s); reopen each by hand: bench --site <site> set-maintenance-mode off\n' "$sites" >&2
+  if [[ -n "$closing" && -n "$open_before" ]] && ! set_maintenance off $open_before; then
+    printf 'Activation failed before anything was migrated, and not every site was reopened (the wrong line above names those still in maintenance; without one, check all of: %s); reopen each by hand: bench --site <site> set-maintenance-mode off\n' "$open_before" >&2
   else
     printf 'Activation failed before anything was migrated; every site is as it was.\n' >&2
   fi
@@ -131,6 +131,7 @@ undo_close() {
     "${compose[@]}" start "$long_worker" && printf '%s was started again.\n' "$long_worker" >&2 \
       || printf '%s is stopped and could not be started: start it by hand.\n' "$long_worker" >&2
   fi
+  exit 1  # 上面关了 errexit，不写这句会接着往下激活
 }
 trap undo_close ERR
 if [[ -n "$long_worker" ]]; then
