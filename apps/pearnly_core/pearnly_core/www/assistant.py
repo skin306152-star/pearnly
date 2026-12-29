@@ -17,6 +17,17 @@ no_cache = 1
 
 
 def get_context(context):
+    """Frappe 渲染网页出错时直接出错误页、哪里都不记（12-28：偶发一次 500，事后查不到原因，D-238）：这里先记下再照原样抛。"""
+    try:
+        _fill(context)
+    except (frappe.Redirect, frappe.PermissionError):
+        raise
+    except Exception:
+        frappe.log_error(title="Assistant page failed to open")
+        raise
+
+
+def _fill(context):
     if frappe.session.user == "Guest":
         location, mark = login_redirect.assistant_gate(frappe.request.cookies, assistant_entry_url(), frappe.local.site)
         if mark:

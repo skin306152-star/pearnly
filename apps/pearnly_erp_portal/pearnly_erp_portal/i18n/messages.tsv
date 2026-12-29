@@ -1299,6 +1299,7 @@ Party	往来单位	คู่ค้า	取引先
 Payment Methods	付款方式	วิธีชำระเงิน	支払方法	
 Recognition	识别	การอ่านเอกสาร	読み取り	
 Recognition Result	识别结果	ผลการอ่านเอกสาร	読み取り結果	
+Recognition Review	识别复核	การตรวจทานผลการอ่านเอกสาร	読み取り確認	
 Reference Type	来源单据类型	ประเภทเอกสารอ้างอิง	参照元区分	
 Source File Record	源文件记录	ไฟล์ต้นฉบับ	元ファイル記録	
 That file has too many rows	文件行数过多	ไฟล์มีจำนวนแถวมากเกินไป	ファイルの行数が多すぎます	
@@ -1334,6 +1335,7 @@ Express	Express	Express	Express
 MR.ERP	MR.ERP	MR.ERP	MR.ERP
 Express Code	Express 编码	รหัส Express	Express コード
 Express Account Set	Express 账套	ชุดบัญชี Express	Express 会計データ
+Express Account Set Source	Express 账套来源	แหล่งที่มาของชุดบัญชี Express	Express 会計データの指定元
 Express Stock Item	Express 库存品	สินค้าคงคลัง Express	Express 在庫品
 Express Synced At	Express 同步时间	ซิงค์ Express เมื่อ	Express 同期日時
 Express Sync State	Express 同步状态	สถานะการซิงค์ Express	Express 同期状態

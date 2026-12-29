@@ -118,5 +118,25 @@ class ClientErrors(unittest.TestCase):
         self.assertIn("pearnlyReportError", entry)
         self.assertIn("pearnlyReportError", (ROOT / "frontend/assistant/src/components/error-boundary.tsx").read_text())
 
+
+class AssistantPage(unittest.TestCase):
+    def test_a_page_that_fails_to_open_leaves_its_reason_in_the_log(self):
+        """Frappe 渲染网页出错直接出错误页、哪里都不记（12-28 偶发一次 500 查不到原因，D-238）：对话页先记一条再照原样抛；跳转、没权限不记。"""
+        source = (ROOT / "apps/pearnly_core/pearnly_core/www/assistant.py").read_text(encoding="utf-8")
+        body = source[source.index("def get_context("):source.index("def _fill(")]
+        frappe, logged = types.SimpleNamespace(Redirect=type("Redirect", (Exception,), {}), PermissionError=PermissionError), []
+        frappe.log_error = lambda title: logged.append(title)
+        for error, count in ((ValueError("x"), 1), (frappe.Redirect(), 0), (PermissionError(), 0)):
+            logged.clear()
+
+            def fill(context, error=error):
+                raise error
+            scope = {"frappe": frappe, "_fill": fill}
+            exec(body, scope)
+            with self.assertRaises(type(error)):
+                scope["get_context"]({})
+            self.assertEqual(len(logged), count)
+
+
 if __name__ == "__main__":
     unittest.main()

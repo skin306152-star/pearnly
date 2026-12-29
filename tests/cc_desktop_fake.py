@@ -65,8 +65,23 @@ class DB:
 STATE = types.SimpleNamespace(db=DB(), hooks={}, attrs={}, users={}, cache={}, roles={})
 
 
+class Turn:
+    """按公司排队交单的锁（`express_operator.in_turn`）：拿得到、放得开。"""
+
+    def __init__(self, *_key, **_how):
+        pass
+
+    def acquire(self):
+        return True
+
+    def release(self):
+        pass
+
+
 class _Cache:
     """站点缓存（只用到的几样）：值存在 ``STATE.cache``，不算过期。"""
+
+    lock = Turn
 
     def get_value(self, key):
         return STATE.cache.get(key)

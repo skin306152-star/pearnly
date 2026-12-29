@@ -117,6 +117,7 @@ class Hooks(unittest.TestCase):
                         "pearnly_erp_portal.masters.cc_service": service})
         sys.modules["pearnly_core.express_operator"].isolate = isolate
         sys.modules["pearnly_core.express_operator"].limits = limits
+        sys.modules["pearnly_core.express_operator"].in_turn = types.ModuleType("in_turn")
         source = _load("ola_erp_operator", ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/express/operator.py")
         self.assertEqual([source.unavailable(name, "a@x.th") for name in ("CO-M", "CO-C")], ["operator_mrerp", "operator_cloud"])
         self.assertEqual([source.unavailable(name, "a@x.th") for name in ("CO-E", "CO-P", "", None)], [""] * 4)

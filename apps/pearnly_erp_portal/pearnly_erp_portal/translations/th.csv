@@ -714,6 +714,7 @@ Exported {0} shifts,ส่งออก {0} กะแล้ว
 Exporting the stock receipt-issue report,กำลังส่งออกรายงานรับ-จ่ายสินค้า
 Express,Express
 Express Account Set,ชุดบัญชี Express
+Express Account Set Source,แหล่งที่มาของชุดบัญชี Express
 Express Choices Needed,รายการที่ต้องเลือกสำหรับ Express
 Express Code,รหัส Express
 Express Company,บริษัท Express
@@ -1357,6 +1358,7 @@ Recent Orders,คำสั่งซื้อล่าสุด
 Recent Transactions,ธุรกรรมล่าสุด
 Recognition,การอ่านเอกสาร
 Recognition Result,ผลการอ่านเอกสาร
+Recognition Review,การตรวจทานผลการอ่านเอกสาร
 Recognition could not start. Please try again.,ไม่สามารถเริ่มอ่านเอกสารได้ กรุณาลองอีกครั้ง
 Recognition is busy right now. Please try again in a minute.,ระบบอ่านเอกสารไม่ว่างในขณะนี้ กรุณาลองใหม่อีกครั้งในอีกหนึ่งนาที
 Recognition is not configured for this account,ยังไม่ได้ตั้งค่าการอ่านเอกสาร

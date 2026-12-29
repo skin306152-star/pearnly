@@ -20,7 +20,7 @@ from pearnly_core import site_time
 from pearnly_erp_portal.access import guard
 from pearnly_core.cc_desktop import jobs
 from pearnly_core.cc_desktop.wire import unknown_rules
-from pearnly_core.express_operator import contracts as operator_contracts, isolate, limits
+from pearnly_core.express_operator import contracts as operator_contracts, in_turn, isolate, limits
 from pearnly_erp_portal.express import contracts, push, walk_in
 from pearnly_erp_portal.masters import company as companies
 
@@ -1842,7 +1842,6 @@ def submit(company, doc_ids, batch, computer, answers=None) -> list:
 
 
 def _submit(company, doc_ids, batch, computer, answers=None) -> list:
-    results = []
     again = set((batch or {}).get("again") or ())
 
     def one(index, doc_id):
@@ -1854,24 +1853,20 @@ def _submit(company, doc_ids, batch, computer, answers=None) -> list:
             twin = _intake_twin(company, doc_id, mates) if not allowed else {}
             if twin:
                 # 同一张票已写进 Express：默认跳过（用户 11-09），原因带那张的单号；人在开始前卡片上点了「再录一次」的照交
-                results.append({"doc_id": doc_id, "status": "written", "reason": twin.get("reason") or twin["docnum"]})
-                return results[-1]
+                return {"doc_id": doc_id, "status": "written", "reason": twin.get("reason") or twin["docnum"]}
             target = _submit_intake(company, doc_id, given, task=(batch or {}).get("task"))
             if isinstance(target, dict):
-                results.append(target)
-                return results[-1]
+                return target
             if target:
                 target, given = target[:2], target[2]  # 收单记录那几项已写回记录；Express 的项记到提交出的单据上
         else:
             target = _target(company, doc_id)
         if target is None:
-            results.append({"doc_id": doc_id, "status": "not_permitted", "reason": ""})
-            return results[-1]
+            return {"doc_id": doc_id, "status": "not_permitted", "reason": ""}
         doctype, name = target
         if _limit(doctype, name):
             # 预检之后才登记的按台号码，或没经预检直接交来的：不排写账件，单子照旧在单据页走直写
-            results.append(limits.refused(doc_id, limits.SERIAL_UNITS))
-            return results[-1]
+            return limits.refused(doc_id, limits.SERIAL_UNITS)
         if given:
             _remember(company, doctype, name, given)
             frappe.db.commit()
@@ -1879,18 +1874,15 @@ def _submit(company, doc_ids, batch, computer, answers=None) -> list:
             recheck = push.recheck_operator(doctype, name)  # loop-query: 一次交单的几张，每张一次
             if recheck is not None:
                 frappe.db.commit()
-                results.append({"doc_id": doc_id, "status": "queued" if not recheck else "failed", "reason": recheck})
-                return results[-1]
+                return {"doc_id": doc_id, "status": "queued" if not recheck else "failed", "reason": recheck}
             current = frappe.db.get_value(doctype, name, "ledger_job")  # 自己已有一件在排的不再比：交单照回「已有一件」
             twin = _bill_twin(company, doctype, name, mates) if not allowed and not (current and not _operator_held(current)) else {}
             if twin:
-                results.append({"doc_id": doc_id, "status": "written", "reason": twin.get("reason") or twin["docnum"]})
-                return results[-1]
+                return {"doc_id": doc_id, "status": "written", "reason": twin.get("reason") or twin["docnum"]}
             void = operator_contracts.void_of({**(batch or {}), "doc": doc_id})
             if void and not _reaches(doctype, name, void["computer"]):  # loop-query: 只有点了【作废】的那张
                 # 留下空单的那台此刻写不了：先不撤停着的那件（撤了就找不回留下的是哪张），卡片留着，等它回来再点
-                results.append({"doc_id": doc_id, "status": "failed", "reason": contracts.NO_WRITER})
-                return results[-1]
+                return {"doc_id": doc_id, "status": "failed", "reason": contracts.NO_WRITER}
             push.release_operator(doctype, name)
             push.claim_task(doctype, name, (batch or {}).get("task"))  # loop-query: 一次交单的几张，每张一次（同下面的 send）
             result = push.send(doctype, name, operator={**batch, "index": index, "doc": doc_id, "company": company,
@@ -1902,24 +1894,20 @@ def _submit(company, doc_ids, batch, computer, answers=None) -> list:
             # 不让整批交单报错、后面几张都交不上（12-03 取号等锁 ⑥）。人在开始前卡片答的已在上面落库（`_remember`）
             frappe.db.rollback()
             frappe.clear_messages()
-            results.append({"doc_id": doc_id, "status": _waiting(), "reason": ""})
-            return results[-1]
+            return {"doc_id": doc_id, "status": _waiting(), "reason": ""}
         status, reason = result.get("status") or "", result.get("reason") or ""
         if status == "held" and reason in contracts.RETRY_REASONS:
             # 电脑还没报这家的账套 / 主档还在读 / 没有电脑能写：任务排着等电脑（共用层 WAITING_FOR_CC），电脑那边好了再交（11-10）
             from pearnly_core.express_operator.tasks import WAITING_FOR_CC
 
             status = WAITING_FOR_CC
-        results.append({"doc_id": doc_id, "status": status, "reason": reason,
-                        **({"computer": result["computer"]} if result.get("computer") else {})})
-        return results[-1]
+        return {"doc_id": doc_id, "status": status, "reason": reason,
+                **({"computer": result["computer"]} if result.get("computer") else {})}
 
-    for index, doc_id in enumerate(doc_ids, start=1 + int((batch or {}).get("offset") or 0)):  # 分批交的接着前面的数
-        # 一张单数据读坏只坏它自己（`express_operator.isolate`，12-04 真机：一张数量是 abc 的旧单让整次开始失败）：
-        # 回滚这一张、原因 read_failed，后面几张照交
-        if isolate.one(doc_id, lambda: one(index, doc_id), "erp.operator.submit") is None:
-            results.append(isolate.failed(doc_id))
-    return results
+
+    # 一张单数据读坏只坏它自己（12-04 真机：一张数量是 abc 的旧单让整次开始失败）；途中点了停止，后面的不再交；同一张票不会两个任务
+    # 同时交出两张
+    return in_turn.hand(company, doc_ids, batch, one, "erp.operator.submit")
 
 
 def _reaches(doctype, name, device) -> bool:

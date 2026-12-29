@@ -69,10 +69,12 @@ def frappe_stub(calls):
     module = types.ModuleType("frappe")
     module.__dict__.update(
         _=lambda text, *a, **k: text, throw=throw, ValidationError=Stop, PermissionError=PermissionError,
-        DoesNotExistError=LookupError, clear_messages=lambda: None, local=ns(), session=ns(user="acc@firm.example"),  # 不在 CC 对话里
+        DoesNotExistError=LookupError, clear_messages=lambda: None, local=ns(site="s"), session=ns(user="acc@firm.example"),  # 不在 CC 对话里
         db=ns(rollback=lambda save_point=None: calls.append(("rollback",) + ((save_point,) if save_point else ())),
               commit=lambda: calls.append(("commit",)), savepoint=lambda name: calls.append(("savepoint", name)),
-              get_value=lambda *a, **k: "ABC Co"))
+              get_value=lambda *a, **k: "ABC Co"),
+        # 交单按公司排队的锁（`express_operator.in_turn`）
+        cache=ns(lock=lambda *a, **k: ns(acquire=lambda: True, release=lambda: None)))
     return module
 
 

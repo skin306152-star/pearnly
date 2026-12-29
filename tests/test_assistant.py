@@ -7419,7 +7419,7 @@ class AskUserTests(unittest.TestCase):
         # 引导式录入第 1 期：出卡前核对换成 guide_tool.refuse_ask（形状核对照旧在里面，另加「业务题只能由后台出」），有意变化
         self.assertEqual(declared["ask_user"]["refuse"], "pearnly_core.assistant.guide_tool.refuse_ask")
         for name in ("pearnly_precheck", "pearnly_precheck_answer"):
-            self.assertTrue(declared[name]["handler"].startswith("pearnly_core.write_precheck.api.tool_"))
+            self.assertTrue(declared[name]["handler"].startswith("pearnly_core.assistant.guide_tool.typed_"))
         # 旧的 cowork_push_choices 删掉后（主会话 11-05）：推前说现 / 赊、科目照判定带的 planned，不照票种；用户说的费用类别经 hint 交
         precheck = declared["pearnly_precheck"]
         for words in ("planned", "never from the document type", "hint"):
