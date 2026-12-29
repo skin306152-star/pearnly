@@ -79,13 +79,15 @@ def _day_books(row, day) -> list:
 
 def _said(row, day, found) -> tuple:
     """这几本里记住的（`target.remembered`）：答案记在哪个年度名下、哪一本、要不要问，与写单同一份判断。"""
+    from pearnly_core.express_rules.targets import account_match
+
     if _mrerp(row["name"]):
         from pearnly_erp_portal.mrerp import catalog
 
-        listed = {item["key"] for item in catalog.books_of(row["name"])}
+        every = catalog.books_of(row["name"])
     else:
-        listed = {item["key"] for item in target.books_of(row)}
-    return target.remembered(row["name"], day, [item for item, _name in found], listed)
+        every = target.books_of(row)
+    return target.remembered(row["name"], day, [item for item, _name in found], account_match.listed_keys(every))
 
 
 def as_of_now(company, day, item) -> dict:

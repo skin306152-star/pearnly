@@ -196,6 +196,8 @@ def chosen_for(workspace, company_identity, day, books, listed) -> tuple:
     if not workspace or not books or not company_identity:
         return "", "", False
     years = policy_rules.current_book_years(policy(workspace), company_identity, _branch_of(books), books[0].get("connection"))
+    if not years:  # 这条连接上没人选过：看别的连接上选的（选的人用不了这条连接时只记得到他那边）
+        years = policy_rules.current_book_years(policy(workspace), company_identity, _branch_of(books), None)
     if not years:
         return "", "", False
     return account_match.chosen_for(years, day, keys_of(books), set(listed or ()), _part(books[0], day) == account_match.NEXT)
@@ -223,7 +225,7 @@ def answer(workspace, company_identity, day, books, key, listed, every=()) -> di
         years = [year_key(company_identity, day, books, key)] + [year_key(company_identity, at, found, key)
                                                                  for name, at, found in _groups(company_identity, every) if name == group]
         years = [year for year in dict.fromkeys(years) if year]
-        drop = {rival for connection in {books[0].get("connection"), *(item.get("connection") for item in every or ())}
+        drop = {rival for connection in {year.rsplit("|", 2)[1] for year in years}   # 只作废这次一起记的那几条连接上的旧项
                 for rival in policy_rules.current_book_year_rivals(stored, company_identity, _branch_of(books), connection, day)}
         return {"workspace": workspace, "key": group, "value": key, "seen": seen_of(books), "years": years, "drop": sorted(drop - set(years))}
     if len(books) != 1:

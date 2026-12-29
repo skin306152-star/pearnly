@@ -295,7 +295,11 @@ def _taken(company, filled) -> None:
 def _autofill(company, filled) -> bool:
     frappe.db.savepoint(SAVEPOINT)
     try:
+        old = frappe.db.get_value(COMPANY, company["name"], ["identity", "workspace"], as_dict=True, for_update=True) or {}
         frappe.db.set_value(COMPANY, company["name"], filled, update_modified=False)
+        if old.get("workspace") and old.get("identity") and old["identity"] != filled["identity"]:
+            for path in frappe.get_hooks("cowork_company_renamed") or ():
+                frappe.get_attr(path)(old["workspace"], old["identity"], filled["identity"])
         return True
     except (frappe.DuplicateEntryError, frappe.UniqueValidationError,
             getattr(frappe.db, "IntegrityError", frappe.UniqueValidationError)):  # 并发时撞唯一键（1062）

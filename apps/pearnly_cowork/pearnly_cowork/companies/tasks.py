@@ -98,8 +98,9 @@ def books_of(company, connection, day=None, branch="", *, remembered=True) -> li
     if not service.exists(company):
         return None
     service.forget_cache()
-    row = service.get(company)
-    return _narrowed(company, row, service.books(row, None, each_place=True), connection, day, branch, remembered)
+    sets = service.books(service.get(company), None, each_place=True)
+    # 取账套时可能刚补上税号、换了身份：主档重取一次，按现在的身份找选过的（D-222）
+    return _narrowed(company, service.get(company), sets, connection, day, branch, remembered)
 
 
 def listed_books_of(company, connection, day=None, branch="", *, remembered=True) -> list | None:

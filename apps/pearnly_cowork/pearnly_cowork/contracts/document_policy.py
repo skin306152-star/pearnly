@@ -162,11 +162,11 @@ def current_book_year_value(group_key: Any, book: Any) -> str:
 
 
 def current_book_years(policy: Mapping[str, str], company: Any, branch: Any, connection: Any) -> list:
-    """这家公司、这个分店在这条连接上各年度选过的账套 ``[(年度起始日, 规范账套键)]``。有一边没报分店号的也算（旧年度的账套常没有）。"""
+    """这家公司、这个分店在这条连接上（``connection`` 给 None 是各条连接）各年度选过的账套 ``[(年度起始日, 规范账套键)]``。有一边没报分店号的也算（旧年度的账套常没有）。"""
     prefix, branch, found = f"{CURRENT_BOOK_YEAR}|{str(company or '').strip()}|", str(branch or "").strip(), []
     for key, value in (policy or {}).items():
         parts = key[len(prefix):].split("|") if company and isinstance(key, str) and key.startswith(prefix) else ()
-        if len(parts) == 3 and parts[1] == str(connection or "") and (not branch or not parts[0] or parts[0] == branch):
+        if len(parts) == 3 and (connection is None or parts[1] == str(connection)) and (not branch or not parts[0] or parts[0] == branch):
             found.append((parts[2], value.partition("|")[2]))
     return found
 
@@ -180,6 +180,17 @@ def current_book_year_rivals(policy: Mapping[str, str], company: Any, branch: An
                 and parts[2] <= str(day)[:10] < f"{int(parts[2][:4]) + 1}{parts[2][4:]}"):
             found.append(key)
     return found
+
+
+def renamed(policy: Mapping[str, str], old: Any, new: Any) -> Dict[str, str]:
+    """公司身份从 ``old`` 换成 ``new``（按名称建的公司后来报了税号）：选过的现用账套（那一组、当时的录入、年度）换到新身份名下，已经有的不盖。"""
+    out = dict(policy or {})
+    for kind in (CURRENT_BOOK, CURRENT_BOOK_SEEN, CURRENT_BOOK_YEAR):
+        prefix = f"{kind}|{str(old or '').strip()}|"
+        for key in [key for key in out if old and new and key.startswith(prefix)]:
+            value = out.pop(key)
+            out.setdefault(f"{kind}|{str(new).strip()}|{key[len(prefix):]}", value)
+    return out
 
 
 def current_book_year_keys(policy: Mapping[str, str], group_key: Any) -> list:
@@ -390,4 +401,4 @@ __all__ = ["CERTIFICATE", "CURRENT_BOOK", "CURRENT_BOOK_PARTS", "CURRENT_BOOK_SE
            "book_mark", "book_marks", "entry_mark", "certificate_shape", "company_keys", "current_book", "current_book_key",
            "current_book_newer", "current_book_parts", "current_book_seen", "current_book_seen_key",
            "current_book_year_key", "current_book_year_keys", "current_book_year_rivals", "current_book_year_value", "current_book_years", "document_class",
-           "goods_posting", "goods_posting_key", "normalize", "push_block", "skipped_certificates"]
+           "goods_posting", "goods_posting_key", "normalize", "push_block", "renamed", "skipped_certificates"]

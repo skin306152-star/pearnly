@@ -840,15 +840,43 @@ class ChosenBookAwayTests(Base):
         connections.catalogs["C1"][0]["attributes"]["writable"] = False
         self.assertEqual(self.send(self.rule(), self.ticket("H2", date(2025, 6, 30))), self.WAIT)
 
-    def test_a_choice_on_another_connection_or_branch_says_nothing_here(self):
+    def test_a_choice_on_another_branch_says_nothing_here_and_one_on_another_connection_asks_once(self):
         policy = json.loads(frappe.db.tables["Cowork Workspace"]["WS1"]["document_policy"])
         year = next(key for key in policy if key.startswith("current_book_year|"))
-        for other in (year.replace("|C1|", "|C9|"), year.replace("|00000|", "|00001|")):
+        # 别的连接上选过、这条没记过（选的人用不了这条连接）：先停下问，不写剩下那本；答过只管这条连接
+        for other, sent in ((year.replace("|C1|", "|C9|"), False), (year.replace("|00000|", "|00001|"), True)):
             with self.subTest(other=other):
                 moved = {(other if key == year else key): value for key, value in policy.items()}
                 frappe.db.tables["Cowork Workspace"]["WS1"]["document_policy"] = json.dumps(moved)
                 self.catalog(T9)
-                self.assertEqual(self.send(self.rule(), self.ticket("H2", date(2025, 6, 30)))["account_set"], _key(T9))
+                result = self.send(self.rule(), self.ticket("H2", date(2025, 6, 30)))
+                self.assertEqual(result.get("account_set"), _key(T9)) if sent else self.assertEqual(result, self.WAIT)
+                if not sent:
+                    self.choose(T9, paths=(T9,))
+                    self.assertEqual(self.send(self.rule(), self.ticket("H3", date(2025, 6, 30)))["account_set"], _key(T9))
+                    self.assertEqual(self.years()[other], moved[other])
+
+    def test_an_answer_leaves_what_was_chosen_among_other_books_on_another_connection(self):
+        """复审（12-29）：C2 上是另一组（T8、T10，选了 T10），在 C1 上答题不能把它删掉。"""
+        third = "S:\\70EXP\\T10SINCER"
+        connections.catalogs["C2"] = [row(T8, "SINCER 8", "2025-01-01", "2025-12-31"), row(third, "SINCER 10", "2025-01-01", "2025-12-31")]
+        self.addCleanup(connections.catalogs.pop, "C2", None)
+        connections.adapters["C2"] = connections.adapters.get("C1", "express")
+        kept = f"current_book_year|tax:{TAX}|00000|C2|2025-01-01"
+        table = frappe.db.tables["Cowork Workspace"]["WS1"]
+        table["document_policy"] = json.dumps({**json.loads(table["document_policy"]), kept: "|" + _key(third)})
+        self.choose(T9)
+        self.assertEqual(self.years()[kept], "|" + _key(third))
+
+    def test_the_choice_follows_a_company_that_later_reports_its_tax_id(self):
+        old, new = "name:express:C1:x", f"tax:{TAX}"
+        policy = json.loads(frappe.db.tables["Cowork Workspace"]["WS1"]["document_policy"])
+        table = frappe.db.tables["Cowork Workspace"]["WS1"]
+        table["document_policy"] = json.dumps({**{key.replace(new, old): value for key, value in policy.items()}, "goods_posting|" + old: "stock"})
+        self.store().company_renamed("WS1", old, new)
+        self.assertEqual(json.loads(table["document_policy"]), {**policy, "goods_posting|" + old: "stock"})   # 入账方式按各身份认，不搬
+        service_source = (APP / "companies/service.py").read_text(encoding="utf-8")
+        self.assertIn('frappe.get_hooks("cowork_company_renamed")', service_source)
 
     def test_a_ticket_waiting_for_the_chosen_book_is_not_sent_after_the_choice_was_forgotten(self):
         self.catalog(T9)

@@ -2865,7 +2865,7 @@ class CurrentBookGroupTests(unittest.TestCase):
         ambiguous = {"last_push_reason": "cowork.folder.account_set_ambiguous"}
         frappe.db.tables["Cowork OCR History"] = {row.name: row for row in (
             history("a", workspace="WS1", **ambiguous),  # 会计员在这张上选
-            history("b", workspace="WS1", **ambiguous),  # 同组、定时任务停下
+            history("b", workspace="WS1", last_push_reason="cowork.folder.account_set_away"),  # 同组、定时任务停着等选过的那份（D-222）
             history("c", workspace="WS1", **many),  # 同组、自动推前判出多份同期
             history("again", workspace="WS1", **many),  # 同组，但判出来仍是多份（另一份有了更新录入要重问）
             history("year", workspace="WS1", invoice_date="2025-06-01", push_account_set="S:\\68EXP\\ABC",

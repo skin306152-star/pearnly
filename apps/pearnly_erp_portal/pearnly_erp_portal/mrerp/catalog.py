@@ -249,6 +249,7 @@ def pick(company, day, wanted=None) -> dict:
     - 同期两本 → 这家公司这个会计年度选过就用选的（Express 同一个选择与记忆：`express.choices` 的 ``account_set``），没选过、或选过的那本不在名单里了
       ``SEVERAL_BOOKS`` 带 ``options`` 与 ``subject``（选一次后记在同一处）；
     - ``wanted``（CC 对话 / 代录定了的那本账套键）：就用这家名单里的那一本；不在名单里 → ``NO_BOOK``；空串 → 对话账套未定。"""
+    from pearnly_core.express_rules.targets import account_match
     from pearnly_erp_portal.express import conversation, target
 
     every = books_of(company)
@@ -261,7 +262,7 @@ def pick(company, day, wanted=None) -> dict:
     found = _for_day(every, day)
     if not found:
         return {"book": None, "reason": express_contracts.NO_BOOK, "options": [], "subject": ""}
-    subject, book, asks = target.remembered(name, day, found, {item["key"] for item in every})
+    subject, book, asks = target.remembered(name, day, found, account_match.listed_keys(every))
     if book is not None or not asks:
         return {"book": book or found[0], "reason": "", "options": [], "subject": subject if len(found) > 1 else "", "recalled": book is not None}
     return {"book": None, "reason": express_contracts.SEVERAL_BOOKS, "asks": asks, "subject": subject,
