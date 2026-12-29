@@ -1541,12 +1541,17 @@ def _run_periodic(
                     root = cfg.resolved_express_root()
                     authorized = list(getattr(cfg, "authorized_roots", None) or ())
                     state["sets_scanned"] = True
-                # 这个成员的位置里有没有整份名单打底：没有的话，没读成的补不出来，这份就是缺的（``sets_short``）
+                    state["sets_seen"] = projection_refresh.seen_keys(master)
+                # 没读成的有没有上次的名单打底：没有就补不出来，这份就是缺的（``sets_short``）。逐个数据根看：整台没有名单的（D-205），
+                # 和早有名单、新加的位置还没读成的（D-233）都算。打底的在等的时候不换：缺着的这份不能当底
                 before = places_scope(cfg, state.get("reported_account_sets") or [])
                 state["sets_half"] = not complete
                 if not before:
                     state.pop("sets_short_at", None)   # 头一次、或换了位置：重新等
-                state["sets_short"] = bool(any(master.get(key) for key in _SHORT_MARKS) and (not before or state.get("sets_short")))
+                    state["sets_base"] = []
+                base = state.setdefault("sets_base", before)
+                state["sets_short"] = bool(any(master.get(key) for key in _SHORT_MARKS) and (
+                    not base or projection_refresh.gaps(master, base, state.get("sets_settled") or [])))
                 projection_refresh.apply_endpoint_snapshot(
                     state, master, master_version
                 )
@@ -1569,14 +1574,20 @@ def _run_periodic(
             if not state.get("sets_short"):
                 if complete or state.pop("sets_short_at", None):
                     projection_refresh.save_account_sets(state, profile_id)   # 缺着的不存：重启后会被当成整份的底稿
+                    projection_refresh.settle(state, profile_id)
                 state.pop("sets_short_at", None)
+                state.pop("sets_base", None)
             # 等着的时候来的读取请求也先不读、不答（目录会被记到所选账套名下），留到报名单那一拍；整份重读出错或超时的当拍答失败，不让网页
             # 一直等，名单仍只说「没变」（D-214）。扫到一半、还一本都没读到的也是等
             early = bool(state.get("sets_short")) if known_sets else not state.get("sets_scanned") or bool(state.get("sets_half"))
             # 名单不能当整份报：还在等，或名单是空的、又说不准是不是真的一份都没有（有数据根 / 位置所在的服务器不在）。空名单报上去，
             # 服务端会把这台电脑原来的账套全删掉（D-107）；有人点了「重新读取」也一样，那时答失败、不带名单（D-214）
             held = early or not known_sets and not state.get("sets_known")
-            if early and not (refresh_scope == "endpoint" and refresh_error):
+            if refresh_scope == "account_set" and refresh_request_id and not early:
+                projection_refresh.release_account(state, now)
+            if early and not (refresh_scope == "endpoint" and refresh_error) and (
+                refresh_scope != "account_set" or projection_refresh.held_account(state, now, _SHORT_WAIT_S)
+            ):
                 refresh_request_id = refresh_scope = refresh_account_set = refresh_error = ""
             sets = known_sets or []
             accts = known_accts or []

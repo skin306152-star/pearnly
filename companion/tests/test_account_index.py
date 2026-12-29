@@ -220,7 +220,7 @@ def test_selected_root_is_read_first_and_reported_before_the_rest(tmp_path, monk
         time.sleep(0.01)
     try:
         assert order[0] == "70EXP"  # 所选账套 A 在 70EXP：先读它（主根 69EXP 排在后面）
-        assert partial["partial"] is True and partial["scanned_roots"] == [str(new)]
+        assert partial["partial"] is True and partial["scanned_roots"] == [str(new)] and partial["waiting_roots"] == [str(old)]
         assert [row["code"] for row in partial["account_sets"]] == ["A", "B"]
         assert len(partial["accounts"]) == 3  # 科目表先读，进行中的快照就带上
 

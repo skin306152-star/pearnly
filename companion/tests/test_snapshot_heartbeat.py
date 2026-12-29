@@ -317,3 +317,61 @@ def test_a_read_answered_while_the_servers_are_off_does_not_let_the_next_half_ou
     asked["now"] = ("", "", "")
     listed, _sent = _beats(monkeypatch, state, [{"roots_read": [A], "partial": True}, {"roots_read": [A, B]}])
     assert listed == [None, [A, B]]
+
+
+C = r"\\srv\d$\COPY\70EXP"
+
+
+def _old(*roots):
+    return [{"root": root, "path": root + r"\TEST", "name": "old", "writable": True, "uid": root} for root in roots]
+
+
+@pytest.mark.parametrize("gap", [{"partial": True, "waiting_roots": [C]}, {"unread_roots": [C]}, {"unread_paths": [C + r"\TEST"]},
+                                 {"refill_paths": [C + r"\TEST"]}, {"away": [r"\\srv\d$\COPY"]}])
+def test_a_place_added_to_a_computer_that_already_has_a_list_waits_until_it_is_read(monkeypatch, gap):
+    """D-233：早有名单的电脑新加一个位置，里面同期两本分在两个数据根，只读到一本：上次的名单补不出另一本，缺着报上去，等着账套的单会不问人
+    就写进先读到的那本。读成之前只说「没变」；等的时候又来一份缺着的，也不能拿前一份当底。"""
+    saved, state = [], {"reported_account_sets": _old(A)}
+    listed, sent = _beats(monkeypatch, state, [{"roots_read": [A, B], **gap}, {"roots_read": [A, B], **gap}, None, {"roots_read": [A, B, C]}], saved=saved)
+    assert listed == [None, None, None, [A, B, C]]
+    assert [report["account_sets_unchanged"] for report in sent] == [True, True, True, False]
+    assert saved == [[A, B, C]] and not {"sets_short_at", "sets_base"} & set(state)
+
+
+def test_a_new_place_that_stays_unread_is_waited_for_once(monkeypatch):
+    """新位置的服务器一直不在：等满时限照报读到的；之后每一遍、重启以后都不再等。"""
+    gap, state = {"unread_roots": [C]}, {"reported_account_sets": _old(A)}
+    assert _beats(monkeypatch, state, [{"roots_read": [A, B], **gap}])[0] == [None]
+    state["sets_short_at"] -= worker._SHORT_WAIT_S + 1
+    assert _beats(monkeypatch, state, [None, {"roots_read": [A, B], **gap}, {"roots_read": [A], "partial": True, "waiting_roots": [B, C]}])[0] == [[A, B]] * 3
+    again = {"reported_account_sets": _old(A, B)}
+    worker.projection_refresh._load_settled(again, "p")
+    assert _beats(monkeypatch, again, [{"roots_read": [A], "partial": True, "waiting_roots": [B, C]}, {"roots_read": [A, B], **gap}])[0] == [[A, B]] * 2
+
+
+def test_a_root_known_to_be_empty_does_not_hold_the_list(monkeypatch):
+    """读成过、里面本来就没有账套的数据根：下一遍还没读到它时不等。"""
+    state = {"reported_account_sets": _old(A)}
+    _beats(monkeypatch, state, [{"roots_read": [A]}])
+    state["sets_settled"] = [*state["sets_settled"], worker.projection_refresh._root_key(C)]
+    assert _beats(monkeypatch, state, [{"roots_read": [A], "partial": True, "waiting_roots": [C]}])[0] == [[A]]
+
+
+def test_a_read_held_by_the_wait_gets_its_full_time_afterwards(monkeypatch):
+    """D-234：等名单压住的单本读取，时限从能读那一拍重新算；一直等不到名单的，连等带读过了时限就答超时，不一直挂着。"""
+    refresh, clock = worker.projection_refresh, {"now": 1000.0}
+    monkeypatch.setattr(worker, "time", types.SimpleNamespace(time=lambda: clock["now"], monotonic=lambda: clock["now"], sleep=lambda _s: None))
+    catalog_refresh = importlib.import_module(worker.__package__ + ".catalog_refresh")
+    monkeypatch.setattr(catalog_refresh, "request_target_catalog", lambda *a, **k: ({"catalog": {"products": []}, "accounts": []}, 2.0))
+    ask = lambda: {"master_refresh_request": {"request_id": "R", "scope_kind": "account_set", "account_set_key": A + r"\TEST"},  # noqa: E731
+                   "master_refresh_received_at": 1000.0}
+    state = ask()
+    assert _beats(monkeypatch, state, [None])[1][0]["master_refresh_request_id"] is None
+    clock["now"] += refresh._REFRESH_TIMEOUT_S + 6
+    _listed, sent = _beats(monkeypatch, state, [{"roots_read": [A, B]}])
+    assert (sent[0]["master_refresh_request_id"], sent[0]["master_refresh_error"], sent[0]["catalog"]) == ("R", None, {"products": []})
+    clock["now"], stuck = 1000.0, ask()
+    _beats(monkeypatch, stuck, [None])
+    clock["now"] += refresh._REFRESH_TIMEOUT_S + worker._SHORT_WAIT_S
+    listed, sent = _beats(monkeypatch, stuck, [None])
+    assert (listed, sent[0]["master_refresh_request_id"], sent[0]["master_refresh_error"]) == ([None], "R", "ERR_MASTER_REFRESH_TIMEOUT")
