@@ -771,7 +771,7 @@ class Runner:
             self.engine._before = d.counts_before or None
             if draft.void_empty and draft.void_empty not in d.voided:
                 self.engine._hands_off = True   # 停在作废那一步：还没开过新单，编辑中的是人的
-            elif self.engine.not_ours(draft):
+            elif self._someone_elses(draft):
                 self.engine._hands_off = True   # 编辑中的不是这张（O4）：CC 停在按「新建」之前，或人后来自己录的
             s.current = d.doc_id
             if not self._leave_clean():  # 收不干净：那张记 left_open、Express 原样留给人，不关
@@ -779,11 +779,34 @@ class Runner:
                 return
             d.status, d.reason, d.recheck = K.WAITING, "cc_restarted", True  # 可能已存好：再交来先读账套
             self._set(current="")
-        elif self.engine.left_editing():
+        elif self._left_editing():
             # 这一批没有正在录的单，单据窗口却停在编辑中：那是人自己录到一半的（O4），关 Express 会丢掉它，只放手
             log.warning("operator recover · batch=%s · a document of the user is open in Express, left as it is", s.id)
             self.session.leave_open = True
         self._close()
+
+    def _someone_elses(self, draft: Draft) -> bool:
+        """编辑中的不是 ``draft`` 这张。Express 坏了（服务器读写错）照原来的路关掉；无响应、读不到的当成不是：不碰，这张停下等人——不能抛出去，
+        抛出去这张就一直停在「正在录」，没人收、账套也不标占着（12-29 独立审查）。"""
+        try:
+            found = self.engine.not_ours(draft)
+        except Crash:
+            return False
+        except Exception as error:  # noqa: BLE001 — 读不准就不碰，原因进日志
+            found = f"{type(error).__name__}: {error}"
+        if found:
+            log.warning("operator recover · batch=%s · doc=%s · left as it is: %s", self.state.id, draft.doc_id, found[:200])
+        return bool(found)
+
+    def _left_editing(self) -> bool:
+        """这一批没有正在录的单时，画面在不在编辑中；坏了的照原来的路关，读不准的当在编辑中、不关。"""
+        try:
+            return self.engine.left_editing()
+        except Crash:
+            return False
+        except Exception as error:  # noqa: BLE001 — 同上
+            log.warning("operator recover · batch=%s · the screen could not be read: %s", self.state.id, str(error)[:200])
+            return True
 
     def finish(self) -> None:
         """批次最后一张录完（或停止）：正常退出 Express、清过期截图。Express 留着等人答框（``held``）时不退出。"""

@@ -374,13 +374,16 @@ def _walk(window: List[Card], own_moves, chain, lots, *, method: str, digits: in
             if origin is None or not origin.move.qty:
                 continue
             sold, recorded = -origin.move.qty, abs(_dec(origin.raw.get("XTRNVAL")))
-            if _near(costs[origin.move.head], recorded):
-                continue   # 原销货的成本没变：退货不动（哪怕账上的退货成本不是「原销货单价 × 数量」——那是人改过的，留着）
-            if not _near(_q2(price_digits.rounded(recorded / sold, digits) * card.move.qty), card.move.value):
+            # 原销货的成本没变：退货照账上的（哪怕它不是「原销货单价 × 数量」——那是人改过的，留着）。前一轮别的退货还是旧货值时算出来变过、
+            # 这一轮又回到原数的，也要换回来（12-29 独立审查：原来直接跳过，停在中间那一轮的错数上）
+            same = _near(costs[origin.move.head], recorded)
+            if not same and not _near(_q2(price_digits.rounded(recorded / sold, digits) * card.move.qty), card.move.value):
                 # 退货账上的成本本来就不等于「账上原销货单价 × 数量」：被人改过，不知道该跟到哪个数，这条链不重走
                 raise Left(WHY_KIND, "a customer return whose cost was changed by hand follows its sale")
             unit = price_digits.rounded(costs[origin.move.head] / sold, digits)
             value = _q2(unit * card.move.qty)
+            if same:
+                value, unit = card.move.value, card.move.price
             if not _near(value, moves[card.number].value):
                 moves[card.number] = replace(card.move, value=value, price=unit)
                 # 先进先出：起点时从账上读来、还没轮到的那一批也是旧货值，一起换
