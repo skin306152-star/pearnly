@@ -31,6 +31,10 @@
 每一行另报的 Express ``GLJNL.DBF`` 表头（最后更新日期只到天、记录数，:func:`entry_mark`），会计不经 Pearnly 直接在 Express 里录的
 单也看得到。比较时这一段「记录数变了或日期更晚」就算有新录入；回答时或此刻有一边没有这一段（旧版 CC 桌面版、回答记在 1.9.1 之前）
 就只比前面的时刻，不因升级多问一次。
+
+另记一项 **这个年度选的是哪份**（12-29 D-222）：键 ``current_book_year|<公司身份>|<分店>|<连接>|<单据所在年度的起始日>``，值
+``<由哪一组选的：段:候选摘要，只剩一份时选的为空>|<规范账套键>``。选过的那份不见了、只剩另一份时凑不成一组，靠它认出「人选过的不是
+这份」（`companies.current_book.pick`）。与那一组同时记、同时删（`history.document_policy`）；主档页不另列。
 """
 from __future__ import annotations
 
@@ -59,6 +63,10 @@ BOOK_KEY_MAX = 500  # 同 `targets.identity.normalize_express_account_key` 的�
 # 记回答时各候选的最新录入标记（见文件头）：键 ``current_book_seen|…``，值 ``<8 位>=<ISO 时刻或空>,…``
 CURRENT_BOOK_SEEN = "current_book_seen"
 SEEN_ID = 8
+# 这个年度选的是哪份（见文件头）
+CURRENT_BOOK_YEAR = "current_book_year"
+_YEAR = re.compile(r"\d{4}-\d{2}-\d{2}")
+_YEAR_ORIGIN = re.compile(r"(?:(?:cy|ny):[0-9a-f]{12})?")
 _MARK = r"[0-9T:.\-]{0,32}(?:~\d{4}-\d{2}-\d{2}/\d{1,10})?"
 _SEEN_VALUE = re.compile(rf"[0-9a-f]{{8}}={_MARK}(?:,[0-9a-f]{{8}}={_MARK})*")
 # 录入标记（见文件头）：Express GLJNL.DBF 表头的最后更新日期与记录数，CC 桌面版账套目录每行的 ``entry_mark``
@@ -136,6 +144,41 @@ def current_book(policy: Mapping[str, str], key: Any, candidates: Iterable[Any])
     """这一组候选里选过的现用账套（规范账套键）；没选过、或选的已不在候选里回 None。"""
     value = (policy or {}).get(key) if key else None
     return value if isinstance(value, str) and value in _book_keys(candidates) else None
+
+
+def current_book_year_key(company: Any, branch: Any, connection: Any, year: Any) -> str:
+    """「这个年度选的是哪份」的键（见文件头）；公司、连接为空，年度不是日期，键太长回空串（不记）。"""
+    company, branch, connection, year = (str(value or "").strip() for value in (company, branch, connection, year))
+    if not company or not connection or "|" in connection or "|" in branch or not _YEAR.fullmatch(year):
+        return ""
+    key = f"{CURRENT_BOOK_YEAR}|{company}|{branch}|{connection}|{year}"
+    return key if len(key) <= GOODS_POSTING_KEY_MAX else ""
+
+
+def current_book_year_value(group_key: Any, book: Any) -> str:
+    """年度那一项的值：由 ``group_key`` 那一组选的（只剩一份时选的给空串）+ 选中的规范账套键。"""
+    parts = str(group_key or "").rsplit("|", 2)
+    return f"{f'{parts[1]}:{parts[2]}' if len(parts) == 3 else ''}|{str(book or '').strip()}"
+
+
+def current_book_years(policy: Mapping[str, str], company: Any, branch: Any, connection: Any) -> list:
+    """这家公司、这个分店在这条连接上各年度选过的账套 ``[(年度起始日, 规范账套键)]``。有一边没报分店号的也算（旧年度的账套常没有）。"""
+    prefix, branch, found = f"{CURRENT_BOOK_YEAR}|{str(company or '').strip()}|", str(branch or "").strip(), []
+    for key, value in (policy or {}).items():
+        parts = key[len(prefix):].split("|") if company and isinstance(key, str) and key.startswith(prefix) else ()
+        if len(parts) == 3 and parts[1] == str(connection or "") and (not branch or not parts[0] or parts[0] == branch):
+            found.append((parts[2], value.partition("|")[2]))
+    return found
+
+
+def current_book_year_keys(policy: Mapping[str, str], group_key: Any) -> list:
+    """``group_key`` 那一组选定时一起记的年度键（删那一组时一起删）。"""
+    parts = str(group_key or "").rsplit("|", 3)
+    if len(parts) != 4 or not parts[0].startswith(CURRENT_BOOK + "|"):
+        return []
+    prefix = f"{CURRENT_BOOK_YEAR}{parts[0][len(CURRENT_BOOK):]}|{parts[1]}|"
+    return [key for key, value in (policy or {}).items() if key.startswith(prefix) and key.count("|") == prefix.count("|") + 1
+            and value.partition("|")[0] == f"{parts[2]}:{parts[3]}"]
 
 
 def current_book_seen_key(key: Any) -> str:
@@ -271,6 +314,10 @@ def _known(key: Any, value: Any) -> bool:
         return value in GOODS_POSTING_VALUES
     if key.startswith(CURRENT_BOOK_SEEN + "|"):
         return isinstance(value, str) and len(value) <= BOOK_KEY_MAX and bool(_SEEN_VALUE.fullmatch(value))
+    if key.startswith(CURRENT_BOOK_YEAR + "|"):
+        origin, _sep, book = value.partition("|") if isinstance(value, str) else ("", "", "")
+        return bool(_YEAR.fullmatch(key.rsplit("|", 1)[-1]) and _YEAR_ORIGIN.fullmatch(origin)
+                    and 0 < len(book) <= BOOK_KEY_MAX and book == book.strip())
     return (key.startswith(CURRENT_BOOK + "|") and isinstance(value, str)
             and 0 < len(value) <= BOOK_KEY_MAX and value == value.strip())
 
@@ -327,8 +374,9 @@ def skipped_certificates(pages, policy: Mapping[str, str]) -> list:
     return found
 
 
-__all__ = ["CERTIFICATE", "CURRENT_BOOK", "CURRENT_BOOK_PARTS", "CURRENT_BOOK_SEEN", "ENTER", "GOODS_POSTING",
+__all__ = ["CERTIFICATE", "CURRENT_BOOK", "CURRENT_BOOK_PARTS", "CURRENT_BOOK_SEEN", "CURRENT_BOOK_YEAR", "ENTER", "GOODS_POSTING",
            "GOODS_POSTING_VALUES", "NEEDED_PREFIX", "POLICY_CLASSES", "SKIP", "SKIPPED_PREFIX", "VALUES", "apply_to_pages",
            "book_mark", "book_marks", "entry_mark", "certificate_shape", "company_keys", "current_book", "current_book_key",
-           "current_book_newer", "current_book_parts", "current_book_seen", "current_book_seen_key", "document_class",
+           "current_book_newer", "current_book_parts", "current_book_seen", "current_book_seen_key",
+           "current_book_year_key", "current_book_year_keys", "current_book_year_value", "current_book_years", "document_class",
            "goods_posting", "goods_posting_key", "normalize", "push_block", "skipped_certificates"]

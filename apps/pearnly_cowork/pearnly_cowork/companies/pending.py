@@ -193,11 +193,11 @@ def _task_company(row) -> tuple[str, str] | None:
 
 
 def _stop_scope(row) -> dict | None:
-    """停在「待选账套」的单的候选：``{"workspace", "identity", "books"}``（`identity.book` 的样子，覆盖单据日期、还没按「现用的
+    """停在「待选账套」的单的候选：``{"workspace", "identity", "books", "listed"}``（`identity.book` 的样子，覆盖单据日期、还没按「现用的
     那份」筛）。定时任务停下的：出这张单的任务所跟的公司（与分店）在推送去向那条连接上的（同 `tasks.books_of`），找不到任务
     （已删）才退回按这张单现算归属的公司（推送去向账套 → 买方 → 卖方税号，不分店）。自动推判出多份同期的：同判档时
     （`automation.day_scope`，按推送去向账套在目录里那一行认公司与分店）。没有单据日期、归不上公司回 None。"""
-    from pearnly_cowork.companies import tasks
+    from pearnly_cowork.companies import current_book, tasks
     from pearnly_cowork.companies.access import COMPANY
 
     day = str(row.get("invoice_date") or "")[:10]
@@ -213,7 +213,9 @@ def _stop_scope(row) -> dict | None:
     if books is None:
         return None
     found = frappe.db.get_value(COMPANY, company, ["identity", "workspace"], as_dict=True) or {}
-    return {"workspace": found.get("workspace"), "identity": found.get("identity"), "books": books}
+    every = tasks.listed_books_of(company, connection) if books else ()
+    return {"workspace": found.get("workspace"), "identity": found.get("identity"), "books": books,
+            "listed": current_book.keys_of(every)}
 
 
 def _target_scope(row, day) -> dict | None:
@@ -268,7 +270,8 @@ def current_book_choice(row, key) -> dict | None:
     """会计员在停在「待选账套」的单上选了 ``key``：这组候选是多份同期（用户 2026-10-17「按公司问一次哪份是现用的」）→
     ``{"workspace", "key": 口径键, "value": 规范账套键, "seen": 这组候选此刻的最新录入}``，调用方经
     `history.document_policy.record` 记下（``seen`` 给之后判「另一份有了更新录入就重问」，`current_book.seen_of`，用户 10-18）；
-    只有一份、选的不在候选里、认不出公司回 None（只换这一张，不记）。"""
+    只剩一份、选过的那份不见了的同样记下（只记年度那一项，
+    D-222）。本来就只有一份、选的不在候选里、认不出公司回 None（只换这一张，不记）。"""
     from pearnly_cowork.companies import current_book
 
     if not account_set_stop(row):
@@ -278,10 +281,8 @@ def current_book_choice(row, key) -> dict | None:
     books = found.get("books") or []
     if not wanted or not any(normalize_express_account_key(item["key"]) == wanted for item in books):
         return None
-    policy_key = current_book.key_of(found.get("identity"), str(row.get("invoice_date") or "")[:10], books)
-    if not policy_key or not found.get("workspace"):
-        return None
-    return {"workspace": found["workspace"], "key": policy_key, "value": wanted, "seen": current_book.seen_of(books)}
+    return current_book.answer(found.get("workspace"), found.get("identity"), str(row.get("invoice_date") or "")[:10], books,
+                               wanted, found.get("listed"))
 
 
 def current_book_options(row) -> list:
@@ -293,8 +294,8 @@ def current_book_options(row) -> list:
         return []
     found = _stop_scope(row) or {}
     books = found.get("books") or []
-    if not found.get("workspace") or not current_book.key_of(found.get("identity"), str(row.get("invoice_date") or "")[:10],
-                                                              books):
+    if not any(current_book.answer(found.get("workspace"), found.get("identity"), str(row.get("invoice_date") or "")[:10], books,
+                                   normalize_express_account_key(item["key"]), found.get("listed")) for item in books[:1]):
         return []
     return [{"key": item["key"], "label": item.get("label") or item["key"]} for item in books]
 
@@ -313,10 +314,9 @@ def current_book_rechoice(row, key) -> dict | None:
     books = found.get("books") or []
     if not wanted or not any(normalize_express_account_key(item["key"]) == wanted for item in books):
         return None
-    policy_key = current_book.key_of(found.get("identity"), day, books)
-    if not policy_key or not found.get("workspace"):
+    if len(books) < 2:
         return None
-    return {"workspace": found["workspace"], "key": policy_key, "value": wanted, "seen": current_book.seen_of(books)}
+    return current_book.answer(found.get("workspace"), found.get("identity"), day, books, wanted, found.get("listed"))
 
 
 def account_set_pick(row, key) -> dict | None:

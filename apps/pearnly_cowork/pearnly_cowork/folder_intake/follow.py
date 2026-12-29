@@ -10,6 +10,7 @@
   选过现用的那份就推往它（`companies.current_book`，用户 2026-10-17「按公司问一次」；原先一律停下，有意变化），没选过停下等人
   选（待处理 / 复核页当场选一份即记住，组合变了再问；回答之后没被选中的那份有了更新的录入也再问，用户 2026-10-18），
   不按名称、新旧或最近有录入去猜；
+- 人为这一年选过的那份不在了、只剩另一份 → 停下等人，不推剩下的那份；它回来了自动接着推（D-222，同 ERP 的 D-213）；
 - 一份都没有（含票上没有日期、旧账套没报次年段）、或那台电脑够不到这份账套 → 停下等人，不猜；原因码见下，四种语言在本 App 术语表。
 任务没记公司（旧任务对不上公司）、主档已删、MR.ERP 年度库还没读到会计期间 → 不跟随，照旧推往任务的固定账套
 `account_set_key`。MR.ERP 任务 2026-10-19 起同样跟随（按连接 + 公司代码认公司，服务器直接写、不看电脑）。
@@ -27,7 +28,7 @@ from pearnly_core.express_rules.targets.identity import normalize_express_accoun
 
 HISTORY = "Cowork OCR History"
 CONNECTION = "Cowork ERP Connection"
-NONE, AMBIGUOUS, UNREACHABLE = contracts.ACCOUNT_SET_STOPS
+NONE, AMBIGUOUS, UNREACHABLE, AWAY = contracts.ACCOUNT_SET_STOPS
 # 默认值里是账套主档代码的几类：跟到别的年度账套时，只在那份账套的主档里有才用
 MASTER_KINDS = {"account": "reported_accounts", "department": "reported_departments"}
 
@@ -63,7 +64,7 @@ def member(rule, account_set):
 
 def choose(rule, history, device=None):
     """这张票这次推往哪份账套：``None`` = 不跟随（用任务的固定账套）；``{"key", "label"}`` = 选到的；
-    ``{"stop": 原因码, "key"?}`` = 停下等人（够不到时带上选到的那份）。``device``：读这张票所在文件夹的电脑（`push._reader`：
+    ``{"stop": 原因码, "key"?}`` = 停下等人（够不到时带上选到的那份）；``recalled`` 真 = 选到的是人为这一年选过的那份。``device``：读这张票所在文件夹的电脑（`push._reader`：
     文件行记的优先，与推送冻结的 ``route_device`` 同一台，10-16 审查）；不给按任务上的。只读。"""
     if not getattr(rule, "company", None):
         return None
@@ -78,17 +79,20 @@ def choose(rule, history, device=None):
         # 写不进的不算候选（`identity.for_day` 已去掉）：剩下的几份都写不进 = 没有电脑能访问，不是「要选哪份」
         return {"stop": UNREACHABLE if all(item.get("writable") is False for item in found) else AMBIGUOUS}
     book = found[0]
+    if book.get("away"):
+        return {"stop": AWAY}
+    recalled = {"recalled": True} if book.get("recalled") else {}
     if frappe.db.get_value(CONNECTION, rule.connection, "adapter") != "express":
         # MR.ERP 由服务器直接写，不看电脑（电脑只读文件夹）
-        return {"key": book["key"], "label": book.get("label") or book["key"]}
+        return {"key": book["key"], "label": book.get("label") or book["key"], **recalled}
     # 够不够得到按读这张票所在文件夹的那台电脑判（只有它写，ADR-021 第 51 条；旧任务没记电脑时按负责人自己的电脑）
     # 云端 Express 的账由云端那台写，读文件夹的那台够不到也照推（`push.native.service.route_device`，12-22）
     reader = device if device is not None else (getattr(rule, "reader_device", None) or "")
     reader = ledger.route_device(rule.connection, book["key"], reader)
     if book.get("writable") is False or not ledger.has_writer(
             rule.connection, book["key"], actor=frappe.session.user, route_device=reader or ""):
-        return {"stop": UNREACHABLE, "key": book["key"], "label": book.get("label") or book["key"]}
-    return {"key": book["key"], "label": book.get("label") or book["key"]}
+        return {"stop": AWAY if recalled else UNREACHABLE, "key": book["key"], "label": book.get("label") or book["key"]}
+    return {"key": book["key"], "label": book.get("label") or book["key"], **recalled}
 
 
 def fixed_in(rule, account_set, fixed):

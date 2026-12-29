@@ -2460,7 +2460,7 @@ class PendingAnswerTests(unittest.TestCase):
         # 两份同期时选的那份记成这家公司现用的（`history.document_policy.record`）：记下，键只核前缀（摘要由候选现算）；
         # 同时记的各候选最新录入（``seen``，用户 10-18 加重问）另放在 ``self.seen``
         self.seen = []
-        document_policy = types.SimpleNamespace(record=lambda workspace, key, value, seen="": (
+        document_policy = types.SimpleNamespace(record=lambda workspace, key, value, seen="", year="": (
             self.seen.append(seen), calls.append(("remember", workspace, key.rsplit("|", 1)[0], value))))
 
         def push_one(*args, route_device=""):
@@ -2818,7 +2818,7 @@ class CurrentBookGroupTests(unittest.TestCase):
                                             task_histories=lambda names: {name for name in names if name in tasks})
         self.remembered = []
         document_policy = types.SimpleNamespace(
-            record=lambda workspace, key, value, seen="": self.remembered.append((workspace, key, value)),
+            record=lambda workspace, key, value, seen="", year="": self.remembered.append((workspace, key, value)),
             read=lambda workspace: {key: value for _workspace, key, value in self.remembered})
         self.assessed = []
 

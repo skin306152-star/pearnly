@@ -138,6 +138,44 @@ def for_month(items: Any, first: Any, last: Any, span) -> list:
     return [] if following and _newer_unknown(items, following, span) else following
 
 
+def next_year(start: str) -> str:
+    """会计年度起始日的下一年（只换年份）。"""
+    return f"{int(start[:4]) + 1}{start[4:]}"
+
+
+def years_around(chosen: Any, day: str) -> tuple:
+    """各年度选过的账套（``chosen``：``[(年度起始日或年份, 账套键)]``）里，这一天所在年度的与上一年度的 ``((年度, 键) 或 None, 同前)``；
+    几条都管着的取起始最晚的。"""
+    own, before = [], []
+    for start, key in chosen or ():
+        if len(start) < 4:
+            continue
+        begins = start if len(start) == 10 else f"{start[:4]}-01-01"
+        if begins <= day < next_year(begins):
+            own.append((start, key))
+        elif next_year(begins) <= day < next_year(next_year(begins)):
+            before.append((start, key))
+    return max(own, default=None), max(before, default=None)
+
+
+def chosen_for(chosen: Any, day: str, here: Any, listed: Any, following: bool) -> tuple:
+    """人为这一天选过的那本（ERP、Cowork 同一句，D-213、D-222）：``(年度, 账套键, 不见了没有)``，没选过、选过的已不管这一天回
+    ``("", "", False)``。``chosen`` 见 :func:`years_around`；``here``：按日期选出的几本的键；``listed``：这家此刻的全部账套键；
+    ``following``：选出的是往年账套的次年段（今年的还没建）。
+
+    选过的那本不在 ``listed`` 里（位置去掉了、电脑没报上来）= 不见了：不拿剩下的顶替，要问人，它回来了就用它。先看这一天所在年度
+    选过的；没有、又落在次年段的，看上一年度选过的——那本不见了，答案记在今年名下（回的年度是今年），不改去年的。"""
+    own, before = years_around(chosen, day)
+    if own and (own[1] in here or own[1] not in listed):
+        return own[0], own[1], own[1] not in here
+    if following and before:
+        if before[1] in here:
+            return before[0], before[1], False
+        if before[1] not in listed:
+            return next_year(before[0]), before[1], True
+    return "", "", False
+
+
 def conflict(adapter: object, account: Mapping[str, Any] | None, *, fields: Mapping[str, Any] | None) -> str:
     """→ 对不上的原因码（`PERIOD_MISMATCH`：单据日期不在账套整个会计期间里），没有确定的冲突返回 ''。只核 Express。"""
     if str(adapter or "").strip().lower() != "express" or not isinstance(account, Mapping):
@@ -151,5 +189,5 @@ def conflict(adapter: object, account: Mapping[str, Any] | None, *, fields: Mapp
     return ""
 
 
-__all__ = ["CONFLICT_MESSAGES", "CURRENT", "NEXT", "PERIOD_MISMATCH", "conflict", "fiscal_part", "for_day",
-           "printed_branch"]
+__all__ = ["CONFLICT_MESSAGES", "CURRENT", "NEXT", "PERIOD_MISMATCH", "chosen_for", "conflict", "fiscal_part", "for_day",
+           "next_year", "printed_branch", "years_around"]

@@ -28,7 +28,7 @@
 
 跟随公司当年账套（T1，2026-10-15，`follow`）：任务记了公司主档的，每张票按单据日期选这次推往的账套，选到的抄到票上
 （`push_state.retarget`）、写进这张票的去向（``account_set`` / ``account_label``）；取不到、多于一份、够不到就停下等人
-（``held`` + 原因码，原因也记在票上）。跟到的账套不是任务存下的那份时，默认科目 / 部门只在那份账套的主档里有才用。
+（``held`` + 原因码，原因也记在票上）；人选过的那份不在而停下的，它回来了由 `pump._follow` 放回来再推一次（D-222）。跟到的账套不是任务存下的那份时，默认科目 / 部门只在那份账套的主档里有才用。
 任务没记公司（旧任务对不上公司、不是 Express）或主档已删：照旧推往任务的固定账套。
 """
 import hashlib
@@ -141,7 +141,7 @@ def push_one(entry, rule, history, attempt=0, final=True):
     """推一张票，回这张票的去向：``sent`` / ``held`` / ``failed`` / ``human`` / ``missing``，
     非 ``final`` 时还可能回 ``retry``（小助手没连上）。调用方已切成负责人身份。"""
     row = frappe.db.get_value(HISTORY, history, ["edit_count", "last_push_status", "last_push_record",
-                                                 "record_version"], as_dict=True)
+                                                 "last_push_reason", "record_version"], as_dict=True)
     if not row:
         return {"status": "missing"}
     if int(row.edit_count or 0) or row.last_push_status or row.last_push_record:
@@ -155,12 +155,14 @@ def push_one(entry, rule, history, attempt=0, final=True):
     picked = follow.choose(rule, history, device=device)
     if not picked:
         return _push_to(entry, rule, history, row, rule.account_set_key, fixed, attempt, final)
+    if row.get("last_push_reason") == follow.AWAY and not picked.get("stop") and not picked.get("recalled"):
+        picked = {"stop": follow.AWAY}  # 等选过的那份回来的：此刻选出的不是人选过的（选择刚被删掉），照旧停着等人
     where = {"account_set": picked["key"], "account_label": picked["label"]} if picked.get("key") else {}
     if picked.get("stop"):
         adapter = frappe.db.get_value(CONNECTION, rule.connection, "adapter")
         if picked.get("key"):
             device = destinations.route_device(adapter, rule.connection, picked["key"], device)
-        if (picked["stop"] == follow.UNREACHABLE and not final
+        if (picked["stop"] in (follow.UNREACHABLE, follow.AWAY) and picked.get("key") and not final
                 and destinations.writer_state(adapter, rule.connection, device=device) == destinations.MISSING):
             return {"status": "retry", "reason": OFFLINE}  # 负责人一台电脑都没有：同「电脑没连上」，过一会儿再推
         going = {"connection": rule.connection, "account_set": picked["key"]} if picked.get("key") else {}

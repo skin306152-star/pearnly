@@ -2507,6 +2507,7 @@ cowork.company.too_many,บริษัทเกินจำนวนที่�
 cowork.company.whole_company,ทั้งบริษัท
 cowork.department.none,ไม่ระบุแผนก
 cowork.folder.account_set_ambiguous,มีชุดบัญชีของบริษัทนี้มากกว่าหนึ่งชุดที่ครอบคลุมวันที่ในเอกสาร
+cowork.folder.account_set_away,ไม่มีคอมพิวเตอร์เครื่องใดเข้าถึงชุดบัญชีของวันที่ในเอกสารได้
 cowork.folder.account_set_invalid,ชุดบัญชีนี้ไม่อยู่ในรายการชุดบัญชีของการเชื่อมต่อนี้ กรุณาโหลดรายการใหม่ในหน้าบันทึกใหม่
 cowork.folder.account_set_none,ไม่มีชุดบัญชีของบริษัทนี้ที่ครอบคลุมวันที่ในเอกสาร
 cowork.folder.account_set_unreachable,ไม่มีคอมพิวเตอร์เครื่องใดเข้าถึงชุดบัญชีของวันที่ในเอกสารได้

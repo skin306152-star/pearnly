@@ -217,6 +217,8 @@
 	 * ``auto_reasons`` 最前、截不掉）。列出候选账套，点了换到那份重推，推成了才记成这家公司这一组现用的
 	 * （`assistant.pending_api.choose_account_set`，同待处理页）。 */
 	const ACCOUNT_SET_AMBIGUOUS = "cowork.folder.account_set_ambiguous";
+	/** 这家公司选过的那份账套此刻不在、只剩另一份（D-222）：同样列出可换的账套；它回来了定时任务自己接着推。 */
+	const ACCOUNT_SET_AWAY = "cowork.folder.account_set_away";
 	const book_many = record => record?.auto_class === "C" && !record.last_push_status && !record.last_push_reason
 		&& String(record.auto_reasons || "").split(",").includes("book_many");
 	/** 失败原因：有对应文案就用（`intake.error.<码>`），否则按原码查通用词条。 */
@@ -784,7 +786,7 @@
 							.on("click", () => void choose_goods_posting(record, value)).appendTo(row);
 					}
 				}
-				if (reason === ACCOUNT_SET_AMBIGUOUS && !recognize_only) void show_account_sets(record, row);
+				if ([ACCOUNT_SET_AMBIGUOUS, ACCOUNT_SET_AWAY].includes(reason) && !recognize_only) void show_account_sets(record, row);
 			}
 		};
 		/** 这张票推往的 Express 账套在用的仓（两个以上才有，服务端 `connections.warehouses`）：每行「仓库」的选项；同一份账套只取一次。

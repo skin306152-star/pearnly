@@ -1,6 +1,7 @@
 """文件夹自动录入：纯规则 + 「只新增、不改现有」的守护（不连库、不依赖 Frappe）。"""
 from pathlib import Path
 import ast
+import contextlib
 import csv
 import hashlib
 import importlib.util
@@ -1122,11 +1123,11 @@ class StockOrderPump(unittest.TestCase):
         stub = types.SimpleNamespace
         modules = {"frappe": frappe, "frappe.utils": stub(add_to_date=None, now_datetime=lambda: self.NOW),
                    "pearnly_cowork": types.ModuleType("pearnly_cowork"),
-                   "pearnly_cowork.folder_intake": stub(contracts=contracts, destinations=stub(), inbox=stub(),
+                   "pearnly_cowork.folder_intake": stub(contracts=contracts, destinations=stub(), follow=stub(), inbox=stub(),
                                                         settings=stub()),
                    "pearnly_cowork.folder_intake.access": stub(FILE="F", RULE="R", RUN="U", read=None, write=None),
                    "pearnly_cowork.folder_intake.machine": stub(owner_ready=None, request_key=None),
-                   "pearnly_cowork.folder_intake.push": stub(push_one=None),
+                   "pearnly_cowork.folder_intake.push": stub(push_one=None, _reader=lambda entry, rule: "PC"),
                    "pearnly_core.express_rules.targets.identity": identity, **_conflicts_modules(frappe)}
         with mock.patch.dict(sys.modules, modules):
             pump = _load("folder_pump_under_test", APP / "folder_intake/pump.py")
@@ -1218,11 +1219,11 @@ class PushRefreshesTheFile(unittest.TestCase):
                    "frappe.utils": stub(add_to_date=lambda value, **delta: value + timedelta(**delta),
                                         now_datetime=lambda: self.NOW),
                    "pearnly_cowork": types.ModuleType("pearnly_cowork"),
-                   "pearnly_cowork.folder_intake": stub(contracts=contracts, destinations=stub(), inbox=stub(),
+                   "pearnly_cowork.folder_intake": stub(contracts=contracts, destinations=stub(), follow=stub(), inbox=stub(),
                                                         settings=stub()),
                    "pearnly_cowork.folder_intake.access": stub(FILE="F", RULE="R", RUN="U", read=None, write=None),
                    "pearnly_cowork.folder_intake.machine": stub(owner_ready=None, request_key=None),
-                   "pearnly_cowork.folder_intake.push": stub(push_one=None),
+                   "pearnly_cowork.folder_intake.push": stub(push_one=None, _reader=lambda entry, rule: "PC"),
                    "pearnly_core.express_rules.targets.identity": identity, **_conflicts_modules(frappe)}
         with mock.patch.dict(sys.modules, modules):
             pump = _load("folder_pump_refresh_under_test", APP / "folder_intake/pump.py")
@@ -1236,6 +1237,36 @@ class PushRefreshesTheFile(unittest.TestCase):
     def _file(name, state, outcome, revision=1, next_at=None):
         return types.SimpleNamespace(name=name, state=state, outcome_json=json.dumps(outcome),
                                      workbook_revision=revision, next_attempt_at=next_at, finished_at=None)
+
+    def test_a_ticket_waiting_for_the_chosen_account_set_goes_back_to_the_queue_once_it_is_back(self):
+        """D-222：停着等「选过的那份账套」的票，它回来了就放回待推送，照原来那条路再推；人动过的、别的原因停下的、选过的那份还没回来的不动。"""
+        away = {"status": "held", "reason": contracts.ACCOUNT_SET_AWAY}
+        outcome = {"H1": dict(away), "H2": dict(away), "H3": {"status": "sent"}, "H4": {"status": "held", "reason": "choice_needed:party"},
+                   "_retry": {"H1": 3}, "_signature": [["H1", "", contracts.ACCOUNT_SET_AWAY], ["H3", "success", ""]]}
+        found = {"H1": {"key": "k", "label": "K", "recalled": True}, "H2": {"key": "k", "label": "K", "recalled": True}}
+        asked = []
+
+        def run(untouched, picked, enabled=1):
+            entry = self._file("F1", "done", outcome, 2, None)
+            entry.rule, entry.actor = "R1", "a@example.com"
+            pump, calls = self._pump({"F1": entry}, {"F1": outcome["_signature"]})
+            pump._live_rule = lambda item: (types.SimpleNamespace(name="R1"), "" if enabled else "cowork.folder.rule_disabled")
+            pump._as = lambda user: contextlib.nullcontext()
+            pump.frappe.get_all = lambda doctype, filters, **kw: asked.append(filters) or [name for name in filters["name"][1] if name in untouched]
+            pump.follow.choose = lambda rule, name, device=None: picked.get(name)
+            pump.refresh(["F1"])
+            return entry
+
+        entry = run(("H1",), found)
+        self.assertEqual((entry.state, sorted(json.loads(entry.outcome_json)), json.loads(entry.outcome_json)["_retry"], entry.next_attempt_at),
+                         ("recognized", ["H2", "H3", "H4", "_retry", "_signature"], {}, None))   # H2 有人动过：不放回
+        self.assertEqual((asked[0]["last_push_reason"], asked[0]["edit_count"], asked[0]["last_push_status"]),
+                         (contracts.ACCOUNT_SET_AWAY, 0, ["is", "not set"]))
+        for picked in ({"H1": {"stop": contracts.ACCOUNT_SET_AWAY}}, {"H1": {"key": "left", "label": "L"}}, {"H1": None},
+                       {"H1": {"key": "k", "recalled": True, "stop": contracts.ACCOUNT_SET_AWAY}}):
+            with self.subTest(picked=picked):
+                self.assertEqual(run(("H1",), picked).state, "done")
+        self.assertEqual(run(("H1",), found, enabled=0).state, "done")
 
     def test_a_push_from_cc_refreshes_the_result_and_the_workbook_at_once(self):
         held = {"H1": {"status": "held", "reason": "choice_needed:receipt"},

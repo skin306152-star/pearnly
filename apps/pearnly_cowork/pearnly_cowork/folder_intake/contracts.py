@@ -845,7 +845,9 @@ COMPANION_OFFLINE = "cowork.folder.companion_offline"
 ACCOUNT_SET_NONE = "cowork.folder.account_set_none"
 ACCOUNT_SET_AMBIGUOUS = "cowork.folder.account_set_ambiguous"
 ACCOUNT_SET_UNREACHABLE = "cowork.folder.account_set_unreachable"
-ACCOUNT_SET_STOPS = (ACCOUNT_SET_NONE, ACCOUNT_SET_AMBIGUOUS, ACCOUNT_SET_UNREACHABLE)
+# 人为这一年选过的那份此刻不在（电脑没报上来、位置去掉了、写不进），不推剩下的那份；它回来了自动接着推（`pump._follow`，D-222）
+ACCOUNT_SET_AWAY = "cowork.folder.account_set_away"
+ACCOUNT_SET_STOPS = (ACCOUNT_SET_NONE, ACCOUNT_SET_AMBIGUOUS, ACCOUNT_SET_UNREACHABLE, ACCOUNT_SET_AWAY)
 # 自动推前判过（数字会计员第 3 期第 4 条）：CC 判断的 B 类在 L0 / L1 改成提议、没过核对的 C 类停下，都留给人在待处理里推
 AUTOMATION_PROPOSAL = "automation:proposal"
 AUTOMATION_REVIEW = "automation:review"

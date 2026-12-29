@@ -63,19 +63,12 @@ def remembered(company, day, found, listed) -> tuple:
     先看这一天所在年度选过的，再看剩下那本自己年度的：夜里只剩去年那本（次年段含这一天）时，去年选过它不等于今年也用它。只剩去年那几本、今年从没选过的，
     照去年选的；去年选的那本不在了要问，答案记在今年名下，不改去年的。"""
     day, here = str(day)[:10], {item["key"]: item for item in found}
-    own, before = _years(company, day)
-    if own and own[1] in here:
-        return "year:" + own[0], here[own[1]], ""
-    if own and own[1] not in listed:
-        return "year:" + own[0], None, AWAY
-    subject = year_subject(day, found[0])
-    book = here.get(choices.chosen(company, choices.ACCOUNT_SET, subject))
     following = not str(found[0].get("period_start") or "")[:10] <= day <= (str(found[0].get("period_end") or "")[:10] or "9999")
-    if book is None and following and before:
-        if before[1] in here:
-            return "year:" + before[0], here[before[1]], ""
-        if before[1] not in listed:
-            return "year:" + _next_year(before[0]), None, AWAY
+    subject = year_subject(day, found[0])
+    year, key, away = account_match.chosen_for(choices.years_chosen(company), day, here, listed, following)
+    if year:
+        return "year:" + year, here.get(key), AWAY if away else ""
+    book = here.get(choices.chosen(company, choices.ACCOUNT_SET, subject))
     return subject, book, UNCHOSEN if book is None and len(found) > 1 else ""
 
 
@@ -85,24 +78,6 @@ AWAY, UNCHOSEN = contracts.BOOK_GONE, "unchosen"
 def hold_of(picked) -> str:
     """要人选账套的停下原因：选过的那本不见了的另记（:data:`contracts.BOOK_AWAY`，它回来了自己接着写）。"""
     return contracts.BOOK_AWAY if picked.get("asks") == AWAY else f"{contracts.CHOICE}:{choices.ACCOUNT_SET}"
-
-
-def _next_year(start) -> str:
-    return f"{int(start[:4]) + 1}{start[4:]}"
-
-
-def _years(company, day) -> tuple:
-    """这一天所在年度、与上一年度选过的账套 ``((年度起始日, 账套键) 或 None, 同前)``；几条都管着的取起始最晚的。"""
-    own, before = [], []
-    for start, key in choices.years_chosen(company):
-        if len(start) < 4:
-            continue
-        begins = start if len(start) == 10 else f"{start[:4]}-01-01"
-        if begins <= day < _next_year(begins):
-            own.append((start, key))
-        elif _next_year(begins) <= day < _next_year(_next_year(begins)):
-            before.append((start, key))
-    return max(own, default=None), max(before, default=None)
 
 
 def pick(company_row, day, wanted=None) -> dict:
@@ -130,7 +105,7 @@ def pick(company_row, day, wanted=None) -> dict:
         if asks:
             return {"book": None, "reason": contracts.SEVERAL_BOOKS, "asks": asks, "subject": subject,
                     "options": [{"code": item["key"], "name": option_name(item)} for item in found]}
-        before = _years(company_row["name"], str(day)[:10])[1]
+        before = account_match.years_around(choices.years_chosen(company_row["name"]), str(day)[:10])[1]
         return {"book": found[0], "reason": "" if found[0]["writers"] else contracts.NO_WRITER, "options": [],
                 "last_year": bool(before) and before[1] == found[0]["key"]}   # 上一年度选过的就是它（`choices.returned`）
     return {"book": book, "reason": "" if book["writers"] else contracts.NO_WRITER, "options": [], "recalled": True}

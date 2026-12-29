@@ -25,10 +25,10 @@ from datetime import timedelta
 import frappe
 from frappe.utils import add_to_date, now_datetime
 
-from pearnly_cowork.folder_intake import contracts, destinations, inbox, settings
+from pearnly_cowork.folder_intake import contracts, destinations, follow, inbox, settings
 from pearnly_cowork.folder_intake.access import FILE, RULE, RUN, read, write
 from pearnly_cowork.folder_intake.machine import owner_ready, request_key
-from pearnly_cowork.folder_intake.push import push_one
+from pearnly_cowork.folder_intake.push import _reader, push_one
 from pearnly_core.express_rules.targets.identity import normalize_express_account_key
 from pearnly_core.transaction import conflicts
 
@@ -517,13 +517,44 @@ def _settle_step(cfg, deadline):
     _each(_due("pushing", 200), deadline, _settle)
 
 
+def _returned(entry, outcome) -> list:
+    """这份里停着等「选过的那份账套」回来的票（`contracts.ACCOUNT_SET_AWAY`），此刻那份回来了的（D-222，同 ERP 的 D-213）：没人动过、
+    没推过、原因还是它，按单据日期选出的正是人选过的那份（``recalled``）。任务停用、负责人不能录入的不动。"""
+    names = [name for name, item in outcome.items() if isinstance(item, dict) and item.get("status") == "held"
+             and item.get("reason") == contracts.ACCOUNT_SET_AWAY]
+    if not names:
+        return []
+    rule, problem = _live_rule(entry)
+    if problem:
+        return []
+    rows = frappe.get_all(HISTORY, filters={"name": ["in", names], "last_push_reason": contracts.ACCOUNT_SET_AWAY,
+                                            "last_push_status": ["is", "not set"], "last_push_record": ["is", "not set"],
+                                            "edit_count": 0}, pluck="name", ignore_permissions=True)
+    found = []
+    with _as(entry.actor):
+        for name in rows:
+            picked = follow.choose(rule, name, device=_reader(entry, rule)) or {}  # loop-query: 停着等账套的几张
+            if picked.get("recalled") and not picked.get("stop"):
+                found.append(name)
+    return found
+
+
 def _follow(entry, changed=False):
     """完成后票的推送状态变了（人在网页 / 手机 / CC 推好了没推的票）：结果签名变了就表格版本加一，小助手下次同步重取。
-    票都成功了就不再定时看（``changed``：推送状态刚变过，照样重算）。"""
+    停着等选过的那份账套回来的票，它回来了就放回去接着推（:func:`_returned`）。票都成功了就不再定时看（``changed``：推送状态刚变过，照样重算）。"""
     outcome = json.loads(entry.outcome_json or "{}")
     before = outcome.get("_signature") or []
     if not changed and before and all(status in contracts.SETTLED for _name, status, _reason in before):
         entry.next_attempt_at = add_to_date(now_datetime(), days=FOLLOW_DAYS + 1)
+        write(entry)
+        return frappe.db.commit()
+    back = _returned(entry, outcome)
+    if back:  # 放回待推送：照原来那条路再选一次账套、再判一次、推；别的票的去向不动
+        for name in back:
+            outcome.pop(name)
+            (outcome.get("_retry") or {}).pop(name, None)
+        entry.outcome_json = json.dumps(outcome, sort_keys=True)
+        entry.state, entry.finished_at, entry.next_attempt_at = "recognized", None, None
         write(entry)
         return frappe.db.commit()
     signature = _signature(entry)

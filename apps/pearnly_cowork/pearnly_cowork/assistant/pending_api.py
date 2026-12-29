@@ -271,7 +271,8 @@ def _settled(names, rest=0) -> dict:
 def _remember(found) -> None:
     from pearnly_cowork.history import document_policy as policy_store
 
-    policy_store.record(found["workspace"], found["key"], found["value"], seen=found.get("seen") or "")
+    policy_store.record(found["workspace"], found["key"], found.get("stored") or found["value"], seen=found.get("seen") or "",
+                        year=found.get("year") or "")
 
 
 HISTORY = "Cowork OCR History"
@@ -301,14 +302,14 @@ def _continue_group(found, chosen) -> tuple[list, int]:
     推送去向都改成记住的那份。判的时候出错、另一份有了更新录入要重问（仍判出 ``book_many``）的不动，照旧停着。回（这一次接着判了的
     单据名，按单据日期先后；交后台接着看的、他看得到的张数）。同事的单都不带。"""
     from pearnly_cowork.companies import pending
-    from pearnly_cowork.folder_intake.contracts import ACCOUNT_SET_AMBIGUOUS
+    from pearnly_cowork.folder_intake.contracts import ACCOUNT_SET_AMBIGUOUS, ACCOUNT_SET_AWAY
 
     rows = frappe.get_all(HISTORY,  # bounded: 只取本工作空间里还停在「多份账套」的单
                           filters={"workspace": found["workspace"], "push_connection": ["is", "set"],
                                    "invoice_date": ["is", "set"],
                                    "last_push_status": ["not in", list(pending.SETTLED)],
                                    "guide_rejected": 0},   # 引导卡上拒绝的单不算
-                          or_filters=[["last_push_reason", "=", ACCOUNT_SET_AMBIGUOUS],
+                          or_filters=[["last_push_reason", "in", [ACCOUNT_SET_AMBIGUOUS, ACCOUNT_SET_AWAY]],
                                       ["auto_reasons", "like", f"%{pending.BOOK_MANY}%"]],
                           fields=GROUP_FIELDS, order_by="invoice_date asc",
                           limit_page_length=0)
@@ -377,15 +378,15 @@ def _still_remembered(found) -> bool:
     """这家公司这一组此刻记住的还是 ``found`` 那一份（没有人改选、没有人删掉）。"""
     from pearnly_cowork.history import document_policy as policy_store
 
-    return policy_store.read(found["workspace"]).get(found["key"]) == found["value"]
+    return policy_store.read(found["workspace"]).get(found["key"]) == (found.get("stored") or found["value"])
 
 
 def _waits_for_book(row) -> bool:
     from pearnly_cowork.companies import pending
-    from pearnly_cowork.folder_intake.contracts import ACCOUNT_SET_AMBIGUOUS
+    from pearnly_cowork.folder_intake.contracts import ACCOUNT_SET_AMBIGUOUS, ACCOUNT_SET_AWAY
 
     return str(row.get("last_push_status") or "") not in pending.SETTLED and (
-        row.last_push_reason == ACCOUNT_SET_AMBIGUOUS or bool(pending.book_many(row)))
+        row.last_push_reason in (ACCOUNT_SET_AMBIGUOUS, ACCOUNT_SET_AWAY) or bool(pending.book_many(row)))
 
 
 def _still_waits(name) -> bool:

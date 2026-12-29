@@ -2507,6 +2507,7 @@ cowork.company.too_many,Too many companies
 cowork.company.whole_company,Whole company
 cowork.department.none,No department
 cowork.folder.account_set_ambiguous,More than one account set of this company covers the document date.
+cowork.folder.account_set_away,No computer can reach the account set for the document date.
 cowork.folder.account_set_invalid,This account set is not in the connection's list. Reload the list in New Intake.
 cowork.folder.account_set_none,No account set of this company covers the document date.
 cowork.folder.account_set_unreachable,No computer can reach the account set for the document date.

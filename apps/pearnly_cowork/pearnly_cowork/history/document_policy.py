@@ -9,7 +9,7 @@ companies 现算的候选核过后经 :func:`record` 写。主档页「记住的
 只经这里写：调用方要有录入权限、能读这张票；读出的值不认得的一律当作没选过。每次写、删记一行日志（谁、哪个工作空间、
 哪个键、旧值 → 新值）：口径本身不存谁 / 何时，出了问题按日志查。
 记现用账套时同一次写下这一组候选当时的最新录入（``current_book_seen|…``，用户 2026-10-18 加重问）：给了就存、没给就删掉旧的
-（旧标记属于上一次回答）；删现用账套时一起删。
+（旧标记属于上一次回答）；删现用账套时一起删。这一年选的是哪份（``current_book_year|…``，12-29 D-222）同样一起记、一起删。
 """
 import json
 
@@ -68,9 +68,10 @@ def _audit(workspace, key, old, new):
         "document_policy %s %s: %s -> %s by %s", workspace, key, old, new, frappe.session.user)
 
 
-def record(workspace, key, value, *, seen=""):
+def record(workspace, key, value, *, seen="", year=""):
     """记一项（同键覆盖）；认不出的键与值不记（`rules.normalize`）。现用账套（``current_book|…``）另按 ``seen``（这一组候选当时的
-    最新录入，`companies.current_book.seen_of`）写同一组的 ``current_book_seen|…``：给了且认得就存，否则删掉旧的。调用方已核过权限。"""
+    最新录入，`companies.current_book.seen_of`）写同一组的 ``current_book_seen|…``：给了且认得就存，否则删掉旧的；给了 ``year``（`contracts.document_policy.current_book_year_key`）同时记这一年选的是它。
+    调用方已核过权限。"""
     policy = _parse(frappe.db.get_value(DOCTYPE, workspace, FIELD, for_update=True))
     if rules.normalize({key: value}) != {key: value}:
         frappe.throw(_("cowork.policy.invalid"))
@@ -81,6 +82,9 @@ def record(workspace, key, value, *, seen=""):
         policy[sibling] = seen
     elif sibling:
         policy.pop(sibling, None)
+    chosen = {year: rules.current_book_year_value(key, value)} if sibling and year else {}
+    if rules.normalize(chosen) == chosen:
+        policy.update(chosen)
     frappe.db.set_value(DOCTYPE, workspace, FIELD, json.dumps(policy, sort_keys=True), update_modified=False)
 
 
@@ -89,6 +93,8 @@ def forget(workspace, key) -> int:
     policy = _parse(frappe.db.get_value(DOCTYPE, workspace, FIELD, for_update=True))
     if key not in policy:
         return 0
+    for year in rules.current_book_year_keys(policy, key):
+        policy.pop(year)
     _audit(workspace, key, policy.pop(key), None)
     policy.pop(rules.current_book_seen_key(key) or "", None)
     frappe.db.set_value(DOCTYPE, workspace, FIELD, json.dumps(policy, sort_keys=True), update_modified=False)

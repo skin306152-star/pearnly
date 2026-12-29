@@ -123,7 +123,8 @@ def ledgers(ref, period, work_scope, user, mode="") -> dict:
         workspace = frappe.db.get_value(COMPANY, ref, "workspace")
         chosen = _current(workspace, row.get("identity"), f"{month}-01", covering)
     elif covering:
-        chosen = covering[0]
+        # 选过的那本不见了、只剩这一本：不拿它当默认，请人选（D-222，同 ERP）
+        chosen = None if _left_over(ref, row, month, covering[0]) else covering[0]
     else:
         chosen = (identity.writable_first(sets) or [None])[0]  # 一本都不覆盖：最新一本可写的
     marked = {id(item) for item in covering}
@@ -133,6 +134,39 @@ def ledgers(ref, period, work_scope, user, mode="") -> dict:
                for item, label in zip(shown, identity.ledger_labels(shown))]
     return {"options": options, "default": chosen["identity"] if chosen else ""}
 
+
+
+def _left_over(ref, row, month, book) -> list:
+    """这个月只有 ``book`` 一本，而这家选过的是另一本、那本不见了（`current_book.answer`）：要记下的 ``[{...}]``，每条连接一条；
+    不是这种情形回空表。"""
+    from pearnly_cowork.companies import current_book, service
+
+    workspace = frappe.db.get_value(COMPANY, ref, "workspace")
+    every = service.listed_books(row, None, each_place=True)
+    found = []
+    for connection, key in book.get("places") or [(book.get("connection"), book.get("key"))]:
+        mine = [{**book, "connection": connection, "key": key}]
+        listed = current_book.keys_of(item for item in every if item["connection"] == connection)
+        if current_book.chosen_for(workspace, row.get("identity"), f"{month}-01", mine, listed)[2]:  # loop-query: 一本账所在的几条连接
+            found.append(current_book.answer(workspace, row.get("identity"), f"{month}-01", mine,  # loop-query: 同上
+                                             next(iter(current_book.keys_of(mine))), listed))
+    return [item for item in found if item]
+
+
+def remember_ledger(ref, period, ledger_id, user=None) -> None:
+    """人在对话的账套选择器里选了一本（共用层 `assistant.ledger._remember` 调）：选过的那本不见了、只剩这一本时记下这一年用它，
+    不再问（D-222，同 ERP `cc_projects.remember_ledger`）。别的情形照旧不记。写经钩子交给历史域（companies 不导入 history）。"""
+    from pearnly_cowork.companies import service
+
+    if not service.exists(ref) or not scope.allowed("intake", user or frappe.session.user):
+        return
+    row, month = service.get(ref), _month(period)
+    covering = identity.covering(service.listed_books(row, None), month)
+    if len(covering) != 1 or not is_book(covering[0], ledger_id):
+        return
+    for found in _left_over(ref, row, month, covering[0]):
+        for path in frappe.get_hooks("cowork_remember_policy") or ():
+            frappe.get_attr(path)(found["workspace"], found["key"], found["stored"])
 
 
 def _current(workspace, company, day, covering) -> dict | None:
@@ -150,7 +184,14 @@ def _current(workspace, company, day, covering) -> dict | None:
     if picked:
         return next((item for item in covering if item["identity"] in picked), None) if len(picked) == 1 else None
     writable = identity.writable_first(covering)
-    return writable[0] if len(writable) == 1 else None
+    if len(writable) != 1:
+        return None
+    for connection, key in writable[0]["places"]:  # 只有一本写得进、这一年选过的却是别的那本：不替人换（D-222）
+        mine = [{**item, "connection": connection, "key": place[1]} for item in covering for place in item["places"] if place[0] == connection]
+        _year, chosen, _gone = current_book.chosen_for(workspace, company, day, mine, current_book.keys_of(mine))  # loop-query: 同上
+        if chosen and chosen not in current_book.keys_of([{"key": key}]):
+            return None
+    return writable[0]
 
 
 def book_of(ref, value, work_scope="") -> dict | None:
