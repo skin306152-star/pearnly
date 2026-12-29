@@ -100,6 +100,27 @@ def _hold(values, held, before):
 HELD_OPTIONS = {'reported_products': 'products', 'reported_customers': 'customers'}
 
 
+# 物料行上只有新版报的单位栏（`refresh.full_catalog`）
+UNIT_KEYS = ('unit', 'sale_unit', 'sale_factor', 'purchase_unit', 'purchase_factor', 'count_unit', 'count_factor')
+
+
+def _catalog_notes(doc, account, values, member, asked):
+    """这次带了物料目录 → ``(要落的主档, 附注)``：记下是哪一版报的（``asked``：请它按账套读的那次；新版读过就算，物料读回是空的先不认、没落下
+    也算，不一直请它读）。旧版报的盖不掉新版读到的单位（两台一新一旧轮流报，D-235）：
+    按码接着用原来的，附注仍说新版。"""
+    listed = isinstance(values.get('reported_products'), list)
+    if refresh.full_catalog(member.version):
+        return values, {pool.CATALOG_VERSION: member.version} if listed or asked else {}
+    if not listed:
+        return values, {}
+    before = pool.facts(doc.name, account) or {}
+    if not refresh.full_catalog(before.get('_catalog_version')):
+        return values, {}
+    units = {row.get('code'): {key: row[key] for key in UNIT_KEYS if key in row}
+             for row in before.get('reported_products') or [] if isinstance(row, dict) and row.get('unit')}
+    return {**values, 'reported_products': [{**units.get(row.get('code'), {}), **row} for row in values['reported_products']]}, {}
+
+
 def _held_observation(doc, account, observation, held):
     masters = observation.get('masters')
     entities = {HELD_OPTIONS[key]: key for key in held if key in HELD_OPTIONS}
@@ -213,6 +234,8 @@ def ingest(doc, plan, *, credential_id, token_generation, issuer, member, protec
         frappe.logger('pearnly_cowork').warning('Cowork masters held: connection=%s account=%s device=%s empty=%s',
                                                 doc.name, account, member.device, ','.join(held))
     if values and account:
+        values, version = _catalog_notes(doc, account, values, member, bool(plan.refreshed_account and completed is not None))
+        notes = {**notes, **version}
         pool.put_facts(doc, account, values, device=member.device, routine=account == selected, now=now,
                        protected=protected)
         if notes:

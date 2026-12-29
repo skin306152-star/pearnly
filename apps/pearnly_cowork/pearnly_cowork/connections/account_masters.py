@@ -81,6 +81,7 @@ def view(doc, account, now=None):
     ``present``：读到过这份账套的科目表（账套资料）。有科目表、没读到客户 / 供应商时另带 ``party_state``（`_party_state`）。``state``：有且电脑在线是 ``ready``；电脑报过离线是
     ``offline``；没有时按情况是 ``reading``（在读或该读）/ ``failed``（刚读过还是没有）/ ``unavailable``（池里没有电脑
     够得到它、能写）/ ``update_needed``（电脑上的 CC 桌面端只读得了它当前选的那份）。
+    目录是旧版 CC 报的、而够得到它的电脑已是新版时带 ``catalog_state``（:func:`_catalog_state`，D-235）。
     ``selected``：这份资料是某台电脑按期上报它当前选的账套时带来的、还新（那台会自己接着报，不另排）。
     ``request`` 为 ``"new"`` 表示该请电脑读（没有，或别的账套读过很久了），否则 ``None``。
     在线与版本看池里够得到这份账套的电脑（`member.presence`，由 Companion 经钩子提供）：任一台在线就算在线，任一台的
@@ -109,6 +110,7 @@ def view(doc, account, now=None):
         if not selected and not pending and (completed_at is None or now - completed_at >= REREAD_AFTER):
             result["request"] = "new"
         result["state"] = READY if online else OFFLINE
+        _catalog_state(result, facts, peers, relevant, pending, status, completed_at, error_code, readers, now)
         if not _parties(facts):
             _party_state(result, peers, relevant, online, selected, pending, status, completed_at, error_code, readers, now)
         return result
@@ -130,6 +132,22 @@ def view(doc, account, now=None):
         return result
     result.update(state=READING if online else OFFLINE, request="new")
     return result
+
+
+def _catalog_state(result, facts, peers, relevant, pending, status, completed_at, error_code, readers, now):
+    """目录是旧版 CC 报的（没有物料单位等，`refresh.full_catalog`），而够得到它、能写的电脑里已经有新版：请新版重读一次，读回前这一块的
+    状况放 ``result["catalog_state"]``（在读 / 离线 / 读不到），判题与写账先等它（12-29 D-235：升级后第一张票照旧目录判，24 个写成 24 箱）。
+    只有旧版电脑的不带（照旧，不拦）。"""
+    newer = refresh.newer_readers(facts, peers, relevant)
+    if not newer:
+        return
+    online = any(peers[device].get("online") for device in newer)
+    if pending:
+        result["catalog_state"] = READING if online else OFFLINE
+    elif status == "failed" and completed_at is not None and now - completed_at < RETRY_AFTER_FAILURE:
+        result.update(catalog_state=FAILED, error_code=error_code or "ERR_MASTER_READ", computers=_labels(peers, readers))
+    else:
+        result.update(catalog_state=READING if online else OFFLINE, request="new")
 
 
 PARTY_LISTS = ("reported_customers", "reported_suppliers")

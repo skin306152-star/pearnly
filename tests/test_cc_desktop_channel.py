@@ -897,6 +897,42 @@ class Queue(Base):
                 self.assertEqual((row["status"], row["reason"]), ("queued", jobs.LOST if twice else "ACCOUNT_WRITER_BUSY"))
                 row["status"] = "cancelled"
 
+    def test_a_loss_settled_by_the_same_computer_asking_again_is_remembered_as_a_second_one(self):
+        """独立审查（12-29）：丢过一次、人停止又重试，再领走后要撤，那台重来领单转了人工；迟到的「等账套」说的是第二次，第一次写没写仍不知道。"""
+        self.other_pc = self.two_computers()
+        job = self.enqueue()["job"]
+        self.sent_back(job, "expired")
+        jobs.request_cancel(job, "[OPERATOR_STOPPED]")
+        self.lease(self.office)                              # 又来领：转人工
+        jobs.retry(job)
+        self.lease(self.office)
+        jobs.request_cancel(job, "[OPERATOR_STOPPED]")
+        self.lease(self.office)
+        self.ack(self.office, job, result="failed", express_docnum=None, outcome="waiting_lock", error="[ACCOUNT_WRITER_BUSY] x")
+        row = fake.STATE.db.table(documents.JOB)[job]
+        self.assertEqual((row["status"], row["reason"], row["stage"]), ("manual", jobs.LOST, jobs.AGAIN))
+
+    def test_a_lost_write_waiting_for_express_still_says_so(self):
+        self.other_pc = self.two_computers()
+        job = self.enqueue()
+        self.sent_back(job["job"], "again")
+        self.ack(self.office, job["job"], result="failed", express_docnum=None, outcome="waiting_lock", error="[ACCOUNT_BUSY_LOCKED] open")
+        self.assertTrue(jobs.express_wait(job["job"])["waiting"])
+        self.assertTrue(jobs.book_express_wait(job["book_key"])["waiting"])
+
+    def test_what_an_operator_receipt_proves_depends_on_what_that_version_says(self):
+        rule = ack_rules.unchecked
+        wait = "waiting_lock"
+        self.assertFalse(rule(False, wait, "[OPERATOR_NETWORK_DOWN] x", operator=True, version="1.12.78"))   # 看过批次才回
+        for version in ("1.12.49", "", "odd"):
+            self.assertTrue(rule(False, wait, "[OPERATOR_NETWORK_DOWN] x", operator=True, version=version), version)
+        for error in ("[OPERATOR_UNAVAILABLE] x", "[PAYLOAD_INVALID] x", "[SUPPLIER_DUP_SUSPECTED] x"):
+            self.assertTrue(rule(False, "needs_review", error, operator=True, version="1.12.78"), error)
+        self.assertFalse(rule(False, "needs_review", "[OPERATOR_DIALOG_CHOICE] x", operator=True, version="1.12.49"))
+        self.assertFalse(rule(False, "needs_review", "[PAYLOAD_INVALID] x"))                                # 直写：核过才回
+        self.assertTrue(rule(False, "needs_review", "[ACCOUNT_BUSY_TOO_LONG] x"))
+        self.assertFalse(rule(True, wait, "", operator=True))
+
     def test_a_lost_write_that_only_waits_and_is_being_withdrawn_is_not_taken_as_withdrawn(self):
         """要撤的那件丢过一次、这一次只是等账套：不能当撤掉（可能已写进去），停在结果不明问人。"""
         self.other_pc = self.two_computers()

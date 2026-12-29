@@ -112,14 +112,14 @@ def day_scope(connection, account_row, day, catalog=None) -> dict | None:
         company = (frappe.db.get_value("Cowork Company", name, ["identity", "workspace"], as_dict=True)
                    if found else None) or {}
         return {"workspace": company.get("workspace"), "identity": company.get("identity"), "books": found,
-                "listed": current_book.keys_of(every)}
+                "listed": current_book.listed_of(every)}
     mine = identity.company_identity("express", connection, account_row)
     if not mine:
         return None
     books = [identity.book("express", connection, row) for row in catalog or ()
              if isinstance(row, dict) and row.get("active", True) is not False
              and (identity.company_identity("express", connection, row) or {}).get("key") == mine["key"]]
-    listed = current_book.keys_of(books)
+    listed = current_book.listed_of(books)
     books = identity.for_day(identity.for_branch(books, mine["branch"]), day)
     workspace = frappe.db.get_value("Cowork ERP Connection", connection, "workspace") if books else None
     return {"workspace": workspace, "identity": mine["key"], "books": books, "listed": listed}
@@ -134,7 +134,7 @@ def day_books(connection, account_row, day, catalog=None) -> list | None:
     if found is None:
         return None
     books = current_book.pick(found["workspace"], found["identity"], day, found["books"], found["listed"])
-    return [key for item in books for key in (item["key"], item.get("away")) if key]
+    return [key for key in dict.fromkeys([*(item["key"] for item in books), *(item.get("away") for item in books)]) if key]
 
 
 # ---------------- 写 ----------------

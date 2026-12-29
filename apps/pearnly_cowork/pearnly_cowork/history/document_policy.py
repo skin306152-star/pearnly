@@ -68,9 +68,10 @@ def _audit(workspace, key, old, new):
         "document_policy %s %s: %s -> %s by %s", workspace, key, old, new, frappe.session.user)
 
 
-def record(workspace, key, value, *, seen="", year=""):
+def record(workspace, key, value, *, seen="", years=(), drop=()):
     """记一项（同键覆盖）；认不出的键与值不记（`rules.normalize`）。现用账套（``current_book|…``）另按 ``seen``（这一组候选当时的
-    最新录入，`companies.current_book.seen_of`）写同一组的 ``current_book_seen|…``：给了且认得就存，否则删掉旧的；给了 ``year``（`contracts.document_policy.current_book_year_key`）同时记这一年选的是它。
+    最新录入，`companies.current_book.seen_of`）写同一组的 ``current_book_seen|…``：给了且认得就存，否则删掉旧的；``years``（`contracts.document_policy.current_book_year_key`，每条连接
+    一个）同时记这一年选的是它，``drop`` 是被这次回答取代的年度键。
     调用方已核过权限。"""
     policy = _parse(frappe.db.get_value(DOCTYPE, workspace, FIELD, for_update=True))
     if rules.normalize({key: value}) != {key: value}:
@@ -82,9 +83,10 @@ def record(workspace, key, value, *, seen="", year=""):
         policy[sibling] = seen
     elif sibling:
         policy.pop(sibling, None)
-    chosen = {year: rules.current_book_year_value(key, value)} if sibling and year else {}
-    if rules.normalize(chosen) == chosen:
-        policy.update(chosen)
+    for replaced in drop:
+        if replaced != key and replaced.startswith(rules.CURRENT_BOOK_YEAR + "|"):
+            policy.pop(replaced, None)
+    policy.update(rules.normalize({year: rules.current_book_year_value(key, value) for year in years if sibling}))
     frappe.db.set_value(DOCTYPE, workspace, FIELD, json.dumps(policy, sort_keys=True), update_modified=False)
 
 

@@ -113,7 +113,7 @@ def listed_books_of(company, connection, day=None, branch="", *, remembered=True
 
 def _narrowed(company, row, sets, connection, day, branch, remembered) -> list | None:
     sets = [item for item in sets if item["connection"] == connection]
-    listed = current_book.keys_of(sets)
+    listed = current_book.listed_of(sets)
     sets = identity.for_branch(sets, branch)
     if day is None:
         return sets

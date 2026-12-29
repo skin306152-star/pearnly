@@ -453,7 +453,8 @@ def acknowledge(context, body):
             adapter=_adapter(row.connection, delivery.owner_id), fence=int(delivery.fence),
             attempt_token=delivery_store.secret(delivery), success=request['result'] == 'success',
             outcome=request['outcome'], express_docnum=request['express_docnum'], error=request['error'],
-            line_modes=request['line_modes'], meta=request['meta'])
+            line_modes=request['line_modes'], meta=request['meta'],
+            version=frappe.db.get_value(devices.DOCTYPE, device, 'companion_version') or '')
         if not result.get('replayed') and not result.get('kept_unknown'):  # 结果不明的还没有结论：同租约过期，不收尾
             _after_ack(row, delivery, request, result)
         elif result.get('kept_unknown'):

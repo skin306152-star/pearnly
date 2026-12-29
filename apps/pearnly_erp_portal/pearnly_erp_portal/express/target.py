@@ -36,7 +36,7 @@ def option_name(book) -> str:
 
 
 def _listed(company_row) -> set:
-    return {item["key"] for item in books_of(company_row)}
+    return account_match.listed_keys(books_of(company_row))
 
 
 def candidates(company_row, day) -> list:

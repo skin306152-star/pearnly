@@ -158,10 +158,16 @@ def years_around(chosen: Any, day: str) -> tuple:
     return max(own, default=None), max(before, default=None)
 
 
+def listed_keys(books: Any, key=lambda item: item.get("key")) -> set:
+    """这家此刻的账套键，给 :func:`chosen_for` 判「选过的那本还在不在」：会计期间没读到的（这次读失败，目录里只剩名字）不算在内——说不出它管
+    不管这一天，不能当成「在，只是不管」而去用剩下的那本。"""
+    return {key(item) for item in books or () if item.get("period_start") and item.get("period_end")}
+
+
 def chosen_for(chosen: Any, day: str, here: Any, listed: Any, following: bool) -> tuple:
     """人为这一天选过的那本（ERP、Cowork 同一句，D-213、D-222）：``(年度, 账套键, 不见了没有)``，没选过、选过的已不管这一天回
-    ``("", "", False)``。``chosen`` 见 :func:`years_around`；``here``：按日期选出的几本的键；``listed``：这家此刻的全部账套键；
-    ``following``：选出的是往年账套的次年段（今年的还没建）。
+    ``("", "", False)``。``chosen`` 见 :func:`years_around`；``here``：按日期选出的几本的键；``listed``：这家此刻的全部账套键
+    （:func:`listed_keys`，期间没读到的不算在内）；``following``：选出的是往年账套的次年段（今年的还没建）。
 
     选过的那本不在 ``listed`` 里（位置去掉了、电脑没报上来）= 不见了：不拿剩下的顶替，要问人，它回来了就用它。先看这一天所在年度
     选过的；没有、又落在次年段的，看上一年度选过的——那本不见了，答案记在今年名下（回的年度是今年），不改去年的。"""
@@ -190,4 +196,4 @@ def conflict(adapter: object, account: Mapping[str, Any] | None, *, fields: Mapp
 
 
 __all__ = ["CONFLICT_MESSAGES", "CURRENT", "NEXT", "PERIOD_MISMATCH", "chosen_for", "conflict", "fiscal_part", "for_day",
-           "next_year", "printed_branch", "years_around"]
+           "listed_keys", "next_year", "printed_branch", "years_around"]

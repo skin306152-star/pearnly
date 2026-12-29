@@ -146,6 +146,7 @@ def _covering(ref, period, mode=""):
 def remember_ledger(ref, period, ledger_id, user=None) -> None:
     """人在对话的账套选择器里选了一本：记下来，下次同一家同样情况默认就是它（问一次记住）。同月几本都覆盖时记在该年度下
     （同 ``ledgers`` 里 ``choices.chosen`` 的那一项），没有哪本覆盖时记在 :data:`FALLBACK_SUBJECT` 下。"""
+    from pearnly_core.express_rules.targets import account_match
     from pearnly_erp_portal.express import choices, target
 
     row, every, covering, first = _covering(ref, period)
@@ -154,7 +155,7 @@ def remember_ledger(ref, period, ledger_id, user=None) -> None:
     book = next((item for item in every if item["key"] == ledger_id), None)
     if book is None:
         return
-    said = target.remembered(row.name, first, covering, {item["key"] for item in every}) if covering else None
+    said = target.remembered(row.name, first, covering, account_match.listed_keys(every)) if covering else None
     subject = FALLBACK_SUBJECT if said is None else said[0] if len(covering) > 1 or said[2] else ""
     if subject:
         choices.remember(row.name, choices.ACCOUNT_SET, subject, ledger_id, target.option_name(book))
@@ -163,6 +164,7 @@ def remember_ledger(ref, period, ledger_id, user=None) -> None:
 def ledgers(ref, period, work_scope, user, mode="") -> dict | None:
     """这家这个月可选的账套与默认（见文件头）；不接 Express 的公司回 None。只读。``mode="operator"``：代录里的，不含云端 Express
     （`cc_service.operable_books`，12-22）。"""
+    from pearnly_core.express_rules.targets import account_match
     from pearnly_erp_portal.express import choices, target
 
     row, every, covering, first = _covering(ref, period, mode)
@@ -170,7 +172,7 @@ def ledgers(ref, period, work_scope, user, mode="") -> dict | None:
         return None  # 账本是 MR.ERP（`mrerp.push.handles` 要求没勾 Express）或纯 ERP 公司
     if covering:
         # 选过的那本不在名单里、只剩一本：不拿剩下的当默认，请人选（同写单 `target.pick`，D-213）
-        _subject, chosen, asks = target.remembered(row.name, first, covering, {item["key"] for item in every})
+        _subject, chosen, asks = target.remembered(row.name, first, covering, account_match.listed_keys(every))
         chosen = None if asks else chosen or covering[0]
     else:
         writable = [item for item in every if item.get("writable")]

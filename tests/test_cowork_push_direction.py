@@ -356,8 +356,11 @@ class FrozenTarget(unittest.TestCase):
     v2 的 ``basis_hash``、写者锁 v2 并存；「仍然推送」写进载荷在算 ``basis_hash`` 之前；``decided_by`` 不进载荷。10-17 再并入
     外壳：用上的公司规则 ``company_rules`` 同样只进这一份冻结目标。"""
 
-    def prepare(self, decided_by=None, confirm_duplicate=False, company_rules=None, reported_config=None, replays=None):
+    def prepare(self, decided_by=None, confirm_duplicate=False, company_rules=None, reported_config=None, replays=None, catalog=None, **more):
         service, _seen, _ = wired(courier(buyer_name="ซินเซียร์ไอซ์", buyer_tax=BOOK_TAX))
+        if catalog is not None:
+            service.connections.catalog_full = lambda *a: catalog == "full"
+            service.connections.ensure_account_masters = lambda *a, **k: {"state": "ready", **({"catalog_state": catalog} if catalog else {})}
         reserved, hashed = [], []
         decision = {"needed": [], "applied": {}, **({"decided_by": decided_by} if decided_by else {}),
                     **({"company_rules": company_rules} if company_rules else {})}
@@ -371,7 +374,7 @@ class FrozenTarget(unittest.TestCase):
         self.unread_flags = []
         service.ledger.basis_hash = lambda facts, payload, masters_unread=(): (
             self.unread_flags.append(masters_unread) or hashed.append(copy.deepcopy(payload)) or "H-1")
-        service.ledger.MASTERS_UNREAD = "masters_unread"
+        service.ledger.MASTERS_UNREAD, service.ledger.CATALOG_JUDGED = "masters_unread", "catalog_judged"
         if replays is not None:
             # 同一请求号回放（12-15 b）：``replays`` 是 {请求号: (记录, 走不通吗)}
             self.looked, self.retired = [], []
@@ -382,7 +385,7 @@ class FrozenTarget(unittest.TestCase):
             service.original_history = lambda doc: None
         service.ledger.writer_scope = lambda connection, key: {"lock_scheme": "v2", "company_key": f"tax:{BOOK_TAX}"}
         service.ledger.reserve = lambda **kwargs: reserved.append(kwargs) or {"name": "R1", "status": "prepared"}
-        self.result = service.prepare("CWH-9151", "C1", "req-1", 3, 7, BOOK, confirm_duplicate=confirm_duplicate)
+        self.result = service.prepare("CWH-9151", "C1", "req-1", 3, 7, BOOK, confirm_duplicate=confirm_duplicate, **more)
         if replays is not None and not reserved:
             return None, hashed
         self.assertEqual(len(reserved), 1)
@@ -406,6 +409,27 @@ class FrozenTarget(unittest.TestCase):
         self.assertNotIn("company_rules", frozen)
         self.assertEqual((frozen["preparation_evidence"]["basis_hash"], frozen["lock_scheme"]), ("H-1", "v2"))
         self.assertEqual(hashed, [{"doctype": "RR"}])
+
+    def test_a_push_waits_for_the_updated_computer_to_read_the_list_an_older_desktop_reported(self):
+        """D-235：目录是旧版 CC 报的、电脑已经更新：在读就先不准备；电脑离线、只有旧版电脑的照旧准备，但不标「判过了」，来领时再核。"""
+        with self.assertRaises(Exception) as raised:
+            self.prepare(catalog="reading")
+        self.assertIn("cowork.masters.reading", str(raised.exception))
+        for catalog, judged in (("full", True), ("offline", None), ("", None)):
+            with self.subTest(catalog=catalog):
+                self.assertEqual(self.prepare(catalog=catalog)[0]["frozen_target"].get("catalog_judged"), judged)
+        self.assertTrue(self.prepare(catalog="offline", unattended=True)[0]["frozen_target"]["catalog_judged"])   # 没人在场：照写不停，不再核
+
+    def test_only_a_ticket_with_printed_units_waits_when_the_list_cannot_be_read(self):
+        service, _seen, _ = wired(courier(buyer_name="ซินเซียร์ไอซ์", buyer_tax=BOOK_TAX))
+        failed = {"catalog_state": "failed", "error_code": "ERR_X"}
+        lines = lambda unit: {"items": [{"name": "Tea", "unit": unit}]}
+        self.assertEqual(service.catalog_wait(failed, {"applied": {"kinds": ["stock"]}}, lines("ชิ้น"))["state"], "failed")
+        self.assertIsNone(service.catalog_wait(failed, {"applied": {"kinds": ["stock"]}}, lines("")))
+        self.assertIsNone(service.catalog_wait(failed, {"applied": {"kinds": ["expense"]}}, lines("ชิ้น")))
+        self.assertEqual(service.catalog_wait({"catalog_state": "reading"}, {}, {})["state"], "reading")
+        for masters in ({"catalog_state": "offline"}, {"state": "ready"}, None):
+            self.assertIsNone(service.catalog_wait(masters, {}, lines("ชิ้น")))
 
     def test_company_rules_used_sit_in_the_same_single_frozen_target(self):
         # 并入外壳（10-17）冲突第 1 处：外壳分支在载荷之前另建的那份 frozen 又多了 company_rules（用上的是哪几条公司规则，

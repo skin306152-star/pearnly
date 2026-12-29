@@ -947,6 +947,7 @@ def _facts(connection, key):
         return None
     body = model.parse(row.body, {}) or {}
     return {**{k: v for k, v in body.items() if k in FACT_KEYS}, "_routine": bool(row.routine),
+            "_catalog_version": str((body.get(NOTES) or {}).get(CATALOG_VERSION) or ""),
             "_seen_at": row.seen_at, "_device": row.source_device or ""}
 
 
@@ -993,6 +994,7 @@ def put_facts(doc, account_key, values, *, device, routine, now, protected=None)
 
 # 账套资料上的附注（不是上报的主档、不进 `facts` 的结果）：LINE 跳过部门步的基准指纹（12-15，`connections.batch_fields`）
 NOTES = "_notes"
+CATALOG_VERSION = "catalog_version"   # 附注：物料目录是哪一版 CC 桌面版报的（12-29 D-235，`refresh.full_catalog`）；没记的是更早报的
 
 
 def fact_note(connection, account_key, key):
