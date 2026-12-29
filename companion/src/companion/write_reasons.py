@@ -260,6 +260,12 @@ REASONS = {
         'CC Desktop on this PC does not have this account set, or cannot write to it. Check the account set chosen in CC Desktop',
         'このパソコンの CC デスクトップにこの会計データがないか、書き込み権限がありません。CC デスクトップで選んだ会計データを確認してください',
     ),
+    "OPERATOR_COMPANY_MISMATCH": (
+        '账套与任务不符，本次未录入',
+        'ชุดบัญชีไม่ตรงกับงาน ครั้งนี้ไม่ได้บันทึก',
+        'The account set does not match the task. Not entered this time',
+        '会計データがタスクと一致しないため、今回は入力していません',
+    ),
     "OPERATOR_ERROR": (
         '未能录入 Express',
         'บันทึกเอกสารนี้ลงใน Express ไม่สำเร็จ',
