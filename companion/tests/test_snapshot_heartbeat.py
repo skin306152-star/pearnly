@@ -352,9 +352,47 @@ def test_a_new_place_that_stays_unread_is_waited_for_once(monkeypatch):
 def test_a_root_known_to_be_empty_does_not_hold_the_list(monkeypatch):
     """读成过、里面本来就没有账套的数据根：下一遍还没读到它时不等。"""
     state = {"reported_account_sets": _old(A)}
-    _beats(monkeypatch, state, [{"roots_read": [A]}])
-    state["sets_settled"] = [*state["sets_settled"], worker.projection_refresh._root_key(C)]
+    whole = {"account_sets": _old(A), "scanned_roots": [A, C]}   # C 读成了，一本都没有
+    assert _beats(monkeypatch, state, [whole])[0] == [[A]]
     assert _beats(monkeypatch, state, [{"roots_read": [A], "partial": True, "waiting_roots": [C]}])[0] == [[A]]
+
+
+def test_two_places_that_come_back_one_after_the_other_wait_for_each_other(monkeypatch):
+    """独立审查 1：服务器不在、等满过一次的两个新数据根，服务器回来先读完一个：另一个虽有过结论，也等它读完。"""
+    away, state = {"unread_roots": [B, C]}, {"reported_account_sets": _old(A)}
+    assert _beats(monkeypatch, state, [{"roots_read": [A], **away}])[0] == [None]
+    state["sets_short_at"] -= worker._SHORT_WAIT_S + 1
+    listed, _sent = _beats(monkeypatch, state, [None, {"roots_read": [A], **away}, {"roots_read": [A, B], "partial": True, "waiting_roots": [C]},
+                                                {"roots_read": [A, B], "unread_roots": [C]}, {"roots_read": [A, B, C]}])
+    assert listed == [[A], [A], None, None, [A, B, C]]
+
+
+@pytest.mark.parametrize("before", [[], [A]])
+def test_the_end_of_the_wait_never_lets_half_a_list_out(monkeypatch, before):
+    """独立审查 2：等满那一拍正好拿到读到一半的：等这一遍扫完再放，有没有上次的名单都一样。"""
+    state = {"reported_account_sets": _old(*before)} if before else {}
+    assert _beats(monkeypatch, state, [{"roots_read": [A], "unread_roots": [B, C]}])[0] == [None]
+    state["sets_short_at"] -= worker._SHORT_WAIT_S + 1
+    listed, _sent = _beats(monkeypatch, state, [{"roots_read": [A, B], "partial": True, "waiting_roots": [C]}, None, {"roots_read": [A, B], "unread_roots": [C]}])
+    assert listed == [None, None, [A, B]]
+
+
+def test_a_server_switched_off_every_night_does_not_bring_the_wait_back(monkeypatch):
+    """独立审查 5：一本一直够不着的账套已经等过；它的服务器晚上关机、早上回来，不为它再等。"""
+    stuck, state = {"unread_paths": [A + r"\GONE"]}, {"reported_account_sets": _old(A)}
+    assert _beats(monkeypatch, state, [{"roots_read": [A], **stuck}])[0] == [None]
+    state["sets_short_at"] -= worker._SHORT_WAIT_S + 1
+    assert _beats(monkeypatch, state, [None, {"roots_read": [], "unread_roots": [A]}, {"roots_read": [A], **stuck}])[0] == [[A]] * 3
+
+
+def test_a_new_request_starts_its_own_clock(monkeypatch):
+    refresh, state = worker.projection_refresh, {}
+    refresh.remember(state, {"request_id": "R1"})
+    refresh.held_account(state, 0.0, 0.0)
+    refresh.remember(state, {"request_id": "R2"})
+    asked = state["master_refresh_received_at"]
+    refresh.release_account(state, asked + 50)
+    assert state["master_refresh_received_at"] == asked
 
 
 def test_a_read_held_by_the_wait_gets_its_full_time_afterwards(monkeypatch):
