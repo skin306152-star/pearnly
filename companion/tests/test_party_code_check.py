@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import dbf
 
 from account_rules_fixture import seed
-from companion import dbf_schema as S, party_code_check, worker
+from companion import dbf_schema as S, master_create, party_code_check, worker
 from test_dbf_writer import _payload, _rows, datat  # noqa: F401
 from test_dbf_writer_sales import _sale
 
@@ -91,3 +91,52 @@ def test_several_cash_customers_stop_for_a_person_instead_of_creating_one_more(d
     assert party_code_check.gone({**_walk_in(), "pos": {"count": 1}}, datat, "sales") is None   # 收银日汇总照旧不问（D-54）
     seed(datat, "ARMAS", [{"CUSCOD": "เงินสด", "CUSNAM": "เงินสด"}])
     assert party_code_check.gone(_walk_in(), datat, "sales") is None   # 有这个码的就用它
+
+
+def _auto():
+    sale = _walk_in()
+    return {**sale, "customer": {**sale["customer"], master_create.AUTO_WALK_IN: True}}
+
+
+def _cash_sale(acct, code, by="ACC"):
+    from companion import service_vat
+
+    seed(acct, "ARTRN", [{"RECTYP": "1", "DOCNUM": f"HS{code}{by}"[:12], "CUSCOD": code, "USERID": by, "DOCSTAT": "N", "SRV_VATTYP": "1", "FLGVAT": "2"}])
+    service_vat._cache.clear()
+
+
+def test_a_cash_customer_the_server_decided_on_is_not_created_once_someone_booked_a_cash_sale(datat, monkeypatch):
+    """D-248：服务端读客户表时一张现销都没有，才敢自动定「เงินสด」；之后有人把第一张现销记在普通客户上了，再建一个，以后的散客就都记到它。"""
+    seed(datat, "ARMAS", [{"CUSCOD": "C1", "CUSNAM": "ABC"}])
+    assert party_code_check.gone(_auto(), datat, "sales") is None                      # 还是一张现销都没有：照旧建
+    _cash_sale(datat, "C1")
+    before = len(_rows(datat, "ARMAS"))
+    sold = len(_rows(datat, "ARTRN"))
+    assert _run(monkeypatch, datat, _auto()) == [{"ok": False, "error_code": "CUSTOMER_NOT_IN_ARMAS"}]
+    assert (len(_rows(datat, "ARMAS")), len(_rows(datat, "ARTRN"))) == (before, sold)
+    assert party_code_check.gone(_walk_in(), datat, "sales") is None                   # 人选了补上的「เงินสด」：照建，不会一直停
+    assert party_code_check.gone({**_auto(), "pos": {"count": 1}}, datat, "sales") is None   # 收银日汇总照旧（D-54）
+    seed(datat, "ARMAS", [{"CUSCOD": "K1", "CUSNAM": "ขายสด"}])
+    assert party_code_check.gone(_auto(), datat, "sales") is None                      # 正好一个现金客户：就是它
+
+
+def test_cash_sales_that_cannot_be_read_stop_the_automatic_cash_customer_too(datat, monkeypatch):
+    from companion import service_vat
+
+    monkeypatch.setattr(service_vat, "cash_sales", lambda _dir: None)
+    assert party_code_check.gone(_auto(), datat, "sales") is not None
+    assert party_code_check.gone(_walk_in(), datat, "sales") is None
+
+
+def test_the_server_is_told_to_read_the_book_again_when_a_walk_in_sale_stops(datat, monkeypatch):
+    """停下的原因是服务端手里的客户表旧了：不等 24 小时那一次重读，替盯着这本的成员报一次「客户表变了」；没停的不报、别的账套不报。"""
+    from companion import ledger_watch
+
+    monkeypatch.setattr(ledger_watch, "_WATCHERS", {})
+    watcher = ledger_watch.for_member("m1")
+    watcher.enabled, watcher.clock = False, lambda: 0.0
+    watcher.sync([{"key": "K-HERE", "path": str(datat)}, {"key": "K-ELSE", "path": str(datat) + "2"}])
+    assert party_code_check.gone(_auto(), datat, "sales") is None and not watcher._pending
+    _cash_sale(datat, "C1")
+    assert party_code_check.gone(_auto(), datat, "sales") is not None
+    assert watcher._pending == {"K-HERE": {"ARMAS", "ARTRN"}}

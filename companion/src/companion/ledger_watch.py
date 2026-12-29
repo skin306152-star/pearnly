@@ -294,6 +294,11 @@ class Watcher:
     def close(self) -> None:
         self.sync([])
 
+    def keys_at(self, place: str) -> List[str]:
+        """名单里路径是 ``place``（:func:`_norm`）的账套键。"""
+        with self._lock:
+            return [key for key, path in self._paths.items() if _norm(path) == place]
+
     # ── 变化 ──────────────────────────────────────────────
     def note(self, key: str, names: Optional[Iterable[str]]) -> None:
         """线程报来的一批文件名；``None`` = 说不清变了什么（溢出 / 断开），记 :data:`ALL`。"""
@@ -355,6 +360,17 @@ def for_member(profile_id: str) -> Watcher:
         return watcher
 
 
+def changed(account_dir, names: Iterable[str]) -> None:
+    """写账时发现服务端手里的资料旧了（``master_create.cash_customer_unclear``）：替盯着这本账套的每个成员记一次变化，随下一拍心跳报，服务端
+    照「账套变了」重读。没盯着的不报（那本服务端没存着资料）。"""
+    names, place = list(names), _norm(str(account_dir))
+    with _REGISTRY_LOCK:
+        watchers = list(_WATCHERS.values())
+    for watcher in watchers:
+        for key in watcher.keys_at(place):
+            watcher.note(key, names)
+
+
 def close_all() -> None:
     with _REGISTRY_LOCK:
         watchers = list(_WATCHERS.values())
@@ -363,4 +379,4 @@ def close_all() -> None:
         watcher.close()
 
 
-__all__ = ["ALL", "WATCH_TABLES", "Watcher", "close_all", "for_member", "parse_notify", "table_of"]
+__all__ = ["ALL", "WATCH_TABLES", "Watcher", "changed", "close_all", "for_member", "parse_notify", "table_of"]

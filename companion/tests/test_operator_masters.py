@@ -174,6 +174,17 @@ class OperatorMastersTest(unittest.TestCase):
         self.assertEqual(self._prepare(sale).error_code, "CUSTOMER_NOT_IN_ARMAS")
         self.assertEqual(len(_rows(self.acct, "ARMAS")), before)
 
+    def test_a_cash_customer_the_server_decided_on_stops_once_cash_sales_exist(self):
+        """D-248，同直写（``party_code_check``）：程序定的「เงินสด」，账套里已经有现销就停下问人；人选的照建。"""
+        from companion import service_vat
+
+        sale = {**_purchase(doctype="IV", ref_no="SALE-1"), "customer": {"code": "เงินสด", "name": "เงินสด", "auto_walk_in": True}}
+        for sold, stops in (({}, False), ({"C1": 1}, True), ({service_vat.CC_SOLD: 1}, True), (None, True)):
+            with mock.patch.object(service_vat, "cash_sales", lambda _dir: sold):
+                self.assertEqual(self._prepare(sale).error_code == "CUSTOMER_NOT_IN_ARMAS", stops, sold)
+                picked = {**sale, "customer": {"code": "เงินสด", "name": "เงินสด"}}
+                self.assertNotEqual(self._prepare(picked).error_code, "CUSTOMER_NOT_IN_ARMAS")
+
     def test_a_closed_period_stops_before_express_and_an_overlong_sales_number_does_not(self):
         """对照直写 G-10：直写会拒的，代录同一个错误码先拒，不占号。销售票号超长（G-17、D-30）只是直写的限制，代录照录。"""
         with mock.patch("companion.fiscal_period.locked", return_value=True):

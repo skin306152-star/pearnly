@@ -892,6 +892,14 @@ class Undecided(unittest.TestCase):
         payload = {"direction": "sales", "customer": {"code": "", "name": "ลูกค้าทั่วไป", "tax_id": ""}, "lines": [{"desc": "ลูกค้าทั่วไป"}]}
         C.apply_to_payload(payload, none["applied"], UNSOLD)
         self.assertEqual((payload["customer"]["code"], payload["customer"]["name"], payload["lines"][0]["desc"]), ("เงินสด",) * 3)  # 建的是标准那一个
+        # D-248：程序定的带记号，电脑端写前再看一眼有没有人记过现销；人选了补上的那一项、定得下来的不带
+        self.assertIs(payload["customer"][C.AUTO_WALK_IN], True)
+        for config, remembered in (({"reported_customers": UNSOLD}, {"party": {C.walk_in_subject(): "เงินสด"}}),
+                                   ({"reported_customers": [*UNSOLD, {"code": "K-1", "name": "ขายสด"}]}, None)):
+            told = {"direction": "sales", "customer": {"code": "", "name": "x", "tax_id": ""}, "lines": []}
+            C.apply_to_payload(told, ask(config, **({"remembered": remembered} if remembered else {}))["applied"], config["reported_customers"])
+            self.assertTrue(told["customer"]["code"])
+            self.assertNotIn(C.AUTO_WALK_IN, told["customer"])
         kept = ask({"reported_customers": UNSOLD}, remembered={"party": {C.walk_in_subject(): "พ003"}})
         self.assertEqual((kept["needed"], kept["applied"]["party"]), ([], "พ003"))  # 以前答过的照答的
         # 不能当成「没有」的：客户表没读回（等）、没报全（问）、只有名称像的（问）

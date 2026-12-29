@@ -514,6 +514,9 @@ def picked_walk_in(fields, config, subject, value) -> bool:
     return is_document_subject(subject) and customer_missing(fields) and any(row["code"] == value for row in walk_in_choices(config))
 
 
+AUTO_WALK_IN = "auto_walk_in"  # 载荷 ``customer`` 块的记号（CC 桌面版 ``master_create.AUTO_WALK_IN``）；旧版不认、照旧写
+
+
 def walk_in_subject(book="") -> str:
     """「散客记到哪个客户档」的归类键。"""
     return f"sales|{WALK_IN}|{book}"[:1000]
@@ -559,6 +562,7 @@ def _walk_in_customer(config, remembered, applied, needed, book, name="", day=Fa
         value = known[0]  # 答过的照答的，不因为账套里后来多了、少了一个散客档而变
     elif not value and raw is not None and not day and _no_walk_in(config, known):
         value = WALK_IN_CODE  # 同人选了补上的那一项：CC 桌面版认账套自己的现金客户，没有就建
+        applied[AUTO_WALK_IN] = True  # 程序定的、没有人选：电脑端写前再看一眼这本账套此刻有没有人记过现销（D-248）
     if value and (value in _codes(rows) or value == WALK_IN_CODE and (day or not _walk_in_unclear(rows))):
         applied["party"], applied["customer_picked"] = value, subject
         return
@@ -2117,6 +2121,8 @@ def apply_to_payload(payload: Dict[str, Any], applied: Mapping[str, Any], partie
                 block["rejected_codes"] = rejected
         else:
             block.update(code=party, **{f"{side}_new": False})
+            if side == "customer" and applied.get(AUTO_WALK_IN):
+                block[AUTO_WALK_IN] = True
             if applied.get("customer_picked"):
                 # 票面没有客户、人从客户表里选的：名称、税号也跟那个档走（写账规则先按散客填的）
                 row = next((row for row in _rows(parties) if str(row.get("code") or "").strip() == party), {})

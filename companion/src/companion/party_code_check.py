@@ -7,7 +7,7 @@
 现查一次：不在就整单不写，按已有出口「对方不在账套里」回（``SUPPLIER_NOT_IN_APMAS`` / ``CUSTOMER_NOT_IN_ARMAS``，服务端停下问人）。
 
 只看「给了码」的：没给码的写路本来就按税号 / 名字现查或新建。现金客户（``master_create.CASH_CUSTOMER``）照旧由写路认这套账自己的或建一个；
-有好几个时不另建，也按这个出口停下问人（12-29）。
+有好几个、或程序定了自动建而账套里已经有现销时不另建，也按这个出口停下问人（``master_create.cash_customer_unclear``，12-29）。
 同类已有的现读核对（不在这里重复）：收款单的客户（``dbf_receipt``）、库存品（``stock_sale.StockItemNotFound`` / 库存单）、
 引导录入新键的单位 / 物料组 / 现金科目（``guided.invalid_values``）、仓库（``ERR_LOCATION``）。
 """
@@ -35,10 +35,10 @@ def gone(payload: Dict[str, Any], account_dir, direction: str):
             code = str(build_sales_entry(payload).customer_code or "").strip()
             table, field, who = "ARMAS", "CUSCOD", "customer"
             if code == master_create.CASH_CUSTOMER:
-                if not master_create.cash_customer_unclear(account_dir, code, day=bool(payload.get("pos"))):
+                if not master_create.cash_customer_unclear(account_dir, payload):
                     return None
-                log.info("several cash customers in Express, not written: a person chooses")
-                return DbfWriteResult(False, error_code=code_err, error="several cash customers are in Express, choose one")
+                log.info("which customer keeps walk-in sales is not clear in Express, not written: a person chooses")
+                return DbfWriteResult(False, error_code=code_err, error="which customer keeps walk-in sales is not clear in Express, choose one")
         elif direction not in ("stock", "receipt"):  # 写账线别的方向都走进项写路（`worker._handle_dbf_task`）
             from .dbf_writer import ERR_NEW_SUPPLIER as code_err
             from .purchase_adapter import build_purchase_entry

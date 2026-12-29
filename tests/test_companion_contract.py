@@ -2562,6 +2562,13 @@ class GuidedPayload(unittest.TestCase):
         self.assertIn(self.client.GUIDED_PAYLOAD_VERSION, self.client.SUPPORTED_PAYLOAD_VERSIONS)
         self.assertEqual(self.client.check_payload_version({"payload_version": 21}), None)
 
+    def test_the_mark_of_a_walk_in_nobody_chose_is_the_same_on_both_sides(self):
+        """D-248：载荷 ``customer`` 块的记号；旧版 CC 不认、照旧写。"""
+        from pearnly_core.express_rules.push import choices
+
+        source = (COMPANION / "master_create.py").read_text(encoding="utf-8")
+        self.assertIn(f'AUTO_WALK_IN = "{choices.AUTO_WALK_IN}"', source)
+
     def test_the_new_keys_are_the_same_on_both_sides(self):
         self.assertEqual(self.common.GUIDED_KEYS, self.client.GUIDED_KEYS)
         self.assertEqual(self.common.GUIDED_KEYS, {

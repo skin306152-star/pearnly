@@ -726,11 +726,32 @@ def _cash_customer(account_dir: Path) -> str:
     return hits[0] if len(hits) == 1 else ""
 
 
-def cash_customer_unclear(account_dir, code: str, *, day: bool = False) -> bool:
-    """载荷写「เงินสด」、这套账没有这个码、现金客户却不止一个:写哪个要人定,不再另建一个(12-29)。服务端排这张单时读到的客户表还没有它们,
-    停下重读以后会问。收银日汇总(``day``)照旧不问(D-54)。"""
-    return not day and code == CASH_CUSTOMER and not _code_exists(Path(account_dir), "ARMAS", "CUSCOD", code) \
-        and len(_cash_customers(Path(account_dir))) > 1
+AUTO_WALK_IN = "auto_walk_in"  # 载荷 ``customer`` 块的记号（服务端 `express_rules.push.choices.AUTO_WALK_IN`）：「เงินสด」是程序定的，没有人选
+
+
+def cash_customer_unclear(account_dir, payload) -> bool:
+    """散客票写「เงินสด」、这套账没有这个码时，写哪个要不要人定（要就不写、不另建，12-29）：
+
+    - 现金客户不止一个；
+    - 一个都没有，但「เงินสด」是程序定的（:data:`AUTO_WALK_IN`）、这本账套此刻已经有现销（或读不出有没有）：服务端读客户表时一张现销都没有才敢自动建，
+      之后有人把现销记在别的客户上了，再建一个，以后的散客就都记到它（D-248）。人选了补上的「เงินสด」的不看这一条。
+
+    服务端重读以后会问（:func:`ledger_watch.changed`，两处拒写的地方都叫）。收银日汇总、收银退货（载荷带 ``pos``）照旧不问（D-54）。"""
+    from . import ledger_watch, service_vat
+
+    block = payload.get("customer") if isinstance(payload, dict) and isinstance(payload.get("customer"), dict) else {}
+    account_dir = Path(account_dir)
+    if payload.get("pos") or str(block.get("code") or "").strip() != CASH_CUSTOMER or _code_exists(account_dir, "ARMAS", "CUSCOD", CASH_CUSTOMER):
+        return False
+    own = len(_cash_customers(account_dir))
+    if own == 1 or not own and block.get(AUTO_WALK_IN) is not True:
+        return False
+    if not own:
+        sold = service_vat.cash_sales(account_dir)
+        if sold is not None and not any(sold.values()):
+            return False
+    ledger_watch.changed(account_dir, ("ARMAS.DBF", "ARTRN.DBF"))
+    return True
 
 
 def find_supplier_code(
