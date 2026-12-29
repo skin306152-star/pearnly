@@ -28,7 +28,7 @@ class Switch(base.MasterSync):
         self.old, self.new = self.computer([book(), book(path=OTHER, uid="vsn:9/9")])
         fake.STATE.db.table("ERP Company")[CO] = {**COMPANY, "express_enabled": 1, "express_book": "T9"}
         self.table = self.goods()
-        for doctype in ("ERP Customer", "ERP Warehouse", "ERP Department"):
+        for doctype in ("ERP Customer", "ERP Warehouse", "ERP Department", "DefaultValue"):
             fake.STATE.controllers[doctype] = fake.STATE.controllers["ERP Supplier"]
 
     def read(self, key, products=(), **more):
@@ -38,7 +38,7 @@ class Switch(base.MasterSync):
                 "warehouses": [], "departments": [], **more}
         return self.read_back(key, data, request=f"R{self.read_no}")
 
-    def land(self, key, label="T9", company=CO, stale=False):
+    def land(self, key, label="T9", company=CO, stale=False, **more):
         """这本是现用账套，落库一次：走真的 `masters.apply`；库存那一步记下收到的仓库与旧仓（``self.moving`` 开着时照真的跑）。"""
         real = self.sync._stock
 
@@ -50,7 +50,7 @@ class Switch(base.MasterSync):
         with mock.patch.dict(sys.modules, {"pearnly_erp_portal.cashier": till}), mock.patch.object(self.sync, "_stock", stock), mock.patch.object(self.sync, "_profile", lambda *a: {}), \
                 mock.patch.object(self.sync, "_pending", lambda *a: {}), \
                 mock.patch.object(self.sync.push, "requeue_unmapped", lambda company: 0, create=True):
-            return self.sync.apply(company, label, facts.load(key), stale=stale, book_key=key)
+            return self.sync.apply(company, label, facts.load(key), stale=stale, book_key=key, **more)
 
     def by_name(self, doctype="ERP Product", title="product_name"):
         found = {}
@@ -354,6 +354,51 @@ class Switch(base.MasterSync):
         self.read(self.old, [item("PN00090", FILE), item("PN00091", SAW)])   # 另一件，库存单位碰巧一样：以前按箱的是 LV27A，不是它
         self.assertNotIn("names_before", facts.load(self.old))
 
+    def test_going_through_mrerp_and_back_to_the_same_book_is_a_switch(self):
+        """审查：Express 换到 MR.ERP、再换回同一本：MR.ERP 的 PN00500 与 Express 的是两件，不改写它。"""
+        self.old, = self.computer([book()])
+        before = self.first()
+        mrerp = {**facts.load(self.old), "products": [item("PN00500", WRENCH)]}
+        with mock.patch.object(facts, "load", lambda key: mrerp):
+            self.land("", "MR.ERP", ledger="mrerp")
+        self.assertEqual([row["defvalue"] for row in fake.STATE.db.table("DefaultValue").values()], ["-"])
+        self.read(self.old, [item("PN00090", FILE), item("PN00091", SAW), item("PN00500", "ของ Express")])
+        self.land(self.old)
+        now = self.by_name()
+        self.assertEqual([(now[name]["express_code"], now[name]["is_active"]) for name in (WRENCH, "ของ Express", FILE)], [(None, 0), ("PN00500", 1), ("PN00090", 1)])
+        self.assertEqual(now[FILE]["name"], before[FILE]["name"])
+        self.assertEqual([row["defvalue"] for row in fake.STATE.db.table("DefaultValue").values()], [self.old])
+        fake.STATE.db.table("DefaultValue").clear()
+        with mock.patch.object(facts, "load", lambda key: mrerp):
+            self.land("", "MR.ERP", ledger="mrerp")
+        self.assertEqual(fake.STATE.db.table("DefaultValue"), {})   # 从没落过 Express 的不记
+
+    def test_a_book_that_only_changed_its_own_name_left_nothing_behind(self):
+        """审查：同一本改了账套名，停用过的仓库、部门又启用并换了名称，启用中的也换了名称：都还是原来那条。"""
+        self.old, = self.computer([book()])
+        place = lambda *rows: [{"code": code, "name": name} for code, name in rows]  # noqa: E731
+        names = (("ERP Warehouse", "warehouse_name"), ("ERP Department", "department_name"))
+        for rows in (place(("01", "ก"), ("02", "ข")), place(("01", "ก"))):
+            self.read(self.old, [item("PN00090", FILE)], warehouses=rows, departments=rows)
+            self.land(self.old)
+        before = {doctype: {row["express_code"]: name for name, row in fake.STATE.db.table(doctype).items()} for doctype, _title in names}
+        self.land(self.old, "ชื่อเล่มใหม่")
+        self.land(self.old, "ชื่อเล่มใหม่")
+        rows = place(("01", "ก ใหม่"), ("02", "ข ใหม่"))
+        self.read(self.old, [item("PN00090", FILE)], warehouses=rows, departments=rows)
+        self.land(self.old, "ชื่อเล่มที่สาม")
+        for doctype, title in names:
+            now = fake.STATE.db.table(doctype)
+            self.assertEqual({row["express_code"]: (name, row[title], row["is_active"]) for name, row in now.items()},
+                             {"01": (before[doctype]["01"], "ก ใหม่", 1), "02": (before[doctype]["02"], "ข ใหม่", 1)})
+
+    def test_a_warehouse_in_use_is_never_taken_for_one_left_behind(self):
+        from pearnly_erp_portal.express import book_switch
+
+        landing = book_switch.Landing(fake.STATE.db.table("ERP Company")[CO], "T9", self.old)
+        self.assertEqual([landing.left_behind({"is_active": active, "express_book": label}) for active, label in ((1, "อื่น"), (0, "อื่น"), (0, "T9"), (0, None))],
+                         ["", "away:-", "", ""])
+
     def test_the_names_of_deleted_codes_do_not_grow_without_end(self):
         from pearnly_erp_portal.express import book_switch
 
@@ -408,7 +453,7 @@ class Switch(base.MasterSync):
     def test_the_old_book_already_gone_from_the_list_still_counts(self):
         """旧年度那本已经从名单里撤了，只剩新的一本，升级前又没记过上次落的是哪一本：按账套名认出换过。"""
         before = self.first()
-        fake.STATE.db.defaults.clear()
+        fake.STATE.db.table("DefaultValue").clear()
         self.new, = self.computer([book(path=OTHER, uid="vsn:9/9")])
         self.read(self.new, [item("PN00090", WRENCH)])
         self.land(self.new, "T9-70")

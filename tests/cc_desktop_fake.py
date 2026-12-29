@@ -42,6 +42,8 @@ class DoesNotExistError(ValidationError):
 
 
 def _unique_fields(doctype):
+    if doctype == "DefaultValue":   # 框架自带的表，不在本仓
+        return []
     slug = doctype.lower().replace(" ", "_")
     folder = next(base / slug for base in DOCTYPES if (base / slug).is_dir())
     spec = json.loads((folder / (folder.name + ".json")).read_text(encoding="utf-8"))
@@ -323,12 +325,6 @@ class _DBApi:
                     del STATE.db.points[index:]
                     return
         STATE.db.after.clear()
-
-    def get_global(self, key, user="__global"):
-        return STATE.db.__dict__.setdefault("defaults", {}).get(key)
-
-    def set_global(self, key, val, user="__global"):
-        STATE.db.__dict__.setdefault("defaults", {})[key] = val
 
     def commit(self):
         while STATE.db.after:

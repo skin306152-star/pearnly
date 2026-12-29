@@ -713,6 +713,9 @@ def apply(company, book, data, stale=False, company_name="", ledger=EXPRESS, boo
     counts["customers"] = _parties(CUSTOMER, company, book, data.get("customers"), _customer_fields, ledger, book_key, landing)
     counts["suppliers"] = _parties(SUPPLIER, company, book, data.get("suppliers"), _supplier_fields, ledger, book_key, landing)
     counts["products"] = _products(company, book, data, ledger, book_key, landing)
+    if landing.renamed_from:   # 同一本改了账套名：停用着的仓库、部门跟着改，不当成别的那本留下的（`book_switch.Landing.left_behind`）
+        for doctype in (WAREHOUSE, DEPARTMENT):
+            frappe.db.set_value(doctype, {"company": company, "express_book": landing.renamed_from}, "express_book", landing.label, update_modified=False)
     warehouses, counts["warehouses"] = _warehouses(company, book, data, ledger, landing)
     counts["departments"] = _departments(company, book, data, ledger, landing)
     # 同步建了 / 停了仓之后：没挂仓或挂着停用仓的收银台改挂主仓（10-30，接 Express 的公司第一次收银就报没有仓）
@@ -737,6 +740,8 @@ def apply(company, book, data, stale=False, company_name="", ledger=EXPRESS, boo
     frappe.db.set_value(COMPANY, company, values, update_modified=False)
     if before and book_key:
         book_switch.note_landed(company, landing, stale)
+    elif ledger != EXPRESS:
+        book_switch.note_other_ledger(company)
     frappe.db.commit()
     return counts
 

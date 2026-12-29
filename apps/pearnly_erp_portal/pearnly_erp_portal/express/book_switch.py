@@ -82,20 +82,36 @@ def note_renames(old, new) -> None:
             new.pop(key, None)
 
 
-def _last_key(company) -> str:
-    return f"erp_express_landed:{company}"
+def _landed_row(company) -> dict:
+    return {"parent": "__global", "defkey": f"erp_express_landed:{company}"}
 
 
 def last_landed(company) -> str:
-    """这家公司的主档上次落的是哪一本（账套键）。12-29 以前没记，回空：照旧比账套名。"""
-    return str(frappe.db.get_global(_last_key(company)) or "")
+    """这家公司的主档上次落的是哪一本（账套键）。12-29 以前没记，回空：照旧比账套名。直接读库：框架的站点级键值带缓存，提交前就清，
+    别的进程可能把旧值又读进缓存，那样会一直当成刚换过本。"""
+    return str(frappe.db.get_value("DefaultValue", _landed_row(company), "defvalue") or "")
+
+
+def _note(company, key) -> None:
+    """和公司那几栏同一次提交。不走 ``set_global``：它每次清掉整个站点的缓存。"""
+    row = _landed_row(company)
+    if frappe.db.get_value("DefaultValue", row, "name"):
+        frappe.db.set_value("DefaultValue", row, "defvalue", key, update_modified=False)  # overwrite-ok: 写的是这次落的账套键，不是读出来算的
+    else:
+        frappe.get_doc({"doctype": "DefaultValue", "parenttype": "__global", "parentfield": "system_defaults", **row, "defvalue": key}).insert(ignore_permissions=True)
 
 
 def note_landed(company, landing, stale=False) -> None:
     """落完记下这一本。换本这一轮库存没套用的（``stale``）还记原来那本：下一轮照样当换本处理，把旧仓的结存清掉。"""
     key = (landing.last_key or UNKNOWN) if stale and landing.changed else landing.book_key
     if key and key != landing.last_key:
-        frappe.db.set_global(_last_key(company), key)
+        _note(company, key)
+
+
+def note_other_ledger(company) -> None:
+    """落了别种账本（MR.ERP）的主档：之后换回 Express，哪怕还是原来那本，也当换过。没记过的不用记，比账套名就认得出。"""
+    if last_landed(company) not in ("", UNKNOWN):
+        _note(company, UNKNOWN)
 
 
 class Landing:
@@ -108,6 +124,7 @@ class Landing:
         # 上次落的是另一本：有键比键（两本可以同名、一本也可以改名），没记过键的比账套名
         self.changed = bool(company_row) and (last_key != book_key if last_key and book_key else bool(last) and last != self.label)
         self.active = self.changed or bool(company_row) and book_codes.several(company_row)
+        self.renamed_from = last if last_key and last_key == book_key and last != self.label else ""   # 同一本改了账套名
         self._others, self._maps = None, {}
 
     def another(self, table, code, name, raw, barcode="", claimed_from="", unit="") -> bool:
@@ -206,4 +223,4 @@ class Pool:
         return not one or not other or book_questions.same_unit(one, other)
 
 
-__all__ = ["AWAY", "GONE", "GONE_CODES", "KEPT", "Landing", "Pool", "UNKNOWN", "WAS", "last_landed", "note_landed", "note_renames"]
+__all__ = ["AWAY", "GONE", "GONE_CODES", "KEPT", "Landing", "Pool", "UNKNOWN", "WAS", "last_landed", "note_landed", "note_other_ledger", "note_renames"]
