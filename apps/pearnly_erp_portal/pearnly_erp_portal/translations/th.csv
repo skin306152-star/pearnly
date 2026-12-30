@@ -723,6 +723,7 @@ Express Mark,เครื่องหมาย Express
 Express No.,เลขที่ Express
 Express Note,หมายเหตุ Express
 Express Proxy Entry Task,งานบันทึกแทนใน Express
+Express Queued At,เข้าคิว Express เมื่อ
 Express Sent At,ส่ง Express เมื่อ
 Express Status,สถานะ Express
 Express Stock Item,สินค้าคงคลัง Express

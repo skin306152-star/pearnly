@@ -722,7 +722,7 @@ def _dialog_answers(company, doctype, name, answers, seen) -> int:
             continue
         if value not in stop["buttons"]:
             frappe.throw(_("Invalid request"))
-        key = (OPERATOR_DIALOG, stop["digest"])
+        key = (OPERATOR_DIALOG, stop["digest"], stop["book"])
         if key in seen:
             continue
         seen.add(key)
@@ -862,6 +862,7 @@ def save_mrerp(company, doctype, answers, seen, name=None, picked=None, body=(No
     if name:
         picked, body = mrerp_picked(doctype, name), mrerp_body(doctype, name)
     book = (picked or {}).get("book")
+    where = str((book or {}).get("key") or "")
     held = mrerp_push.held_party(doctype, name, company) if name else None
     asked = {(item["kind"], item["subject"]): item for item in mrerp_needed(company, doctype, picked, *body, held=held, stored=bool(name)) or ()}
     checked = []
@@ -872,7 +873,8 @@ def save_mrerp(company, doctype, answers, seen, name=None, picked=None, body=(No
         item = asked.get(key)
         if item is not None and item.get("record_subject"):
             key = (key[0], item["record_subject"])  # 同税号几个档：一批里并成一题，答案逐张记在各自的键上
-        if key in seen or answer.get("remember") is False:
+        own = (key, where)  # 同一题、两张单分属两本的各记各的（同 :func:`save`，12-30）
+        if own in seen or answer.get("remember") is False:
             continue
         offered = {option["code"]: option.get("name") or option["code"] for option in item["options"]} if item is not None else {}
         value = code_rules.choose(answer.get("value"), list(offered))
@@ -881,12 +883,12 @@ def save_mrerp(company, doctype, answers, seen, name=None, picked=None, body=(No
             (str(answer.get("value") or ""), "") if item is None and key[0] in MRERP_KINDS else None  # 可用值由下面 `choose` 核
         if told is None:
             frappe.throw(_("Invalid request"))
-        seen.add(key)
+        seen.add(own)
         checked.append((key, *told))
     for (kind, subject), value, label in checked:
         if kind in (choices.ACCOUNT_SET, choice_rules.UNIT, "party"):
             # overwrite-ok: 前面读记过的单位只用来判哪几题要问；写的是人刚选的值，不是读出再算的，后选的为准
-            choices.remember(company, kind, subject, value, label, book=str((book or {}).get("key") or ""))  # loop-query: 一张卡片答的几项，同一项只记一次
+            choices.remember(company, kind, subject, value, label, book=where)  # loop-query: 一张卡片答的几项，同一项只记一次
             continue
         if mrerp_choices.choose(company, kind, subject, value, book) is None:
             frappe.throw(_("Invalid request"))

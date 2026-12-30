@@ -46,6 +46,18 @@ class LinkNow(unittest.TestCase):
                     self.assertFalse(push.counts_from(CO, opened - timedelta(minutes=1)))   # 对话开始以前的单
         self.assertFalse(push.counts_from(CO, now_datetime()))   # 不在对话里
 
+    def test_a_correction_of_a_queued_purchase_starts_when_that_one_was_queued(self):
+        """「修改」出的新单按原单排上写账的时刻算（12-30 复审）：原单建于接上之前一刹那也照写；接上以前排过的不算。"""
+        since = get_datetime("2026-10-21 09:00:00")
+        frappe.db.set_value("ERP Company", CO, "express_linked_at", since, update_modified=False)
+        for queued, wanted in ((None, False), (since - timedelta(days=1), False), (since, True)):
+            for name, source in (("D268-A", None), ("D268-B", "D268-A")):
+                frappe.db.delete(push.PURCHASE, {"name": name})
+                put(push.PURCHASE, name, company=CO, corrected_from=source, **{push.QUEUED_AT: queued if source is None else None})
+                frappe.db.set_value(push.PURCHASE, name, "creation", since - timedelta(seconds=1), update_modified=False)
+            with self.subTest(queued=queued):
+                self.assertEqual([push.started_linked(push.PURCHASE, name, CO) for name in ("D268-A", "D268-B")], [wanted] * 2)
+
 
 if __name__ == "__main__":
     unittest.main()

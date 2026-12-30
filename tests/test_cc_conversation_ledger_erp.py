@@ -777,7 +777,7 @@ class RecordedBookPushTests(base.PushModule):
                 dict(values) if isinstance(values, dict) else values) or real(doctype, name, values, *a, **kw)):
             with conversation.for_task("TK1"), conversation.operator_handing_in():
                 self.queue()
-        self.assertEqual([w for w in writes if isinstance(w, dict) and "ledger_task" in w],
+        self.assertEqual([{k: v for k, v in w.items() if k != "ledger_queued_at"} for w in writes if isinstance(w, dict) and "ledger_task" in w],
                          [{"ledger_state": E.QUEUED, "ledger_reason": "", "ledger_target": E.LEDGER_EXPRESS, "ledger_book": "K-1",
                            "ledger_book_from": "conversation", "ledger_task": "TK1"}])
         self.table["PUR-1"]["ledger_task"] = None

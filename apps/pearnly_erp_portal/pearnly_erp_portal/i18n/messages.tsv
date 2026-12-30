@@ -1346,6 +1346,7 @@ Express Status	Express 状态	สถานะ Express	Express 状態
 Express No.	Express 单号	เลขที่ Express	Express 番号
 Express Note	Express 备注	หมายเหตุ Express	Express メモ
 Whole document taxed	按账套设置整张计税	คิดภาษีทั้งใบตามชุดบัญชี	会計データの設定どおり全体に課税
+Express Queued At	Express 排队时间	เข้าคิว Express เมื่อ	Express 待機開始日時
 Express Sent At	Express 发送时间	ส่ง Express เมื่อ	Express 送信日時
 Sync Express	同步 Express	ซิงค์ Express	Express と同期	company.syncExpress
 Sync MR.ERP	同步 MR.ERP	ซิงค์ MR.ERP	MR.ERP と同期	company.syncMrerp

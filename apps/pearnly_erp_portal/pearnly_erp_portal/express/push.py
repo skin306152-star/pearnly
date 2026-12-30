@@ -88,18 +88,24 @@ def linked_at(company):
     return frappe.utils.get_datetime(row.express_linked_at) if row and row.express_enabled and row.express_linked_at else None
 
 
+QUEUED_AT = "ledger_queued_at"  # 排上写 Express 的时刻，只在 :func:`queue` 记
+QUEUED_DOCTYPES = (PURCHASE, SALES, STOCK, COUNT)  # 有这一栏的单据（收银日汇总不看开始时刻）
 AMEND_DEPTH = 50  # 采购「修改」链最多往回找几张（正常只有几张；防坏数据成环）
 
 
 def started(doctype, name):
-    """单据的开始时刻：建单（含草稿）的时刻，盘点是开盘点的时刻；采购「修改」出的新单沿 ``corrected_from`` 取最早那张的。"""
-    row = frappe.db.get_value(doctype, name, ["creation", "corrected_from"] if doctype == PURCHASE else ["creation"],
-                              as_dict=True) if name else None
-    seen = {name}
+    """单据的开始时刻：建单（含草稿）的时刻，盘点是开盘点的时刻；采购「修改」出的新单沿 ``corrected_from`` 取最早那张的。这张或链上哪张排过
+    写账（``ledger_queued_at``），按最近那次排上的时刻：接上时刻可能就是它提交时记的、晚于它建单（:func:`link_now`），它和「修改」出的新单
+    照写；断开前排的早于重新接上的时刻，照旧不写（12-30 D-268）。"""
+    fields = ["creation", *([QUEUED_AT] if doctype in QUEUED_DOCTYPES else []), *(["corrected_from"] if doctype == PURCHASE else [])]
+    row = frappe.db.get_value(doctype, name, fields, as_dict=True) if name else None
+    seen, queued = {name}, [row.get(QUEUED_AT)] if row else []
     while row and doctype == PURCHASE and row.corrected_from and row.corrected_from not in seen and len(seen) < AMEND_DEPTH:
         seen.add(row.corrected_from)
-        row = frappe.db.get_value(doctype, row.corrected_from, ["creation", "corrected_from"], as_dict=True) or row
-    return frappe.utils.get_datetime(row.creation) if row and row.creation else None
+        row = frappe.db.get_value(doctype, row.corrected_from, fields, as_dict=True) or row
+        queued.append(row.get(QUEUED_AT))
+    at = max((frappe.utils.get_datetime(moment) for moment in queued if moment), default=None)
+    return at or (frappe.utils.get_datetime(row.creation) if row and row.creation else None)
 
 
 def counts_from(company, at) -> bool:
@@ -350,6 +356,8 @@ def queue(doctype, name):
         return
     link_now(doc.company)
     values = {"ledger_state": contracts.QUEUED, "ledger_reason": "", "ledger_target": contracts.LEDGER_EXPRESS}
+    if doctype in QUEUED_DOCTYPES:
+        values[QUEUED_AT] = frappe.utils.now_datetime()  # 在上面记接上时刻之后取，不会早于它
     pin = conversation.pinned(_company(doc.company)) if doc.company else None
     if pin and pin["status"] == "set" and pin["key"]:
         # CC 对话 / 代录里建的单：建单这一刻把本对话账套记在单上（与排队同一事务）。之后不在对话里准备（每分钟重试、「再写一次」、

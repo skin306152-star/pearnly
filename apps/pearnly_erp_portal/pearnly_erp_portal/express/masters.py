@@ -1505,7 +1505,7 @@ def _pending(company, products, warehouses, others=None):
     scope = [["warehouse", "in", list(loc_of)], ["product", "in", list(code_of)], ["creation", ">=", since]]
 
     def moved(ref_type, names, ever=False):
-        """``ever``：不看流水的时刻——排着要写的单总会写进去，接上时刻可能就是它提交时记的、流水早一刹那（`push.link_now`，12-30）。"""
+        """``ever``：不看流水的时刻，只给接上之后排的单——接上时刻可能就是它提交时记的、流水早一刹那（`push.link_now`，12-30）。"""
         if not names:
             return []
         return frappe.get_all(stock.MOVEMENT,  # bounded: 按品 × 仓分组求和
@@ -1517,18 +1517,24 @@ def _pending(company, products, warehouses, others=None):
     mine = {"Purchase Document": {"company": company}, "ERP Sales Document": {"company": company},
             STOCK_ENTRY: {"warehouse": ["in", list(loc_of)]}, STOCK_COUNT: {"warehouse": ["in", list(loc_of)]}}
     counted, written = set(), set()
+
+    def unwritten(doctype):
+        """还没写成的单 → （接上之后排的, 其余）：其余的（断开前写失败的）按流水的时刻，早于接上时刻的不叠加（12-30）。"""
+        rows = frappe.get_all(doctype, filters={**mine[doctype], "ledger_state": ["in", contracts.PENDING_STATES]},
+                              fields=["name", push.QUEUED_AT], limit_page_length=0)  # bounded: 还没写成的单
+        late = [row.name for row in rows if row.get(push.QUEUED_AT) and frappe.utils.get_datetime(row[push.QUEUED_AT]) >= since]
+        return late, [row.name for row in rows if row.name not in set(late)]
+
     for ref_type, doctype in WRITTEN_SOURCES.items():
-        open_docs = frappe.get_all(doctype, filters={**mine[doctype], "ledger_state": ["in", contracts.PENDING_STATES]},
-                                   pluck="name", limit_page_length=0)  # bounded: 接上之后开始、还没写成的单
-        counted.update(open_docs)
-        add(moved(ref_type, open_docs, ever=True))
+        for names, ever in zip(unwritten(doctype), (True, False)):
+            counted.update(names)
+            add(moved(ref_type, names, ever))
     # 盘点生成的出入库单不逐张写，整份盘点轧差写一张 TK：盘点还没写成，它生成的单就都算（验收 10-25）
-    counts = frappe.get_all(STOCK_COUNT, filters={**mine[STOCK_COUNT], "ledger_state": ["in", contracts.PENDING_STATES]},
-                            pluck="name", limit_page_length=0)  # bounded: 还没写成的盘点
-    entries = frappe.get_all(STOCK_ENTRY, filters={"ref_type": COUNT_REF, "ref_id": ["in", counts]},  # bounded: 这些盘点的单
-                             pluck="name", limit_page_length=0) if counts else []
-    counted.update(entries)
-    add(moved(COUNT_REF, entries))
+    for counts, ever in zip(unwritten(STOCK_COUNT), (True, False)):
+        entries = frappe.get_all(STOCK_ENTRY, filters={"ref_type": COUNT_REF, "ref_id": ["in", counts]},  # bounded: 这些盘点的单
+                                 pluck="name", limit_page_length=0) if counts else []
+        counted.update(entries)
+        add(moved(COUNT_REF, entries, ever))
     # 收银小票（B3a / B3b）：接上之后卖的、不在写成的日汇总 / 退货单里的
     receipts = frappe.db.sql(f"""SELECT m.ref_id, m.product, m.warehouse, SUM(m.qty_base) AS qty FROM `tab{stock.MOVEMENT}` m
             JOIN `tabERP Sale` s ON s.name = m.ref_id LEFT JOIN `tabERP POS Day Summary` d ON d.name = s.express_summary

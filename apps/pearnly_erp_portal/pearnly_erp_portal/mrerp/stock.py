@@ -212,7 +212,7 @@ def check_negative(doc, company) -> None:
 
     need = {}
     for line in doc.lines:
-        factor = _factor(line.product, line.unit, company)  # loop-query: 一张单的几行
+        factor = _factor(line.product, line.unit, company, doc.posting_date)  # loop-query: 一张单的几行
         need[line.product] = need.get(line.product, Decimal("0")) + item_units.in_stock_unit(line.qty, factor)
     names = warehouses.names_of(company) or []
     rows = frappe.get_all("ERP Stock Balance", filters={"product": ["in", list(need)], "warehouse": ["in", names]},  # bounded: 一张单的物料 × 本公司的仓

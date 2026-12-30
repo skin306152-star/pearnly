@@ -723,6 +723,7 @@ Express Mark,Express マーク
 Express No.,Express 番号
 Express Note,Express メモ
 Express Proxy Entry Task,Express 代行入力タスク
+Express Queued At,Express 待機開始日時
 Express Sent At,Express 送信日時
 Express Status,Express 状態
 Express Stock Item,Express 在庫品

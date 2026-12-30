@@ -40,6 +40,7 @@ class BookChoice(unittest.TestCase):
         self.enterContext(patch.object(choices, "remember", side_effect=lambda company, kind, subject, value, label="":
                                        self.memory.__setitem__((company, kind, subject), value)))
         self.enterContext(patch.object(book_choice.push, "linked", return_value=True))
+        self.linked = self.enterContext(patch.object(book_choice.push, "link_now"))
         self.enterContext(patch.object(book_choice, "_mrerp", side_effect=lambda company: self.mrerp))
         self.enterContext(patch.object(book_choice, "_row", return_value=frappe._dict(COMPANY)))
         self.enterContext(patch.object(frappe, "throw", side_effect=frappe.ValidationError))
@@ -54,6 +55,7 @@ class BookChoice(unittest.TestCase):
     def test_after_choosing_the_document_of_that_year_uses_it_and_is_not_asked_again(self):
         self.books = [SAME_A, SAME_B]
         book_choice.choose("CO-1", "K2", "2026-12-18")
+        self.linked.assert_called_once_with("CO-1")   # 选定就算接上，之后收的票就写（D-268）
         self.assertEqual(self.memory, {("CO-1", choices.ACCOUNT_SET, "year:2026-01-01"): "K2"})
         self.assertIsNone(book_choice.question("CO-1", "2026-12-18"))
         found = target.pick(frappe._dict(COMPANY), "2026-03-05")          # 识别后按票面日期挑：同一会计年度

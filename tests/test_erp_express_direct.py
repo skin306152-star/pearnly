@@ -2350,6 +2350,26 @@ class LinkStates(PushModule):
         with mock.patch.object(conversation, "began", lambda row, task=None: "2026-10-01 00:00:00"):
             self.assertEqual(set(self.queued(self.AFTER).values()), {None})
 
+    def test_a_correction_of_the_document_that_made_the_link_is_written_too(self):
+        """12-30 复审：接上时刻是对话里第一张单提交时记的，晚于它建单；之后在网页「修改」它出的新单照写（提交前也照问），原单写成、写失败、
+        还排着都一样。断开又重新接上以后，断开前排过的那张的「修改」不写。"""
+        table, masters = fake.STATE.db.table("Purchase Document"), sys.modules["pearnly_erp_portal.express.masters"]
+        for state in ("written", "failed", "held", None):
+            for linked_again, wanted in ((None, "queued"), ("2026-10-25 00:00:00", None)):
+                with self.subTest(state=state, linked_again=linked_again), mock.patch.object(masters, "queue", lambda company: None):
+                    self.company(linked_at=None)
+                    with mock.patch.object(self.push.conversation, "began", lambda row, task=None: "2026-10-21 08:00:00"):
+                        self.assertEqual(self.queued(self.AFTER)["Purchase Document"], "queued")
+                    table["PUR-1"].update(status="void", ledger_state=state)
+                    if linked_again:
+                        self.company(linked_at=linked_again)
+                    for name, source in (("PUR-2", "PUR-1"), ("PUR-3", "PUR-2")):   # 再修改一次也照写
+                        table[name] = {**{key: value for key, value in table["PUR-1"].items() if not key.startswith("ledger_")},
+                                       "name": name, "status": "submitted", "corrected_from": source, "creation": "2026-10-26 09:00:00"}
+                        self.assertEqual(self.push.counts_from("CO-1", self.push.started("Purchase Document", source)), bool(wanted))
+                        self.push.queue("Purchase Document", name)
+                        self.assertEqual(table[name].get("ledger_state"), wanted)
+
     def test_choosing_the_book_counts_as_connected_from_then_on(self):
         """人选定了账套（公司页、LINE、对话选择器）：之后的单就写，不等主档第一次落库；已接上的、没勾的不动。"""
         company, masters = fake.STATE.db.table("ERP Company")["CO-1"], sys.modules["pearnly_erp_portal.express.masters"]
@@ -3737,7 +3757,7 @@ class LedgerFields(unittest.TestCase):
     def test_exports_leave_out_the_ledger_target(self):
         for path in ("purchasing/output.py", "sales/output.py"):
             source = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal" / path).read_text(encoding="utf-8")
-            self.assertIn('"ledger_target", "ledger_awaits_set")]]', source, path)  # 两个都是内部标记（后者 D-174）
+            self.assertIn('"ledger_target", "ledger_awaits_set", "ledger_queued_at")]]', source, path)  # 两个都是内部标记（后者 D-174）
 
     def test_queueing_records_the_express_ledger(self):
         source = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/express/push.py").read_text(encoding="utf-8")
@@ -5321,6 +5341,11 @@ class StockAlignment(MasterSync):
             ("purchase", "PUR-1", "P1", "W1", 10, after),          # 采购单已写进 Express：不算
             ("purchase", "PUR-2", "P1", "W1", 4, after),           # 接上之后开始、排队中：算
             ("purchase", "PUR-F", "P1", "W1", 3, after),           # 接上之后开始、写失败：算（还没写成）
+            ("purchase", "PUR-1ST", "P1", "W1", 100, before),      # 接上时刻就是它提交时记的、流水早一刹那：算（12-30）
+            ("purchase", "PUR-1STF", "P1", "W1", 200, before),     # 同上，写失败了：算
+            ("purchase", "PUR-CUT", "P1", "W1", 400, before),      # 断开前写失败、之后重新接上：不算（12-30 复审：原来一直多算）
+            ("count", "SC-1ST", "P1", "W1", 1000, before),         # 盘点同一条规则
+            ("count", "SC-CUT", "P1", "W1", 2000, before),
             ("purchase", "PUR-OLD", "P1", "W1", 8, after),         # 草稿接上前建、接上后提交：开始早于接上，不写也不算
             ("ERP Sales Document", "SD-1", "P1", "W1", -3, after),  # 销售记录停下：算
             ("stock_entry", "SE-1", "P1", "W2", 7, after),          # 出入库单排队中：算
@@ -5351,14 +5376,16 @@ class StockAlignment(MasterSync):
         ]
         docs = {
             "Purchase Document": [("PUR-1", "written", None), ("PUR-2", "queued", None), ("PUR-F", "failed", None),
-                                  ("PUR-OLD", None, None)],
+                                  ("PUR-OLD", None, None), ("PUR-1ST", "queued", None, since), ("PUR-1STF", "failed", None, since),
+                                  ("PUR-CUT", "failed", None, before)],
             "ERP Sales Document": [("SD-1", "held", None)],
             "ERP Stock Entry": [("SE-1", "queued", None), ("SE-2", "written", None), ("SE-3", "written", "voided"),
                                 ("SE-4", "written", "queued"), ("SE-OLD", None, None), ("SE-OLD2", None, None),
                                 ("SE-D", "detached", None)],
-            "ERP Stock Count": [("STC-1", "queued", None), ("STC-2", "written", None), ("STC-OLD", None, None)],
+            "ERP Stock Count": [("STC-1", "queued", None), ("STC-2", "written", None), ("STC-OLD", None, None),
+                                ("STC-1ST", "held", None, since), ("STC-CUT", "failed", None, before)],
         }
-        count_entries = {"STC-1": ["SC-1"], "STC-2": ["SC-2"], "STC-OLD": ["SC-OLD"]}
+        count_entries = {"STC-1": ["SC-1"], "STC-2": ["SC-2"], "STC-OLD": ["SC-OLD"], "STC-1ST": ["SC-1ST"], "STC-CUT": ["SC-CUT"]}
         receipts = {"RCPT-1": (after, None), "RCPT-2": (after, None), "RCPT-9": (after, "written"),
                     "RCPT-OLD": (before, None), "RCPT-V": (after, None), "RCPT-3": (after, None)}
 
@@ -5383,11 +5410,11 @@ class StockAlignment(MasterSync):
             if doctype == "ERP Stock Entry" and filters.get("ref_type") == "count":
                 return [entry for count in filters["ref_id"][1] for entry in count_entries[count]]
             names = []
-            for name, state, void_state in docs[doctype]:
-                row = {"name": name, "ledger_state": state or "", "ledger_void_state": void_state or "",
+            for name, state, void_state, *queued in docs[doctype]:
+                row = {"name": name, "ledger_queued_at": queued[0] if queued else None, "ledger_state": state or "", "ledger_void_state": void_state or "",
                        "company": "CO-1", "warehouse": "W1"}
                 if all(matches(row[field], value) for field, value in filters.items()):
-                    names.append(name)
+                    names.append(name if pluck else type("Row", (dict,), {"__getattr__": dict.get})(row))
             return names
 
         def sql(query, values=None, as_dict=False):
@@ -5403,11 +5430,12 @@ class StockAlignment(MasterSync):
             return [types.SimpleNamespace(ref_id=k[0], product=k[1], warehouse=k[2], qty=v) for k, v in out.items()]
 
         with mock.patch.object(sync.frappe, "get_all", side_effect=get_all), \
+                mock.patch.object(sync.frappe.utils, "get_datetime", lambda value: value, create=True), \
                 mock.patch.object(sync.frappe.db, "sql", side_effect=sql):
             pending = sync._pending("CO-1", {"ICE-01": "P1"}, {"01": "W1", "02": "W2"})
             self.assertEqual(sync._pending("CO-2", {"ICE-01": "P1"}, {"01": "W1"}), {})  # 没接上：不叠加
             self.assertEqual(sync._pending("CO-1", {"ICE-01": "P0"}, {"01": "W1", "02": "W2"}, {"P0": "ICE-01", "P1": "ICE-01"}), pending)  # 同码另一条身上的也算（D-260）
-        self.assertEqual(pending, {("ICE-01", "01"): Decimal(4 + 3 - 3 - 1 - 10 - 2 + 1 - 4 + 4 + 5),
+        self.assertEqual(pending, {("ICE-01", "01"): Decimal(4 + 3 - 3 - 1 - 10 - 2 + 1 - 4 + 4 + 5 + 100 + 200 + 1000),
                                    ("ICE-01", "02"): Decimal(7 + 2)})
 
     def test_express_own_mismatch_is_listed_and_not_aligned(self):

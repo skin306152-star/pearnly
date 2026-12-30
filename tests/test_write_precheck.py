@@ -554,6 +554,32 @@ class Conditional(unittest.TestCase):
         self.assertNotIn("when", account(c.merge([ticket("A", "ice"), ticket("B", "cup", waits=False)])))
         self.assertIn("when", account(c.merge([ticket("A", "ice"), ticket("B", "ice")])))   # 等的是同一题：条件留着
 
+    def test_the_same_question_in_two_account_sets_is_asked_once_for_each(self):
+        # 12-30：答案按账套记。一张卡里的单分属两本：并成一题只列得出一本的选项，答案却两本都记（或整张被拒）。等的那一题也各等各的
+        def ticket(name, book, code):
+            item = {"kind": "item", "subject": "purchase|1|ice", "label": "ice", "value": "", "options": [{"code": "__new__"}, {"code": "__expense__"}]}
+            return doc(name, item, {"kind": "account", "subject": "purchase|1", "label": "S", "value": "", "options": [{"code": code}],
+                                    "when": {"kind": "item", "subject": item["subject"], "value": "__expense__"}},
+                       {"kind": "vat_registered", "subject": "company", "value": "", "options": [{"code": "yes"}, {"code": "no"}]},
+                       target={**TARGET, "account_set": book})
+
+        docs = [ticket("A", "T9", "51"), ticket("B", "T9", "51"), ticket("C", "T8", "52")]
+        card = c.merge(docs)
+        items = {(item["kind"], tuple(item["docs"])): item for item in c.items_of(card)}
+        self.assertEqual(set(items), {("item", ("A", "B")), ("item", ("C",)), ("account", ("A", "B")), ("account", ("C",)),
+                                      ("vat_registered", ("A", "B", "C"))})   # 公司是不是登记户不分账套，照旧一题
+        self.assertEqual({docs: item["when"]["key"] for (kind, docs), item in items.items() if kind == "account"},
+                         {docs: item["key"] for (kind, docs), item in items.items() if kind == "item"})
+        self.assertEqual([item["key"] for item in c.items_of(c.merge(docs))], [item["key"] for item in c.items_of(card)])
+        answers = [{"key": items["item", ("A", "B")]["key"], "value": "__expense__"}, {"key": items["item", ("C",)]["key"], "value": "__expense__"},
+                   {"key": items["account", ("A", "B")]["key"], "value": "51"}, {"key": items["account", ("C",)]["key"], "value": "52"}]
+        given, errors = c.expand(card, answers)
+        self.assertEqual(errors, [])
+        self.assertEqual({name: next(row["value"] for row in rows if row["kind"] == "account") for name, rows in given.items()}, {"A": "51", "B": "51", "C": "52"})
+        self.assertEqual(c.expand(card, [{"key": items["account", ("C",)]["key"], "value": "51"}])[1][0]["code"], c.ERR_NOT_OFFERED)
+        one = c.merge(docs[:2])   # 只有一本：键照旧
+        self.assertIn(c.item_key("item", "purchase|1|ice"), [item["key"] for item in c.items_of(one)])
+
     def test_a_malformed_condition_is_a_programming_error(self):
         with self.assertRaises(c.PrecheckError):
             c.normalize_item({**self.LOCATION, "when": {"kind": "nope", "subject": "x", "value": "y"}})

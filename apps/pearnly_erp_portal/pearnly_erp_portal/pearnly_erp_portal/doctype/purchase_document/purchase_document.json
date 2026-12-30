@@ -80,6 +80,7 @@
   "ledger_word",
   "ledger_docnum",
   "ledger_reason",
+  "ledger_queued_at",
   "ledger_sent_at",
   "ledger_job",
   "ledger_book",
@@ -572,6 +573,14 @@
    "no_copy": 1
   },
   {
+   "fieldname": "ledger_queued_at",
+   "fieldtype": "Datetime",
+   "label": "Express Queued At",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1
+  },
+  {
    "fieldname": "ledger_sent_at",
    "fieldtype": "Datetime",
    "label": "Express Sent At",
@@ -642,7 +651,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-28 12:00:00.000000",
+ "modified": "2026-12-30 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Pearnly ERP Portal",
  "name": "Purchase Document",
