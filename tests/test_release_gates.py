@@ -367,6 +367,20 @@ class JudgeTest(unittest.TestCase):
         self.assertIn("已豁免、没测过或没过（写进部署记录）：压测", text)
         self.assertIn("结论：可发", text)
 
+    def test_the_native_cost_result_counts_only_for_its_own_source_with_every_part_large_enough_and_explained(self):
+        module = pf.load_script("express-native-cost")
+        parts = {part: {"same": least, "unexplained": 0} for part, least in module.LEAST.items()}
+        good = {"tree": "t1", "rules": "r1", "day": "2026-12-30", "parts": parts}
+        self.assertTrue(module.verdict(json.dumps(good), "t1", "r1")[0])
+        self.assertFalse(module.verdict(json.dumps(good), "t1", "r2")[0], "脚本或例外清单改过，旧结果不算数")
+        for text, tree in ((None, "t1"), ("", "t1"), ("{}", "t1"), (json.dumps(good), "t2"),
+                           *((json.dumps({**good, "parts": {**parts, part: {**parts[part], **bad}}}), "t1")
+                             for part in parts for bad in ({"same": module.LEAST[part] - 1}, {"unexplained": 1}))):
+            self.assertFalse(module.verdict(text, tree, "r1")[0], (text, tree))
+        listed = json.loads((ROOT / "companion" / "native_cost_known.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(listed) - set(module.REASONS), set())
+        self.assertTrue(all(len(one) == 12 and int(one, 16) >= 0 for hashes in listed.values() for one in hashes), "例外只记哈希，不写单号")
+
     def test_debt_policy(self):
         real = pf.matrix_status
         try:

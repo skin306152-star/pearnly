@@ -49,6 +49,15 @@ def frozen_clock(monkeypatch):
     return moment
 
 
+@pytest.fixture
+def as_recorded(monkeypatch):
+    """不做提交前的整件重算（``stock_settle``）：专测它算不了的货走的老路——年初与各行对不上结存、没有会计日历、行太多，各写路自己记的那一套与
+    「旧单成本未重算」的提示。"""
+    from companion import stock_settle
+
+    monkeypatch.setattr(stock_settle, "settle", lambda _rec: None)
+
+
 # 真靶场夹具两侧共用一份(桥端在 bridge/tests/conftest.py 同样注册)。
 from _lab_target import lab_acct  # noqa: E402,F401
 

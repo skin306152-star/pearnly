@@ -246,6 +246,7 @@ def test_voiding_the_late_increase_puts_the_transfer_and_the_other_warehouse_bac
     assert (master["TOTBAL"], round(master["TOTVAL"], 2)) == (5.0, 500.0)
 
 
+@pytest.mark.usefixtures("as_recorded")
 def test_when_the_other_warehouse_cannot_be_replayed_neither_chain_is_touched(book, monkeypatch):   # noqa: F811
     """连带走不通（调入仓那条链接不上）：这件货两条链都不重算，调出行、调入行、两仓的出库一分不动，回执说一次。"""
     def cannot(*_args, **_how):

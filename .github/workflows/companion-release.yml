@@ -76,6 +76,10 @@ jobs:
             python ../scripts/express-matrix.py check
             if ($LASTEXITCODE -ne 0) { throw 'coverage registry has missing or red cells for this source (scripts/express-matrix.py check)' }
           }
+      - name: Direct writes cost stock the way Express does, for this source
+        # The real books stay on our own machine; what is checked here is the recorded result, bound to this companion/src tree
+        if: (github.event_name == 'push' || inputs.target == 'prod') && !inputs.rollback_to
+        run: python ../scripts/express-native-cost.py check
       - name: Install the pinned build and test dependencies
         run: python -m pip install --quiet --no-deps -r packaging/requirements-build.txt
       - name: Run the helper tests

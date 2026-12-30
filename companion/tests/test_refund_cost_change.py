@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+import pytest
+
 from account_rules_fixture import glacc, seed
 from test_cost_recalc_samples import CODE, IN, SAMPLES, _compare, _do, _open_book, _rows, acct, book   # noqa: F401
 from test_dbf_refund import CASH, OUTPUT_VAT, REFUND_ACC, _refund
@@ -93,6 +95,7 @@ def test_a_difference_larger_than_the_cost_returned_turns_the_two_cost_lines_rou
     assert (master["TOTBAL"], round(master["TOTVAL"], 2), stock) == (1.0, 62.5, 62.5)
 
 
+@pytest.mark.usefixtures("as_recorded")
 def test_a_first_in_first_out_return_does_not_reach_back_to_the_sale_it_came_from(book):   # noqa: F811
     """先进先出：退回的货值取自卖超的那张销货，回头补它又要改退货，两边互相依赖、没有样本——销货不动、提示。"""
     from companion import stock_recost
@@ -102,6 +105,7 @@ def test_a_first_in_first_out_return_does_not_reach_back_to_the_sale_it_came_fro
     assert sold == [500.0] and _rows(book, "STCRD", DOCNUM=res.docnum)[0]["XTRNVAL"] == 500.0
 
 
+@pytest.mark.usefixtures("as_recorded")
 def test_a_return_of_goods_sold_at_no_cost_still_books_its_cost_change_on_the_items_accounts(book):   # noqa: F811
     """原销货那一行成本是 0（当时没货、也没有标准成本），之后这件货有了标准成本又卖超、链上货值是负的，再把那一行退回来：
     退货成本 0，但差额不是 0。差额记在这件货的存货 / 销货成本科目上——以前只在成本不是 0 时才取科目，这种行会把两行分录

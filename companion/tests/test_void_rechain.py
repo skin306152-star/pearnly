@@ -58,7 +58,7 @@ def _by_place(book):
     """69EXP\\NLTTEST 那样：先进先出 + 分仓计价，01 仓空链，主档抄着别的仓的陈旧链。"""
     isinfo(book, MAINLOC="01", ISPERPETUA="Y", COSMTD="F", LOC_COST="Y", NEGALLOW="Y")
     _set_master(book, MLOTNUM=STALE, MREMBAL=6.0, MREMVAL=49.04, TOTBAL=5.0, TOTVAL=50.0)
-    _chain(book, "ICE01", "01", LOCBAL=0.0, LOCVAL=0.0, MREMBAL=0.0, MREMVAL=0.0, MLOTNUM="")
+    _chain(book, "ICE01", "01", LOCBAL=0.0, LOCVAL=0.0, BEGBAL=0.0, BEGVAL=0.0, MREMBAL=0.0, MREMVAL=0.0, MLOTNUM="")
     return book
 
 
@@ -151,16 +151,17 @@ def _add_place(acct, code, loc, **fields):
 
 
 def test_a_document_on_a_warehouse_with_its_chain_and_one_without_leaves_the_master_on_the_warehouse_chain(book):
-    """同一件存货 01 仓记着链、02 仓没记（老账套部分存货，链在主档上）：主档链只回 02 那行，最后照写入时一样抄 01 仓回写前的链，
-    不把 01 仓那行重复算进主档的差额（审查 11-25）。"""
+    """先进先出，同一件存货一张单动两个仓：01 仓空着，02 仓有年初结存、没批号（写的时候照年初起链，D-263）。作废后各回各的，主档抄最后动的 02 仓，
+    两个仓的差额都不重复算进主档（审查 11-25）。"""
     acct = _by_place(book)
-    _add_place(acct, "ICE01", "02", LOCBAL=5.0, LOCVAL=50.0)
+    cost_method(acct, "F")
+    _add_place(acct, "ICE01", "02", LOCBAL=5.0, LOCVAL=50.0, BEGBAL=5.0, BEGVAL=50.0)
     res = _write(acct, _entry("JU", [_line("ICE01", 2, unit_cost="15"), _line("ICE01", 3, loccod="02", unit_cost="10")]))
     assert res.ok, res.error
     assert _void(acct, res.docnum, "JU", [{"code": "ICE01", "qty": "2"}, {"code": "ICE01", "qty": "3"}]).ok
     assert _place(acct) == (0.0, 0.0, 0.0, 0.0, "B/F")
-    assert _master(acct) == {"MLOTNUM": "B/F", "MREMBAL": 0.0, "MREMVAL": 0.0, "TOTBAL": 5.0, "TOTVAL": 50.0}
-    assert _stloc(acct, "ICE01", "02")["LOCBAL"] == 5.0
+    assert _place(acct, "02") == (5.0, 50.0, 5.0, 50.0, "B/F")
+    assert _master(acct) == {"MLOTNUM": "B/F", "MREMBAL": 5.0, "MREMVAL": 50.0, "TOTBAL": 5.0, "TOTVAL": 50.0}
 
 
 def test_an_increase_on_a_master_chain_left_negative_on_an_earlier_day_records_it_as_stored_and_a_void_puts_it_back(book):
@@ -273,6 +274,7 @@ def test_the_head_before_a_document_follows_write_order():
     assert dbf_void._previous_lot(rows, 1) == ""
 
 
+@pytest.mark.usefixtures("as_recorded")
 def test_voiding_a_count_gain_with_no_earlier_rows_goes_back_to_the_purchase_lot_it_links(book):
     """库存卡上没有更早的行（清过卡的账套，101 本回放 T 副本 39 本）：盘盈作废退回行上挂靠的进货批，不回 B/F。"""
     import datetime as dt
@@ -471,6 +473,7 @@ def test_voiding_a_fifo_issue_that_crossed_lots_gives_back_what_it_took(book):
     isinfo(book, MAINLOC="01", ISPERPETUA="Y", COSMTD="F", NEGALLOW="Y")
     cost_method(book, "F")
     _set_master(book, MLOTNUM="B/F", MREMBAL=0.0, MREMVAL=0.0, TOTBAL=0.0, TOTVAL=0.0, UNITPR=0.0)
+    _chain(book, "ICE01", "01", BEGVAL=0.0)
     for day, qty, cost in (("690105", 5, "10"), ("690110", 10, "20")):
         assert _write(book, _entry("JU", [_line("ICE01", qty, unit_cost=cost)], ref_no=day, docdate_be=day)).ok
     issue = _write(book, _entry("OU", [_line("ICE01", 8)], ref_no="OUT", docdate_be="690115"))
@@ -487,6 +490,7 @@ def test_voiding_a_fifo_issue_after_a_later_one_gives_back_its_own_cost(book):
     isinfo(book, MAINLOC="01", ISPERPETUA="Y", COSMTD="F", NEGALLOW="Y")
     cost_method(book, "F")
     _set_master(book, MLOTNUM="B/F", MREMBAL=0.0, MREMVAL=0.0, TOTBAL=0.0, TOTVAL=0.0, UNITPR=0.0)
+    _chain(book, "ICE01", "01", BEGVAL=0.0)
     for day, qty, cost in (("690105", 5, "10"), ("690110", 10, "20")):
         assert _write(book, _entry("JU", [_line("ICE01", qty, unit_cost=cost)], ref_no=day, docdate_be=day)).ok
     first = _write(book, _entry("OU", [_line("ICE01", 4)], ref_no="ONE", docdate_be="690115"))
@@ -518,6 +522,7 @@ def test_voiding_a_late_fifo_issue_after_a_receipt_dated_between_took_over_its_o
     isinfo(book, MAINLOC="01", ISPERPETUA="Y", COSMTD="F", NEGALLOW="Y")
     cost_method(book, "F")
     _set_master(book, MLOTNUM="B/F", MREMBAL=0.0, MREMVAL=0.0, TOTBAL=0.0, TOTVAL=0.0, UNITPR=0.0)
+    _chain(book, "ICE01", "01", BEGVAL=0.0)
     for day, qty, cost in (("690101", 2, "10"), ("690120", 10, "30")):
         assert _write(book, _entry("JU", [_line("ICE01", qty, unit_cost=cost)], ref_no=day, docdate_be=day)).ok
     late = _write(book, _entry("OU", [_line("ICE01", 4)], ref_no="LATE", docdate_be="690105"))

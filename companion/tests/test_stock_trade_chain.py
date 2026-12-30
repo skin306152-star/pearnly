@@ -68,6 +68,44 @@ def test_selling_more_than_the_warehouse_holds_costs_only_what_is_there_like_nat
     assert (place["MLOTNUM"].strip(), place["MREMBAL"], place["MREMVAL"], place["LOCVAL"]) == ("-" + NEXT[1:], 0.0, 0.0, 0.0)
 
 
+def test_a_sale_and_a_purchase_on_an_average_cost_warehouse_without_a_lot_number_use_its_own_balance(acct):
+    """D-263：仓里有结存却没批号、平均成本：销货按这个仓的结存货值取价（12-22 NLTTEST 原生销货：以前成本记 0，数是编的），进货并进来。"""
+    isinfo(acct, MAINLOC="01", ISPERPETUA="Y", COSMTD="F", LOC_COST="Y")
+    cost_method(acct, "A")
+    _chain(acct, "ICE01", "01", MLOTNUM="", MREMBAL=0.0, MREMVAL=0.0, LOCBAL=40.0, LOCVAL=510.0, BEGBAL=40.0, BEGVAL=510.0)
+    _set(acct, "STMAS", "STKCOD", "ICE01", MREMBAL=0.0, MREMVAL=0.0, TOTBAL=255.0, TOTVAL=8448.23)
+    sold = _sell(acct, _sale([_item("ICE01", 2, 300.0, "stock_sale")]))
+    assert sold.ok, sold.error
+    line = _rows(acct, "STCRD", DOCNUM=sold.docnum)[0]
+    assert (line["XTRNVAL"], line["MLOTNUM"].strip(), line["MREMBAL"], line["MREMVAL"]) == (25.5, "B/F", 40.0, 510.0)
+    place = _stloc(acct, "ICE01", "01")
+    assert (place["MREMBAL"], round(place["MREMVAL"], 2), round(place["LOCVAL"], 2)) == (38.0, 484.5, 484.5)
+    bought = _buy(acct, _purchase([_item("ICE01", 4, 200.0, "stock_item")]))
+    assert bought.ok, bought.error
+    place = _stloc(acct, "ICE01", "01")
+    # 同一天进货排在销货前面：那张销货按并进来以后的均价重算成 32.27
+    assert _rows(acct, "STCRD", DOCNUM=sold.docnum)[0]["XTRNVAL"] == 32.27
+    assert (place["MLOTNUM"].strip()[8:9], place["MREMBAL"], round(place["MREMVAL"], 2), round(place["LOCVAL"], 2)) == ("0", 42.0, 677.73, 677.73)
+
+
+def test_a_transfer_in_is_not_a_lot_of_its_own_when_the_book_is_not_costed_by_warehouse(acct):
+    """不分仓、先进先出：调拨不动主档链，调入行没有金额。5 个 @10 调走 4，再进 5 个 @20，出 7 = 5 × 10 + 2 × 20（以前取到调入行的 0 元，记 50）。"""
+    from test_dbf_transfer import _line as moved_line, _transfer, _write as transfer
+    from account_rules_fixture import seed
+    from test_dbf_stock import _set_master
+
+    isinfo(acct, MAINLOC="01", ISPERPETUA="Y", COSMTD="F", NEGALLOW="Y")
+    cost_method(acct, "F")
+    seed(acct, "ISRUN", [{"DOCTYP": "RL", "PREFIX": "RL", "DOCNUM": "0000001", "JNLTYP": ""}])
+    _receipt(acct, "RR0000009", dt.date(2026, 1, 1), 5, 50)
+    _set_master(acct, MLOTNUM=HEAD, MREMBAL=5.0, MREMVAL=50.0, TOTBAL=5.0, TOTVAL=50.0)
+    assert transfer(acct, _transfer([moved_line("ICE01", 4)], docdate_be="690301")).ok
+    assert _buy(acct, _purchase([_item("ICE01", 5, 100.0, "stock_item")], docdate="690310")).ok
+    sold = _sell(acct, _sale([_item("ICE01", 7, 700.0, "stock_sale")]))
+    assert sold.ok, sold.error
+    assert _rows(acct, "STCRD", DOCNUM=sold.docnum)[0]["XTRNVAL"] == 90.0
+
+
 def test_a_sale_in_an_average_cost_book_takes_the_master_lot_chain_not_the_total_average(acct):
     """原生 4.2（平均成本账套）：出库取主档批次链 MREMVAL / MREMBAL；总结存均价与链不同时按链。"""
     from test_dbf_stock import _hold
@@ -469,7 +507,7 @@ def _empty(acct):
     from test_dbf_stock import _hold
 
     _hold(acct, "ICE01", 0.0, 0.0)
-    _chain(acct, "ICE01", "01", MLOTNUM="", MREMBAL=0.0, MREMVAL=0.0, LOCVAL=0.0, LOCBAL=0.0)
+    _chain(acct, "ICE01", "01", MLOTNUM="", MREMBAL=0.0, MREMVAL=0.0, LOCVAL=0.0, LOCBAL=0.0, BEGBAL=0.0, BEGVAL=0.0)
 
 
 @pytest.mark.parametrize("method", ["A", "F"])

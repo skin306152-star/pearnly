@@ -229,6 +229,20 @@ def _receipt(acct, docnum, day, qty, value, code="ICE01", loc="01", seq="  1"):
         table.close()
 
 
+def _issue_row(acct, docnum, day, qty, value, head, loc="01"):
+    """账里一行出库（STCRD POSOPR 6），记着从哪一批出的。"""
+    import dbf
+    from companion import dbf_schema
+
+    table = dbf.Table(str(acct / "STCRD.DBF"), codepage=dbf_schema.CODEPAGE)
+    table.open(dbf.READ_WRITE)
+    try:
+        dbf_schema.append_stcrd(table, {"STKCOD": "ICE01", "LOCCOD": loc, "DOCNUM": docnum, "SEQNUM": "1", "DOCDAT": day, "POSOPR": "6", "TRNQTY": float(qty),
+                                        "XTRNQTY": float(qty), "XTRNVAL": float(value), "MREMBAL": float(qty), "MREMVAL": float(value), "MLOTNUM": head})
+    finally:
+        table.close()
+
+
 def test_a_count_gain_in_a_fifo_book_takes_the_cost_of_the_latest_receipt_and_links_that_lot(book):
     """实录第 9 条：先进先出账套的盘盈（载荷没带单价）取这个仓最近一次进货那一批的成本（S 盘 2,836 行），RDOCNUM 指向那一行；
     别的仓的进货不算。行上 MLOTNUM 记写前主档那一批的原样批号（11-28 原生 TK0000002），不是挂靠的批。"""
@@ -391,6 +405,7 @@ def test_a_new_item_without_a_unit_the_book_knows_waits_for_a_person(book):
     assert _rows(book, "STMAS") == before
 
 
+@pytest.mark.usefixtures("as_recorded")
 def test_a_line_marked_new_creates_the_item_once_and_writes_it(book):
     """多仓闭环 P3x：Express 里没有、人在 ERP 里选了新建的行（``new_ok``，载荷 15）：写前备份里建 0 余额库存品（同采购 / 销售的建档），
     再照这个码写；同一张单同名两行只建一个；逐行回报建出的码（ERP 据此回填商品）。没标新建的照旧整单停。"""
@@ -740,16 +755,79 @@ def test_a_book_costed_by_warehouse_reads_and_keeps_the_lot_chain_of_that_wareho
     assert _rows(book, "STMAS", STKCOD="ICE01")[0]["MLOTNUM"].strip() == after
 
 
-def test_a_warehouse_holding_stock_without_a_lot_chain_keeps_the_master_chain(book):
-    """11-19 只读统计：有的分仓计价老账套部分存货 STLOC 有结存却没批号（链在主档上），这些照旧用主档的链、不碰 STLOC 的链栏。"""
-    isinfo(book, MAINLOC="01", ISPERPETUA="Y", COSMTD="F", LOC_COST="Y")
-    _receipt(book, "RR0000009", dt.date(2026, 3, 1), 10, 400)
-    _chain(book, "ICE01", "01", MREMBAL=0.0, MREMVAL=0.0, LOCVAL=0.0)  # 有结存 5、没批号
+@pytest.mark.usefixtures("as_recorded")
+def test_a_fifo_warehouse_without_a_lot_number_starts_from_the_first_lot_of_the_year_like_native(book):
+    """12-29 真机 S8 ④（TEST2，后来才勾分仓计价）：A2FF1 今年进过 10 个 998 与 10 个 1,998、出了 10 个 998，01 仓 10 件、没批号、年初 0。领 1：Express 从最早那一批
+    整批起，成本 99.80，行上记那一批、10、998，仓链随后 9 / 898.20，LOCVAL 从 0 减成 -99.80、不补；作废后仓链 10 / 998、LOCVAL 0。"""
+    isinfo(book, MAINLOC="01", ISPERPETUA="Y", COSMTD="A", LOC_COST="Y", NEGALLOW="Y")
+    cost_method(book, "F")
+    first = "202602200RR0000121     1"
+    _receipt(book, "RR0000121", dt.date(2026, 2, 20), 10, 998)
+    _receipt(book, "RR0000122", dt.date(2026, 2, 22), 10, 1998)
+    _issue_row(book, "OU0000900", dt.date(2026, 2, 23), 10, 998, first)
+    _chain(book, "ICE01", "01", MLOTNUM="", MREMBAL=0.0, MREMVAL=0.0, LOCBAL=10.0, LOCVAL=0.0, BEGBAL=0.0, BEGVAL=0.0, QTY2=10.0, VAL2=1998.0, UNITPR=0.0)
+    _set_master(book, MLOTNUM=first, MREMBAL=0.0, MREMVAL=0.0, TOTBAL=10.0, TOTVAL=1998.0)
     res = _write(book, _entry("OU", [_line("ICE01", 1)]))
     assert res.ok, res.error
+    line = _rows(book, "STCRD", DOCNUM=res.docnum)[0]
+    assert (line["XTRNVAL"], line["MLOTNUM"].strip(), line["MREMBAL"], line["MREMVAL"]) == (99.8, first, 10.0, 998.0)
+    seen = lambda: [(row["MLOTNUM"].strip(), row["MREMBAL"], round(row["MREMVAL"], 2)) for row in (_stloc(book, "ICE01", "01"), _rows(book, "STMAS", STKCOD="ICE01")[0])]  # noqa: E731
+    assert seen() == [(first, 9.0, 898.2)] * 2
+    assert (_stloc(book, "ICE01", "01")["LOCBAL"], round(_stloc(book, "ICE01", "01")["LOCVAL"], 2)) == (9.0, -99.8)
+    assert not _stloc(book, "ICE01", "01")["UNITPR"]   # 这个仓的货值成了负数：单价不动
+    from test_dbf_void import _void
+    assert _void(book, res.docnum, "OU", [{"code": "ICE01", "qty": "1"}]).ok
+    assert seen() == [(first, 10.0, 998.0)] * 2
+    assert (_stloc(book, "ICE01", "01")["LOCBAL"], round(_stloc(book, "ICE01", "01")["LOCVAL"], 2)) == (10.0, 0.0)
+
+
+@pytest.mark.parametrize("doctype, sign", [("OU", 1), ("JU", -1), ("TK", -1)])
+def test_an_average_cost_warehouse_holding_stock_without_a_lot_number_costs_from_its_own_balance(book, doctype, sign):
+    """D-263：分仓计价、平均成本，仓里有结存却没批号（真账套里 341 个仓，339 个是平均成本），主档的批次栏是别的仓留下的 0。
+    12-22 NLTTEST 原生销货：01 仓 40 / 510.00，出 2 成本 25.50，行上记 B/F、40（数是编的）、510.00，仓链与主档随后都是这条链。
+    以前当成链在主档上，成本记 0、LOCVAL 不减。"""
+    isinfo(book, MAINLOC="01", ISPERPETUA="Y", COSMTD="F", LOC_COST="Y")
+    cost_method(book, "A")
+    _chain(book, "ICE01", "01", MLOTNUM="", MREMBAL=0.0, MREMVAL=0.0, LOCBAL=40.0, LOCVAL=510.0, BEGBAL=40.0, BEGVAL=510.0)
+    _set_master(book, MLOTNUM="202604300RR0000104     1", MREMBAL=0.0, MREMVAL=0.0, TOTBAL=255.0, TOTVAL=8448.23)
+    res = _write(book, _entry(doctype, [_line("ICE01", 2 * sign)]))
+    assert res.ok, res.error
+    line = _rows(book, "STCRD", DOCNUM=res.docnum)[0]
+    assert (abs(line["XTRNVAL"]), line["MLOTNUM"].strip(), line["MREMBAL"], line["MREMVAL"]) == (25.5, "B/F", 40.0, 510.0)
+    place, master = _stloc(book, "ICE01", "01"), _rows(book, "STMAS", STKCOD="ICE01")[0]
+    assert (place["LOCBAL"], round(place["LOCVAL"], 2), place["MREMBAL"], round(place["MREMVAL"], 2)) == (38.0, 484.5, 38.0, 484.5)
+    assert (master["MREMBAL"], round(master["MREMVAL"], 2), round(master["TOTVAL"], 2)) == (38.0, 484.5, 8422.73)
+
+
+def test_a_fifo_warehouse_whose_stock_was_carried_in_before_the_cards_costs_from_its_own_balance(book):
+    """先进先出、没批号、库存卡上没有这个仓的进货行（上年结转）：没有批可取，按仓里这一笔。"""
+    isinfo(book, MAINLOC="01", ISPERPETUA="Y", COSMTD="F", LOC_COST="Y")
+    cost_method(book, "F")
+    _chain(book, "ICE01", "01", MLOTNUM="", MREMBAL=0.0, MREMVAL=0.0, LOCBAL=2.0, LOCVAL=70.5, BEGBAL=2.0, BEGVAL=70.5)
+    res = _write(book, _entry("OU", [_line("ICE01", 1)]))
+    assert res.ok, res.error
+    assert _rows(book, "STCRD", DOCNUM=res.docnum)[0]["XTRNVAL"] == 35.25
     place = _stloc(book, "ICE01", "01")
-    assert (place["MLOTNUM"].strip(), place["MREMBAL"], place["LOCVAL"]) == ("", 0.0, 0.0)
-    assert _rows(book, "STMAS", STKCOD="ICE01")[0]["MREMBAL"] == 4.0  # 主档的链照旧减
+    assert (place["LOCBAL"], round(place["LOCVAL"], 2), place["MREMBAL"]) == (1.0, 35.25, 1.0)
+
+
+def test_an_average_cost_warehouse_with_nothing_at_the_start_of_the_year_costs_nothing_like_native(book):
+    """12-29 真机 S8 ①（TEST2，后来才勾分仓计价）：TK1 的 01 仓年初 0、现有 15、没批号，主档 1,875。领 1：Express 从年初的 0 起，成本 0，行上记 B/F、0、0，
+    仓链与主档随后 -1、「-/F」，LOCVAL 照旧 0；作废后两边都是 0、B/F。以前按主档的链取价（125）。"""
+    isinfo(book, MAINLOC="01", ISPERPETUA="Y", COSMTD="F", LOC_COST="Y", NEGALLOW="Y")
+    cost_method(book, "A")
+    _chain(book, "ICE01", "01", MLOTNUM="", MREMBAL=0.0, MREMVAL=0.0, LOCBAL=15.0, LOCVAL=0.0, BEGBAL=0.0, BEGVAL=0.0, QTY2=15.0, VAL2=1875.0)
+    _set_master(book, MLOTNUM="202601010RR0000001     1", MREMBAL=11.0, MREMVAL=1375.0, TOTBAL=15.0, TOTVAL=1875.0)
+    res = _write(book, _entry("OU", [_line("ICE01", 1)]))
+    assert res.ok, res.error
+    line = _rows(book, "STCRD", DOCNUM=res.docnum)[0]
+    assert (line["XTRNVAL"], line["MLOTNUM"].strip(), line["MREMBAL"], line["MREMVAL"]) == (0.0, "B/F", 0.0, 0.0)
+    seen = lambda: [(row["MLOTNUM"].strip(), row["MREMBAL"], row["MREMVAL"]) for row in (_stloc(book, "ICE01", "01"), _rows(book, "STMAS", STKCOD="ICE01")[0])]  # noqa: E731
+    assert seen() == [("-/F", -1.0, 0.0)] * 2
+    assert (_stloc(book, "ICE01", "01")["LOCVAL"], _rows(book, "STMAS", STKCOD="ICE01")[0]["TOTVAL"]) == (0.0, 1875.0)
+    from test_dbf_void import _void
+    assert _void(book, res.docnum, "OU", [{"code": "ICE01", "qty": "1"}]).ok
+    assert seen() == [("B/F", 0.0, 0.0)] * 2
 
 
 def test_issuing_more_than_the_warehouse_chain_values_only_its_lots_and_stops_the_chain_at_zero(book):

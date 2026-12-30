@@ -111,8 +111,8 @@ def test_no_other_module_rounds_a_price_to_a_fixed_number_of_decimals():
 @pytest.mark.parametrize("by_place", [True, False])
 def test_the_first_lot_of_a_first_in_first_out_item_records_itself(book, method, doctype, own, by_place):
     """原生 RR0000113：空链的第一批进货，明细记自己这一批的 300 / 1,000.00；平均成本记 0、B/F。调增：链在主档上（不分仓）时
-    同样记自己这一批（D-146，12-27 真机手录 JU0000001），链按仓走时照旧 0、B/F（11-24 NLTTEST 原生）。取价不受影响。"""
-    own = own or (doctype == "JU" and method == "F" and not by_place)
+    同样记自己这一批（D-146，12-27 真机手录 JU0000001）；链按仓走时手工存记 0、B/F（11-24 NLTTEST 原生），重算结存后也是自己这一批（12-30 云端），照重算后的。"""
+    own = own or doctype == "JU" and method == "F"
     _settings(book, "2", **({"LOC_COST": "Y"} if by_place else {}))
     cost_method(book, method)
     _set(book, "STMAS", "STKCOD", "ICE01", TOTBAL=0.0, TOTVAL=0.0, MREMBAL=0.0, MREMVAL=0.0)

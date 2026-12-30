@@ -96,7 +96,8 @@ PREFIX = "SR"
 RECTYP = "5"            # ARTRN / ISVAT：退货 / 减价
 CNTYP_CASH = "3"        # 退现金（实录 SR0000001）
 POSOPR = "2"            # STCRD：退货
-FLAG = "2"
+FLAG = "2"   # 成本跟原销货
+FLAG_AT_COST = "1"   # 成本按当时的均价：原单不在本账套的（真账副本 197 行挂 AVGPR 的全是 1；记成 2，Express 重算找不到原销货就改记 3、不再跟均价）
 RETSTK = "Y"            # 货回仓
 ORIGINAL_RECTYP = "1"   # 原单：现销 HS
 RDOCNUM_WIDTH = 15      # RDOCNUM C(15)：原单号左对齐、原单行号右对齐到第 15 位，中间补空格（S 盘副本 1039 本实测）
@@ -814,7 +815,7 @@ def _write_all(rec, account_dir, entry, cuscod: str, lines: List[_Line], docdate
             "XUNITPR": float(price_digits.rounded(line.unit_cost, stock.digits)), "XTRNVAL": float(line.cost), "XSALVAL": float(line.net),
             "STKDES": str(item.get("name") or "")[:50],
             **{name: value for name, value in out.fields.items() if name != "XUNITPR"},
-            "RDOCNUM": line.rdocnum, "RETSTK": RETSTK, "FLAG": FLAG,
+            "RDOCNUM": line.rdocnum, "RETSTK": RETSTK, "FLAG": FLAG_AT_COST if line.rdocnum == AVERAGE_LINK else FLAG,
             **({"SLMCOD": held["SLMCOD"]} if held["SLMCOD"] else {}),  # 明细行的销售员同单头（原生 1,897 张全是）
             **({"VATCOD": EXEMPT_VATCOD} if item.get("vat_exempt") else {}),  # 免税行（含税额就是税前额，`_gross`）
         }, units.unit, line.loccod)
@@ -923,7 +924,10 @@ def _verify(account_dir, docnum: str, entry, line_count: int, gl_rows, appended:
         fail(f"{len(details)} detail rows, expected {line_count}", "STCRD")
     got = sorted((str(r["SEQIT"]).strip(), str(r["ACCNUM"]).strip(), str(r["TRNTYP"]).strip(), _q2(r["AMOUNT"]))
                  for r in rows("GLJNLIT") if str(r["VOUCHER"] or "").strip() == docnum)
-    if W.express_took_over():   # 写完后被 Express 重算过的：成本那一对由它重新算，不核金额；别的照核
+    if W.recosted(docnum):   # 提交前整件重算改过这张退货的成本：成本那一对可能补出来、拿掉，不核；别的照核
+        def fixed(rows):
+            return sorted(row for row in rows if row[0] not in (SEQIT_INVENTORY, SEQIT_COGS))
+    elif W.express_took_over():   # 写完后被 Express 重算过的：成本那一对由它重新算，不核金额；别的照核
         def fixed(rows):
             return sorted((seq, acc, side, None if seq in (SEQIT_INVENTORY, SEQIT_COGS) else amount) for seq, acc, side, amount in rows)
     else:

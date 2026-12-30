@@ -91,6 +91,11 @@
               "express-matrix"
             ]
           },
+          "Direct writes cost stock the way Express does, for this source": {
+            "gate": [
+              "native-cost"
+            ]
+          },
           "Install the pinned build and test dependencies": {
             "gate": [
               "companion-tests"
@@ -317,7 +322,8 @@
     "scripts/check-dms-offline.py"
   ],
   "release_only_scripts": {
-    "scripts/express-matrix.py": "发版矩阵要 Express 服务器与测试机实跑几小时，合入前不跑；分支检查里改为报欠账（release-preflight.py --debt），发版预检判它"
+    "scripts/express-matrix.py": "发版矩阵要 Express 服务器与测试机实跑几小时，合入前不跑；分支检查里改为报欠账（release-preflight.py --debt），发版预检判它",
+    "scripts/express-native-cost.py": "对照要本机的真账副本与手录快照，仓库公开放不进去；发版时只核结果是不是这棵 companion/src 跑的。同一批规则的用例 companion/tests/test_native_cost_rules.py 合入前在 Companion checks 跑，判定函数由 tests/test_release_gates.py 守"
   },
   "gates": {
     "build-static": {
@@ -466,6 +472,21 @@
       "duration": "回归 65 格在 GitHub 约 32 分钟（12-22 实测），62 格在测试机约 2 小时（估算，首次正式用后换成实测），两边同时跑；整套退回测试机约 4–6 小时。另加退回演练约 1–1.5 小时",
       "needs": "GitHub Windows 机器 12 台，测试机 1 与测试机 2（用测试机本地账套，不依赖 Express 服务器）"
     },
+    "native-cost": {
+      "product": "companion",
+      "title": "CC 直写的库存成本与 Express 自己写的记录逐张一致（真账逐行重算、补插抽样、手录前后对照；绑定本提交 companion/src 源码树）",
+      "judge": "native_cost",
+      "release_only": "要本机的真账副本与手录快照，仓库公开放不进去；仓库里另有同一批规则的用例，合入前在 Companion checks 跑",
+      "premerge": [
+        {
+          "workflow": ".github/workflows/companion.yml",
+          "step": "Run the helper tests"
+        }
+      ],
+      "remedy": "companion/src 冻结并提交后，在本机跑 python3 scripts/express-native-cost.py run --corpus <语料.json>，把 companion/native_cost_results.json 一起提交；有没解释的不一致先改代码，Express 自己就那样的才逐条登记进 companion/native_cost_known.json",
+      "duration": "本机约 1 分钟",
+      "needs": "本机语料（真账副本与手录快照），不连 Express 服务器"
+    },
     "companion-tests": {
       "product": "companion",
       "title": "CC 全量测试、打安装包、照用户用法启动一遍",
@@ -513,7 +534,10 @@
       "needs": "GitHub 托管 Windows 机器"
     },
     "release-blockers": {
-      "product": ["server", "companion"],
+      "product": [
+        "server",
+        "companion"
+      ],
       "title": "没有登记着「没收掉不许发版」的已知限制",
       "judge": "release_blockers",
       "standalone": "发版工作流里本来没有这一关：带着已知限制合入 main、要等另一件收掉才能发版的，原来只能靠人记（主会话 12-24）",
@@ -528,7 +552,10 @@
       "needs": "登记里写的那一件"
     },
     "device-records": {
-      "product": ["server", "companion"],
+      "product": [
+        "server",
+        "companion"
+      ],
       "title": "真机记录没有未了结的「不通过」（地图里任何入口，不管这次改没改到）",
       "judge": "device_records",
       "standalone": "发版工作流里本来没有这一关：分支上的产品地图检查只拦本次改到的入口，没人再碰的旧「不通过」靠这里拦（主会话 12-23）",

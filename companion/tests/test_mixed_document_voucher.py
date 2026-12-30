@@ -46,15 +46,28 @@ def test_the_net_stock_line_of_a_mixed_adjustment_follows_a_late_receipt(book, a
     assert round(sum(amount if side == "0" else -amount for _a, side, amount in lines), 2) == 0 and all(amount > 0 for *_x, amount in lines)
 
 
-@pytest.mark.parametrize("gain,why", [(100, "净额原来刚好 0、没有凭证行"), (200, "净额要从借方翻到贷方")])
+@pytest.mark.usefixtures("as_recorded")   # 各写路自己记的（整件算不了时）；整件重算会照科目净额改，见 test_stock_settle
+@pytest.mark.parametrize("gain,why", [(200, "净额要从借方翻到贷方")])
 def test_a_mixed_adjustment_whose_net_line_cannot_be_rewritten_is_left_alone_and_said(book, gain, why):   # noqa: F811
-    """没有 Express 样本的两种：不重算、回执提示，旧行与旧凭证一分不动（绝不写错）。"""
+    """没有 Express 样本的一种：不重算、回执提示，旧行与旧凭证一分不动（绝不写错）。"""
     doc = _mixed(book, COGS_ACC, gain)
     before = _voucher(book, doc.docnum)
     late = _do(book, IN, "691203", 10, 4000)
     assert [one["why"] for one in late.notes[stock_recost.NOTE_LEFT]] == [stock_recost.WHY_VOUCHER], why
     assert _voucher(book, doc.docnum) == before
     assert _stock_in_voucher(book, doc.docnum) == _stock_on_card(book, doc.docnum) == gain - 100
+
+
+@pytest.mark.parametrize("settled", [True, False], ids=["whole", "as recorded"])
+def test_a_mixed_adjustment_that_came_to_nothing_gets_a_voucher_when_it_no_longer_does(book, settled, request):   # noqa: F811
+    """净额原来每个科目都刚好 0、本来就没有凭证：补录以后又有了，照新的净额补一张，不当成人删的。"""
+    if not settled:
+        request.getfixturevalue("as_recorded")
+    doc = _mixed(book, COGS_ACC, 100)
+    assert not _voucher(book, doc.docnum)
+    late = _do(book, IN, "691203", 10, 4000)
+    assert stock_recost.NOTE_LEFT not in (late.notes or {})
+    assert _stock_in_voucher(book, doc.docnum) == _stock_on_card(book, doc.docnum) == 100 - 250
 
 
 def test_voiding_the_late_document_puts_the_net_line_back(book):   # noqa: F811

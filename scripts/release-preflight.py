@@ -465,6 +465,12 @@ class Preflight:
         status, note, _ = matrix_status(self.sha, self.matrix_results)
         return status, note
 
+    def j_native_cost(self, gate):
+        """库存成本与 Express 原生记录的对照：结果文件要是这棵 companion/src 跑出来的，且三份都够数、没有没解释的不一致。"""
+        module = load_script("express-native-cost")
+        passed, note = module.verdict(show(self.sha, "companion/native_cost_results.json"), tree_of(self.sha, "companion/src"), module.rules(self.sha))
+        return (SAT if passed else MISS), note
+
     def j_companion_check_run(self, gate):
         need = gate.get("requires_step")
 
@@ -573,7 +579,7 @@ class Preflight:
         if got and got[0] == MISS:
             return got
         mine = getattr(self, "j_" + gate["judge"])(gate)
-        if got and mine[0] != SAT and gate["judge"] not in ("express_matrix",):
+        if got and mine[0] != SAT and gate["judge"] not in ("express_matrix", "native_cost"):
             return got
         return mine
 

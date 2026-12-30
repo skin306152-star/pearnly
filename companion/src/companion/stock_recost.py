@@ -75,18 +75,21 @@ ISSUE, SALE, PURCHASE, ADJUST, RETURN = S.STCRD_POSOPR_ISSUE, S.STCRD_POSOPR, S.
 # 盘点单的盘亏行（行型 ``;``，对方是销货成本科目）同调减（真机 P/t1 的盘点单 TK0000008：贷存货 / 借 51-01，SEQIT 都是 1）
 COUNT_LOSS = S.STCRD_POSOPR_COUNT_LOSS
 TRANSFER_OUT, TRANSFER_IN = S.STCRD_POSOPR_TRANSFER_OUT, S.STCRD_POSOPR_TRANSFER_IN
-COST_SEQIT = {SALE: ("8", "9"), ISSUE: ("1", "1"), ADJUST: ("1", "1"), RETURN: ("8", "9"), COUNT_LOSS: ("1", "1")}
+COUNT_GAIN = S.STCRD_POSOPR_COUNT
+COUNTS = frozenset({COUNT_GAIN, COUNT_LOSS})
+COST_SEQIT = {SALE: ("8", "9"), ISSUE: ("1", "1"), ADJUST: ("1", "1"), RETURN: ("8", "9"), COUNT_LOSS: ("1", "1"), COUNT_GAIN: ("1", "1")}
 # 退供应商（平均成本，12-26 真机第 7 组、12-27 真机 GRb）：应付照原单退不变，存货贷方（SEQIT 6）记新成本，两者之差在 SEQIT 2 记销货成本、
 # 摘要空着：成本低于退的钱记贷方、高于记借方；差额变了改原行，没了打删除标记、金额留着
 SUPPLIER_RETURN, SUPPLIER_RETURN_SEQIT, SUPPLIER_DIFFERENCE_SEQIT = "7", "6", "2"
 # 调拨本来没有凭证；平均成本的调入把负结存补回来时记差额，长出一张只有两行的凭证，SEQIT 是这个（12-26 真机 B5、12-27 真机 RLb）
 TRANSFER_SEQIT = "**"
 # 凭证按科目记净额的单（调整单、盘点单一张里可以有增有减，同一科目的几行合成一行，借贷看净额在哪边）：按「凭证 + 科目」带符号改
-NETTED = frozenset({ADJUST, COUNT_LOSS})
-_COUNTER = {ISSUE: "ACCNUMDR", ADJUST: "ACCNUMCR"}   # 库存单明细上记对方科目的栏
+NETTED = frozenset({ADJUST, COUNT_LOSS, COUNT_GAIN})
+_COUNTER = {ISSUE: "ACCNUMDR", ADJUST: "ACCNUMCR", S.STCRD_POSOPR_RECEIVE: "ACCNUMCR"}   # 库存单明细上记对方科目的栏
+SIDE = "·side"   # 计划里带给 :func:`journal_record` 的：这一行换成哪一边（不是表上的栏）
 COST_CHANGE_TEXT = "ปรับต้นทุนโดยโปรแกรม"   # Express 自己记的摘要（``purchase_lines`` 写本单时用同一句）
 _FIELDS = ("STKCOD", "LOCCOD", "DOCNUM", "SEQNUM", "DOCDAT", "POSOPR", "TRNQTY", "UNITPR", "TRNVAL", "XTRNQTY", "XUNITPR", "XTRNVAL",
-           "MLOTNUM", "MREMBAL", "MREMVAL", "VALCHG", "LOTBAL", "LOTVAL", "LUNITPR", "ACCNUMDR", "ACCNUMCR", "DEPCOD", "RDOCNUM", "NETVAL", "PEOPLE", "XSALVAL")
+           "MLOTNUM", "MREMBAL", "MREMVAL", "VALCHG", "LOTBAL", "LOTVAL", "LUNITPR", "ACCNUMDR", "ACCNUMCR", "DEPCOD", "RDOCNUM", "NETVAL", "PEOPLE", "XSALVAL", "PHYBAL")
 
 
 class Left(Exception):
@@ -97,6 +100,7 @@ class Left(Exception):
         self.why, self.voucher = why, voucher
 
 
+Moved = Tuple[str, str, Decimal, Decimal]   # (排序键, 仓, 数量变动, 进货类那一批的单价)：插进来的行，或拿掉的行（数量反号）
 Values = Dict[Tuple[str, int], Decimal]   # (调拨单号, 行号) → 调入行的新货值
 
 
@@ -122,6 +126,7 @@ class Card:
     number: int              # 行号（1 起）
     raw: Dict[str, Any]
     move: stock_replay.Move
+    source: str = ""         # 差数跟着变成盘盈的盘点行：取的是哪一批的单价（RDOCNUM）
 
     @property
     def posopr(self) -> str:
@@ -141,7 +146,8 @@ class Result:
     own: Dict[str, stock_replay.Seen]                       # 本单各行（批号 → 走到它时的样子）
     swaps: List[Tuple[int, Dict[str, Tuple[Any, Any]]]] = field(default_factory=list)   # STCRD 旧行的比对后改
     worth: List[Tuple[Any, str, Decimal]] = field(default_factory=list)   # (单据日, 仓, 货值变动)：旧行重算带来的存货货值增减
-    costs: List[Tuple[Card, Decimal, Decimal]] = field(default_factory=list)     # (旧出库 / 销货行, 原成本, 新成本)
+    shifts: List[Tuple[Any, str, Decimal]] = field(default_factory=list)  # (单据日, 仓, 数量变动)：盘点的差数跟着变（:func:`_recounted`）
+    costs: List[Tuple[Card, Decimal, Decimal]] = field(default_factory=list)     # (旧出库 / 销货行, 原成本, 新成本)；盘盈记负数
     changes: List[Tuple[Card, Decimal, Decimal]] = field(default_factory=list)   # (旧进货行, 原差额, 新差额)
     # (调拨的调出 / 调入行, 原货值, 新货值)：调拨没有凭证；调出行变了，同一张单的调入行与调入仓后面的行要跟着走（``replay_changed``）
     transfers: List[Tuple[Card, Decimal, Decimal]] = field(default_factory=list)
@@ -156,14 +162,17 @@ def _move(raw: dict, method: str, digits: int, ref) -> stock_replay.Move:
         signed = qty
     else:
         signed = qty if posopr in stock_chain.RECEIPT_POSOPR else -qty
-    if signed <= 0:
-        return stock_replay.Move(head, signed, Decimal(0), Decimal(0), ref)
+    if signed <= 0:   # 数量 0、只减金额的行带上金额（增加类的不减，同 ``stock_chain.upto``）
+        return stock_replay.Move(head, signed, cost if not signed and posopr not in stock_chain.RECEIPT_POSOPR else Decimal(0), Decimal(0), ref)
     lot_qty, lot_value = _dec(raw.get("LOTBAL")), _dec(raw.get("LOTVAL"))
     if method == stock_chain.FIFO and lot_qty > 0:   # 先进先出按这一批自己的数量与货值；平均成本的链按这一行的金额走（同 ``stock_chain.DayRow.cost``）
         signed, value = lot_qty, lot_value
     else:
         value = cost
-    price = _dec(raw.get("LUNITPR")) or stock_chain.lot_price(value, signed, digits)
+    if method == stock_chain.FIFO:
+        price = _dec(raw.get("LUNITPR")) or stock_chain.lot_price(value, signed, digits)
+    else:   # 平均成本补回过负结存的，LUNITPR 已被 Express 改成「剩下的货值 / 整批数量」（例：每个 12.345 的变成 7.407），重定要用这一行自己的单价
+        price = stock_chain.lot_price(value, signed, digits)
     return stock_replay.Move(head, signed, value, price, ref)
 
 
@@ -202,12 +211,10 @@ def _recorded(card: Card, method: str, price: Decimal = Decimal(0)) -> stock_cha
                                     own=card.move.head, qty=card.move.qty, method=method, price=price)
 
 
-def _short(card: Card, lot: str = "", gone: str = "") -> bool:
+def _short(card: Card, lot: str = "", gone: Iterable[str] = ()) -> bool:
     """先进先出：这张出库取的比当前批剩的多，或写的时候已经没货（批号带负标记）——往回找欠货从哪张起。"""
-    if gone:   # 取的是要拿掉的那一批或排在它后面的批：这张比那一批早，就是等货补上的，刚好够、还有剩也算
-        head = stock_chain.unmark(str(card.raw.get("MLOTNUM") or ""))[0]
-        if head not in ("", stock_chain.EMPTY_HEAD) and head >= gone:
-            return True
+    if stock_chain.unmark(str(card.raw.get("MLOTNUM") or ""))[0] in gone:   # 取的就是要拿掉（要改价）的那一批，刚好够、还有剩也算
+        return True
     if lot:   # 写这一行时正在出的那一批比补录的这一批还晚：补录的排到它前面，这一行要重取
         head = stock_chain.unmark(str(card.raw.get("MLOTNUM") or ""))[0]
         if head not in ("", stock_chain.EMPTY_HEAD) and head > lot:
@@ -223,7 +230,8 @@ def _short(card: Card, lot: str = "", gone: str = "") -> bool:
 
 def _lots_after(account_dir, cards: stock_chain.Cards, slot, chain: stock_chain.Chain) -> Tuple[stock_chain.Chain, List[stock_chain.Lot]]:
     """先进先出：(补上当前批单价的链, 排在当前批后面、已在账上的批)。链空着时后面的批由窗口里的行自己排进来。"""
-    if chain.head in ("", stock_chain.EMPTY_HEAD):
+    # 年初结存那一批（``B/F`` 还有剩）和普通的一批一样：窗口开始之前进的货也排在它后面（12-30 审查：漏了它们，不够的部分按 0 算）
+    if chain.head == "" or chain.head == stock_chain.EMPTY_HEAD and chain.bal <= 0:
         return chain, []
     found, lots = stock_chain.fifo_cards(account_dir, {slot: stock_chain.Chain(chain.head, chain.bal, chain.val, chain.marked)},
                                          cards=cards)[slot]
@@ -284,7 +292,8 @@ def _same(seen: stock_replay.Seen, card: Card, has_change: bool) -> bool:
 
 def replay(account_dir, cards: stock_chain.Cards, slot, docdat, *, method: str, digits: int, standard: Decimal,
            mine: List[Tuple[stock_replay.Move, stock_chain.Chain]], back: bool, owed: bool,
-           now: Optional[stock_chain.Chain] = None, cascade: bool = False, values: Optional[Values] = None) -> Optional[Result]:
+           now: Optional[stock_chain.Chain] = None, cascade: bool = False, values: Optional[Values] = None,
+           moved: Iterable[Moved] = ()) -> Optional[Result]:
     """这条链重走一遍 → 要改的旧行与走完的链；不需要重走回 None；不能重走抛 :class:`Left`。
     ``values``：别的仓连带过来的调入行新货值（:func:`carry`）。
 
@@ -309,9 +318,20 @@ def replay(account_dir, cards: stock_chain.Cards, slot, docdat, *, method: str, 
         # 排到它们取的批前面——按日期次序重取，结果同 Express「重算结存」；手工存这样一张时回不回头没有样本，缺样本单 N7）
         earlier = _owed_from(account_dir, cards, slot, docdat, first_own, method=method, digits=digits,
                              lot=min(own_lots) if own_lots else "")
+    moved = list(moved)
+    if method == stock_chain.FIFO and old:
+        covered = _covered_by_a_count(old, _recounted(account_dir, cards, old, moved, method))
+        if covered:
+            more = _owed_from(account_dir, cards, slot, docdat, first_own, method=method, digits=digits, gone=covered)
+            earlier = sorted({card.number: card for card in [*earlier, *more]}.values(), key=lambda card: card.move.head)
     window = sorted([*earlier, *old], key=lambda card: card.move.head)
     if not window:
         _found({}, values)
+        if method == stock_chain.FIFO and owed and own_lots:
+            # 仓里欠着、今年却没有一张出库在等货：是年初就欠的。新的一批整批都在，不扣年初欠的数（真账里这样的仓第一批都记整批，12-30 审查）
+            seen, end, left = stock_replay.walk([move for move, _chain in mine], next(chain for move, chain in mine if move.head == first_own), [],
+                                                method=method, digits=digits, standard=standard)
+            return Result(end, left, {one.move.head: one for one in seen}, method=method)
         return None
     if len(window) > LIMIT:
         raise Left(WHY_LONG, f"{len(window)} rows")
@@ -332,6 +352,8 @@ def replay(account_dir, cards: stock_chain.Cards, slot, docdat, *, method: str, 
         chain0 = next(before for move, before in mine if move.head == first_own)
         chain0, lots0 = _lots_after(account_dir, cards, slot, chain0) if method == stock_chain.FIFO else (chain0, [])
     window, lots0 = _revalued(window, chain0, lots0, values, method, digits)
+    window, lots0 = _relotted(window, _recounted(account_dir, cards, window, moved, method), lots0, chain0)
+    sources = {card.number: card.source for card in window}
     seen, end, left = _walk(window, own_moves, chain0, lots0, method=method, digits=digits, standard=standard)
     result = Result(end, left, {}, method=method)
     for one in seen:
@@ -339,7 +361,7 @@ def replay(account_dir, cards: stock_chain.Cards, slot, docdat, *, method: str, 
         if card is None:
             result.own[one.move.head] = one
             continue
-        _diff(card, one, result, digits, has_change)
+        _diff(card, one, result, digits, has_change, sources.get(card.number, ""))
     _no_return_after_a_change(window, result)
     if result.transfers and not cascade:
         raise Left(WHY_KIND, "a transfer follows a row whose cost changed")
@@ -451,7 +473,15 @@ def replay_without(account_dir, cards: stock_chain.Cards, slot, gone: set, since
     window = [card for card in window if card.move.head >= lost[0].move.head]
     if method == stock_chain.FIFO and any(card.move.qty > 0 for card in lost):   # 拿掉的这一批补过前面卖超的出库：那几张也要退回
         window = [*_owed_from(account_dir, cards, slot, lost[0].raw["DOCDAT"], lost[0].move.head, method=method, digits=digits,
-                               gone=min(card.move.head for card in lost if card.move.qty > 0)), *window]
+                               gone={card.move.head for card in lost if card.move.qty > 0}), *window]
+    main = account_rules.main_location(account_dir)
+    moved = [(card.move.head, str(card.raw.get("LOCCOD") or "").strip() or main, -card.move.qty, Decimal(0)) for card in lost]
+    if method == stock_chain.FIFO:
+        after = [card for card in window if card.number not in gone and card.move.head > lost[0].move.head]
+        covered = _covered_by_a_count(after, _recounted(account_dir, cards, after, moved, method))
+        if covered:
+            more = _owed_from(account_dir, cards, slot, lost[0].raw["DOCDAT"], lost[0].move.head, method=method, digits=digits, gone=covered)
+            window = sorted({card.number: card for card in [*more, *window]}.values(), key=lambda card: card.move.head)
     kept = [card for card in window if card.number not in gone]
     if not kept:
         _found({}, values)
@@ -460,19 +490,43 @@ def replay_without(account_dir, cards: stock_chain.Cards, slot, gone: set, since
         raise Left(WHY_LONG, f"{len(window)} rows")
     has_change = all("VALCHG" in card.raw for card in window)
     by_number = {card.number: card for card in window}
-    chain, lots = _explained(account_dir, cards, slot, window, now, method=method, digits=digits, standard=standard)
+    try:
+        chain, lots = _explained(account_dir, cards, slot, window, now, method=method, digits=digits, standard=standard)
+    except Left:
+        chain, lots = _took_before_a_late_receipt(account_dir, cards, slot, window, lost, now, method=method, digits=digits, standard=standard)
     heads = {card.move.head for card in lost}
     if method == stock_chain.FIFO and chain.head in heads:   # 起点就在拿掉的这一批上、已经出过几件：跟不上
         raise Left(WHY_UNEXPLAINED, "the voided lot was in use before the first row")
     kept, lots = _revalued(kept, chain, [lot for lot in lots if lot.head not in heads], values, method, digits)
+    kept, lots = _relotted(kept, _recounted(account_dir, cards, kept, moved, method), lots, chain)
+    sources = {card.number: card.source for card in kept}
     seen, end, left = _walk(kept, [], chain, lots, method=method, digits=digits, standard=standard)
     result = Result(end, left, {}, method=method)
     for one in seen:
-        _diff(by_number[one.move.ref], one, result, digits, has_change)
+        _diff(by_number[one.move.ref], one, result, digits, has_change, sources.get(one.move.ref, ""))
     _no_return_after_a_change(kept, result)
     if result.transfers and not cascade:
         raise Left(WHY_KIND, "a transfer follows a row whose cost changed")
     return result
+
+
+def _took_before_a_late_receipt(account_dir, cards, slot, window: List[Card], lost: List[Card], now, *, method: str, digits: int,
+                                standard: Decimal) -> Tuple[stock_chain.Chain, List[stock_chain.Lot]]:
+    """先进先出：要拿掉的出库写完以后，才有人在 Express 手工补录日期排在中间的进货。那样存的时候不回头改旧出库，所以这张的成本按现在的卡走不出来；
+    作废它时 Express 从它那里起重取（12-26 真机 N7 r3）。它自己照「写的时候账上还没有后来那几批」走得出来、后面剩下的行也都走得出来，才重取。"""
+    rest = window[len(lost):]
+    if method != stock_chain.FIFO or window[:len(lost)] != lost or not rest or any(card.move.qty >= 0 for card in lost):
+        raise Left(WHY_UNEXPLAINED, lost[0].docnum)
+    chain, lots = _lots_after(account_dir, cards, slot, _recorded(window[0], method))
+    since = min(card.number for card in lost)
+    late = {row.head for row in cards.receipts({slot[0]})[slot[0]] if row.number + 1 > since}
+    seen, _end, _left = stock_replay.walk([card.move for card in lost], chain, [lot for lot in lots if lot.head not in late], method=method,
+                                          digits=digits, standard=standard)
+    by_number = {card.number: card for card in lost}
+    if not late or not all(_same(one, by_number[one.move.ref], "VALCHG" in lost[0].raw) for one in seen):
+        raise Left(WHY_UNEXPLAINED, lost[0].docnum)
+    _explained(account_dir, cards, slot, rest, now, method=method, digits=digits, standard=standard)
+    return chain, lots
 
 
 def replay_changed(account_dir, cards: stock_chain.Cards, slot, values: Values, since, *, method: str, digits: int,
@@ -487,7 +541,8 @@ def replay_changed(account_dir, cards: stock_chain.Cards, slot, values: Values, 
         _found({}, values)
     window = window[first:]
     if method == stock_chain.FIFO:   # 调入的这一批先补了前面卖超的出库：那几张的成本也跟着变，从欠货的第一张起
-        window = [*_owed_from(account_dir, cards, slot, window[0].raw["DOCDAT"], window[0].move.head, method=method, digits=digits), *window]
+        window = [*_owed_from(account_dir, cards, slot, window[0].raw["DOCDAT"], window[0].move.head, method=method, digits=digits,
+                               gone={window[0].move.head}), *window]
     if len(window) > LIMIT:
         raise Left(WHY_LONG, f"{len(window)} rows")
     has_change = all("VALCHG" in card.raw for card in window)
@@ -500,6 +555,149 @@ def replay_changed(account_dir, cards: stock_chain.Cards, slot, values: Values, 
         _diff(by_number[one.move.ref], one, result, digits, has_change)
     _no_return_after_a_change(fresh, result)
     return result
+
+
+def _covered_by_a_count(window: List[Card], after: List[Card]) -> set:
+    """差数要变的盘盈里，一进来就先补了前面卖超的那几批（行上记着自己、不足整批）：前面取过它的出库也要重走。"""
+    now = {card.number: card.move for card in after}
+    return {card.move.head for card in window if card.move.qty > 0 and now[card.number] != card.move and card.posopr == COUNT_GAIN
+            and _dec(card.raw.get("MREMBAL")) < card.move.qty}
+
+
+def _relotted(before: List[Card], after: List[Card], lots: List[stock_chain.Lot], start: stock_chain.Chain) -> Tuple[List[Card], List[stock_chain.Lot]]:
+    """盘点差数变了，已经从账上读来、还没轮到的那一批（盘盈）跟着换数量；不再是盘盈的拿掉。新翻成盘盈的由窗口里的行自己排进去。"""
+    now = {card.number: card.move for card in after}
+    changed = {card.move.head: now[card.number] for card in before if now[card.number] != card.move}
+    if start.head in changed and start.bal > 0:   # 起点正在出的就是这一批：前面出掉过几件跟不上
+        raise Left(WHY_UNEXPLAINED, "the lot of a count was in use before the first row")
+    kept = [lot._replace(head=changed[lot.head].head, qty=changed[lot.head].qty, value=changed[lot.head].value, price=changed[lot.head].price)
+            if lot.head in changed else lot for lot in lots if lot.head not in changed or changed[lot.head].qty > 0]
+    return after, kept
+
+
+def _held(account_dir, code: str, place: str) -> Tuple[Decimal, Optional[str]]:
+    """(账上此刻的结存, 数哪个仓的行)：没有分仓结存表的老账套看主档总结存、所有的行（实盘数记的也是总数）。"""
+    from .dbf_stock import _location_balances
+
+    found = _location_balances(account_dir, {(code, place)})
+    if stock_location._file(account_dir, stock_location.TABLE) is not None:
+        return found.get((code, place), Decimal(0)), place
+    table = stock_location._open(account_dir, "STMAS", dbf.READ_ONLY)
+    try:
+        return next((_dec(rec["TOTBAL"]) for rec in stock_location.rows_where(account_dir, table, "STMAS", "STKCOD", {code})
+                     if stock_location._text(rec, "STKCOD") == code), Decimal(0)), None
+    finally:
+        table.close()
+
+
+def _on_hand_before(account_dir, cards: stock_chain.Cards, card: Card, place: Optional[str], held: Decimal, method: str, digits: int) -> Decimal:
+    """这一行之前这个仓有多少：账上此刻的结存 ``held``，减去它自己与排在它后面的各行（含调拨、含正在作废的）。"""
+    code = str(card.raw.get("STKCOD") or "").strip()
+    since = read_cards(account_dir, cards, (code, place), card.raw["DOCDAT"], method=method, digits=digits)
+    return held - sum((_dec(one.raw.get("XTRNQTY")) * (1 if one.posopr in stock_location.SIGNED_POSOPR or one.posopr in stock_chain.RECEIPT_POSOPR else -1)
+                       for one in since if one.move.head >= card.move.head), Decimal(0))
+
+
+def _adds_up(account_dir, card: Card, before: Decimal, method: str) -> bool:
+    """这张盘点「之前的结存 + 差数」是不是实盘数。后来才分仓计价的，仓链与结存不是一个数，Express 照仓链算（12-29 真机 S10）。"""
+    counted = _dec(card.raw.get("PHYBAL"))
+    return _near(before + card.move.qty, counted) or method == stock_chain.AVERAGE and stock_chain.applies(account_dir) \
+        and _near(_dec(card.raw.get("MREMBAL")) + card.move.qty, counted)
+
+
+def count_adds_up(account_dir, docnum: str, code: str, loccod: str, seqnum: str) -> bool:
+    """这张盘点的这一行，差数与实盘数还对得上吗。前面的单让差数跟着变的一直对得上；有人在 Express 改过差数的对不上——Express 只改差数、实盘数不动
+    （12-30 真机 F9：-12 改成 -10，实盘仍记 3，重算结存又变回 -12）。"""
+    place, digits = loccod or account_rules.main_location(account_dir), price_digits.places(account_dir)
+    method = stock_chain.methods(account_dir, {code})[code]
+    held, place = _held(account_dir, code, place)
+    cards = stock_chain.Cards(account_dir)
+    day = min((day for day, posopr, _number in _moves_of(cards, code) if posopr in COUNTS), default=None)
+    if day is None:
+        return False
+    for card in read_cards(account_dir, cards, (code, place), day, method=method, digits=digits):
+        if card.docnum == docnum and str(card.raw.get("SEQNUM") or "").strip() == seqnum and card.posopr in COUNTS:
+            return card.raw.get("PHYBAL") is not None and _adds_up(account_dir, card, _on_hand_before(account_dir, cards, card, place, held, method, digits), method)
+    return False
+
+
+def _moves_of(cards: stock_chain.Cards, code: str):
+    cards.index_moves({code})
+    return cards._moves[code]
+
+
+def _new_difference(account_dir, cards, card: Card, place: str, owing: Decimal, method: str, digits: int) -> Optional[Decimal]:
+    """这张盘点的差数该是几；老版本 CC 没记实盘数、认不出差数从哪来的回 None（不动它）。
+
+    账上的差数本来就等于「实盘 − 排到它时的结存」的，照变动量改。不等于的（以前的 CC、Express 手工存，插单时都没让差数跟着变）：这一笔进来
+    正好对上了就不用改（作废当初插进来的那张）；还对不上的不重算、提示（12-30 审查：原来只按变动量推，作废后仓里少 1 个）。"""
+    was, counted = card.move.qty, card.raw.get("PHYBAL")
+    if counted is None:
+        return None
+    counted = _dec(counted)
+    held, place = _held(account_dir, str(card.raw.get("STKCOD") or "").strip(), place)
+    before = _on_hand_before(account_dir, cards, card, place, held, method, digits)
+    if _adds_up(account_dir, card, before, method):
+        return was - owing
+    if not counted and was > 0:
+        return None
+    if _near(before + owing + was, counted):
+        return was
+    raise Left(WHY_UNEXPLAINED, f"the count {card.docnum} does not add up to what was counted")
+
+
+def _recounted(account_dir, cards: stock_chain.Cards, window: List[Card], moved: Iterable[Moved], method: str) -> List[Card]:
+    """前面插进来（或作废拿掉）一张单，后面那张盘点的差数跟着变：盘点行记着实盘数（PHYBAL），差数 = 实盘 − 排到它时的结存，盘完仓里还是实盘那么多
+    （12-30 真机 E1–E9：领用、赊销都一样，同一天、隔一天都一样，分不分仓计价都一样；不分仓时手工存那一刻不改，重算结存才改，照重算后的）。
+    每个仓只有后面第一张盘点变，它把变动全吸收了，再往后的行不受影响。盘亏翻成盘盈的，按这个仓最近一次进货的单价（同盘点当天那样）；本来就是盘盈的
+    照它自己的单价（可能是人填的），翻成盘亏又翻回来的认留在 LUNITPR 上的那个。"""
+    from .dbf_stock import _lots
+
+    main, digits = account_rules.main_location(account_dir), price_digits.places(account_dir)
+    waiting, out, twice = sorted(moved), [], {(head[:8], place) for head, place, _qty, _price in moved if head[8:9] in COUNTS}
+    counts = [(card.move.head[:8], str(card.raw.get("LOCCOD") or "").strip() or main) for card in window if card.posopr in COUNTS]
+    owing: Dict[str, Decimal] = {}
+    received: Dict[str, Tuple[str, Decimal]] = {}   # 仓 → 本单带来的最近一批进货 (批号, 单价)
+    for card in sorted(window, key=lambda one: one.move.head):
+        while waiting and waiting[0][0] < card.move.head:
+            head, place, qty, price = waiting.pop(0)
+            owing[place] = owing.get(place, Decimal(0)) + qty
+            if qty > 0 and head[8:9] == PURCHASE:
+                received[place] = (head, price)
+        place = str(card.raw.get("LOCCOD") or "").strip() or main
+        qty = None
+        if card.posopr in COUNTS and owing.get(place):
+            if (card.move.head[:8], place) in twice:   # 同一天同一仓盘了两次：盈排在亏前面，Express 重算后以哪张为准没有样本
+                raise Left(WHY_KIND, f"another count of the same day before {card.docnum}")
+            code = str(card.raw.get("STKCOD") or "").strip()
+            qty = _new_difference(account_dir, cards, card, place, owing[place], method, digits)
+        if qty is not None and qty == card.move.qty:
+            owing.pop(place)
+        elif qty is not None:
+            if (qty >= 0) != (card.posopr == COUNT_GAIN) and counts.count((card.move.head[:8], place)) > 1:   # 翻了盈亏，两张的先后跟着换
+                raise Left(WHY_KIND, f"another count of the same day as {card.docnum}")
+            stocked = _dec(card.raw.get("MREMBAL")) + sum(owing.values()) > 0   # 排到这张盘点时，链上还有没有货
+            owing.pop(place)
+            posopr, value, price, source = COUNT_LOSS, Decimal(0), Decimal(0), ""
+            own = card.move.price if card.move.qty > 0 else _dec(card.raw.get("LUNITPR")) if _dec(card.raw.get("LOTBAL")) > 0 else Decimal(0)
+            if card.posopr == COUNT_GAIN and not card.move.qty:
+                own = own or _dec(card.raw.get("XUNITPR"))
+            if qty >= 0 and (own or card.move.qty > 0):
+                posopr, price, source = COUNT_GAIN, own, str(card.raw.get("RDOCNUM") or "").rstrip()
+                value = _q2(qty * price)
+            elif qty >= 0:
+                posopr, found = COUNT_GAIN, _lots(account_dir, {(code, place)}, card.raw["DOCDAT"]).get((code, place))
+                if not found and method == stock_chain.AVERAGE and stocked:   # 没有进货行可挂：按均价，就是这一行原来的单价；货已取光的没有均价，按 0（写盘点时也这样）
+                    price = _dec(card.raw.get("XUNITPR"))
+                price, source = (found[0], f"{found[1]:<12}{found[2]}") if found else (price, source)
+                if place in received and (not found or received[place][0][:8] >= f"{found[3]:%Y%m%d}"):
+                    price, source = received[place][1], received[place][0][9:]
+                price = price_digits.rounded(price, digits)
+                value = _q2(qty * price)
+            head = stock_chain.lot_id(card.raw["DOCDAT"], posopr, card.raw.get("DOCNUM") or "", card.raw.get("SEQNUM") or "")
+            card = Card(card.number, card.raw, replace(card.move, head=head, qty=qty, value=value, price=price), source)
+        out.append(card)
+    return out
 
 
 def _line_key(card: Card) -> Tuple[str, int]:
@@ -590,7 +788,7 @@ def _no_circle(hops: List[Tuple[Any, str, str]]) -> None:
 
 
 def _owed_from(account_dir, cards, slot, docdat, first_own: str, *, method: str, digits: int, lot: str = "",
-               gone: str = "") -> List[Card]:
+               gone: Iterable[str] = ()) -> List[Card]:
     """先进先出：从此刻往回，连着欠货的那几张出库（最早的一张在前）。往回按月取，取到不欠货的一行为止。"""
     out: List[Card] = []
     upto = docdat + _dt.timedelta(days=1)   # 单据当天排在本单之前的也看
@@ -611,7 +809,7 @@ def _owed_from(account_dir, cards, slot, docdat, first_own: str, *, method: str,
     raise Left(WHY_LONG, "issues waiting for stock")
 
 
-def _diff(card: Card, seen: stock_replay.Seen, result: Result, digits: int, has_change: bool) -> None:
+def _diff(card: Card, seen: stock_replay.Seen, result: Result, digits: int, has_change: bool, by_source: str = "") -> None:
     """这一行重走后与账上不同的地方 → 记进结果；还不会改的行型抛 :class:`Left`。"""
     raw, posopr = card.raw, card.posopr
     swap: Dict[str, Tuple[Any, Any]] = {}
@@ -629,16 +827,47 @@ def _diff(card: Card, seen: stock_replay.Seen, result: Result, digits: int, has_
     if not _first_lot(seen, raw):
         put("MREMBAL", seen.before.bal)
         put("MREMVAL", seen.before.val)
-        put("MLOTNUM", seen.head)
+        if not (seen.blank and seen.head and not str(raw.get("MLOTNUM") or "").strip()):   # 空着的不改成「-」：头一张欠货的就是空着的
+            put("MLOTNUM", seen.head)
     loc = str(raw.get("LOCCOD") or "").strip()
-    if seen.move.qty < 0:
+    was = _dec(raw.get("XTRNQTY"))
+    if posopr in COUNTS and seen.move.qty != was:   # 差数跟着变了（:func:`_recounted`）
+        qty, gain = seen.move.qty, seen.move.qty >= 0
+        value = seen.move.value if gain else -seen.cost
+        # 盘盈补回负结存时差额并进对方科目那一行（12-26 真机 B23）：凭证与货值都按「货值 + 差额」走
+        old_value = _dec(raw.get("XTRNVAL")) + (_dec(raw.get("VALCHG")) if has_change else Decimal(0))
+        trade = qty * _dec(raw.get("TRNQTY")) / was if was else qty
+        unit = seen.move.price if gain else price_digits.rounded(seen.cost / -qty, digits)
+        put("POSOPR", COUNT_GAIN if gain else COUNT_LOSS)
+        put("XTRNQTY", qty)
+        put("TRNQTY", trade)
+        put("XTRNVAL", value)
+        put("TRNVAL", value)
+        put("XUNITPR", unit)
+        put("UNITPR", price_digits.rounded(unit * qty / trade, digits) if trade else unit)
+        put("RDOCNUM", by_source)
+        if gain:   # 盘盈行的 NETVAL 是货值；翻成盘亏时留着原数（12-30 真机 E9b、F5b、F5d）
+            put("NETVAL", value)
+        # 这一批自己记着数量的跟着改，翻成盘亏时留着原数。盘亏翻成盘盈的：先进先出记上这一批（12-30 真机 F5），平均成本不记（E9）
+        if gain and (_dec(raw.get("LOTBAL")) > 0 or result.method == stock_chain.FIFO):
+            put("LOTBAL", qty)
+            put("LOTVAL", value)
+            put("LUNITPR", unit)
+        if seen.change and not has_change:
+            raise Left(WHY_KIND, "a count that makes up a shortage changes")
+        put("VALCHG", seen.change)
+        new_value = value + seen.change
+        result.costs.append((card, -old_value, -new_value))
+        result.worth.append((raw["DOCDAT"], loc, new_value - old_value))
+        result.shifts.append((raw["DOCDAT"], loc, qty - was))
+    elif seen.move.qty < 0:
         old_cost = abs(_dec(raw.get("XTRNVAL")))
         if not _near(old_cost, seen.cost):
             supplier = posopr == SUPPLIER_RETURN and result.method == stock_chain.AVERAGE   # 先进先出的退供应商没有样本
             if posopr not in COST_SEQIT and posopr != TRANSFER_OUT and not supplier:
                 raise Left(WHY_KIND, f"POSOPR {posopr}")
             qty, trade = -seen.move.qty, abs(_dec(raw.get("TRNQTY")))
-            sign = -1 if _dec(raw.get("XTRNVAL")) < 0 else 1   # 调减的货值在表里带负号（真机 JU0000001：-100 → -250）
+            sign = -1 if min(_dec(raw.get("XTRNVAL")), _dec(raw.get("XTRNQTY"))) < 0 else 1   # 调减、盘亏在表里带负号（真机 JU0000001：-100 → -250）；货值成过 0 的看数量
             put("XTRNVAL", sign * seen.cost)
             put("XUNITPR", price_digits.rounded(seen.cost / qty, digits) if qty else Decimal(0))
             if supplier:   # UNITPR / TRNVAL 是退给供应商的价，不动；LOTVAL 记退的货值，LUNITPR 记与它的差额（真机 GRb：250 − 400 = -150）
@@ -687,10 +916,15 @@ def _diff(card: Card, seen: stock_replay.Seen, result: Result, digits: int, has_
 # ── 凭证 ──────────────────────────────────────────────────────────────────────
 
 
-def _journal(account_dir, vouchers) -> Dict[str, List[Tuple[int, dict]]]:
-    """这几张凭证的未删分录行：凭证号 → [(行号, 行)]。按 VOUCHER 索引只读这几行，用不了索引整表读。"""
+def _journal(account_dir, vouchers, view=None) -> Dict[str, List[Tuple[int, dict]]]:
+    """这几张凭证的未删分录行：凭证号 → [(行号, 行)]。按 VOUCHER 索引只读这几行，用不了索引整表读。``view``：连同记录器里已记的改动一起看
+    （``stock_settle.View``）。"""
     path = stock_location._file(account_dir, "GLJNLIT")
     out: Dict[str, List[Tuple[int, dict]]] = {voucher: [] for voucher in vouchers}
+    if view is not None and path is not None and vouchers:
+        for number, row in view.rows("GLJNLIT", "VOUCHER", vouchers).items():
+            out[str(row["VOUCHER"] or "").strip()].append((number, row))
+        return out
     if path is None or not vouchers:
         return out
     table = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
@@ -720,7 +954,8 @@ def _line(lines, seqit: str, side: str, account: str = "", text: str = "") -> Op
     return hits[0] if len(hits) == 1 else None
 
 
-def journal_plan(account_dir, results: Dict[tuple, Result], accounts: Dict[str, Tuple[str, str]], fallback: str) -> List[Tuple[int, dict, Optional[Decimal]]]:
+def journal_plan(account_dir, results: Dict[tuple, Result], accounts: Dict[str, Tuple[str, str]], fallback: str,
+                 view=None) -> List[Tuple[int, dict, Optional[Decimal]]]:
     """旧单凭证该怎么改 → [(行号, 行, 新金额；None = 打删除标记)]，不记。``accounts``：存货 → (存货科目, 成本科目)。
     找不到该改的行抛 :class:`Left`（带是哪张凭证；调用方把用到它的链去掉再算）。"""
     deltas: Dict[Tuple[str, str, str, str], Decimal] = {}   # (凭证, SEQIT, 借贷, 科目) → 金额加多少；同一行几件货的差额先合起来
@@ -729,6 +964,7 @@ def journal_plan(account_dir, results: Dict[tuple, Result], accounts: Dict[str, 
     cards: Dict[Tuple[str, str, str, str], Card] = {}
     stocks: set = set()                                     # deltas 里哪几个键是存货那一边
     net: Dict[Tuple[str, str, str], Decimal] = {}           # (凭证, SEQIT, 科目) → 这个科目的净额变多少（借正贷负）；见 NETTED
+    netted: Dict[str, List[Tuple[Card, Decimal]]] = {}      # 同上：凭证 → 改到的各行与原来的成本
     supplier: Dict[Tuple[str, str, str], Decimal] = {}      # 退供应商：(凭证, 存货科目, 成本科目) → 成本变多少
     refills: Dict[str, Dict[str, Decimal]] = {}             # 调入补回负结存：调拨单 → {科目: 净额变多少（借正贷负）}
     before: Dict[str, Decimal] = {}                         # 同上：调拨单 → 原来记着多少差额（绝对值合计）
@@ -745,6 +981,7 @@ def journal_plan(account_dir, results: Dict[tuple, Result], accounts: Dict[str, 
                 # 一张单里可以有增有减、几件货同一个科目：凭证每个科目只有一行净额。按「凭证 + 科目」带符号合起来（借正贷负）再落一次
                 if not expense or expense == inventory:
                     raise Left(WHY_VOUCHER, f"{card.docnum} has no other account", card.docnum)
+                netted.setdefault(card.docnum, []).append((card, old))
                 for account, signed in ((expense, new - old), (inventory, old - new)):
                     net[(card.docnum, debit, account)] = net.get((card.docnum, debit, account), Decimal(0)) + signed
                 continue
@@ -763,8 +1000,11 @@ def journal_plan(account_dir, results: Dict[tuple, Result], accounts: Dict[str, 
                 rows[card.docnum] = card.raw
                 continue
             adjust[(card.docnum, inventory, cost)] = adjust.get((card.docnum, inventory, cost), Decimal(0)) + new - old
+    from .dbf_stock import _perpetual
+
+    kept_by_count = not _perpetual(account_dir)   # 定期盘存的账套：出库不记成本凭证，没有该改的行就是对的
     books = _journal(account_dir, {key[0] for key in deltas} | {key[0] for key in adjust} | {key[0] for key in net}
-                     | {key[0] for key in supplier} | set(refills))
+                     | {key[0] for key in supplier} | set(refills), *((view,) if view is not None else ()))
     planned: List[Tuple[Any, dict, Optional[Decimal]]] = []
     missing: Dict[str, list] = {}
     # 几个键可能落到同一行（两件货科目不同、凭证里却合在一行）：先认出各是哪一行，按行把差额合起来，一行只改一次
@@ -775,6 +1015,8 @@ def journal_plan(account_dir, results: Dict[tuple, Result], accounts: Dict[str, 
             continue
         # 存货科目不能记账时写入的是默认存货科目（``fallback``）：这个科目也算对得上
         hit = _line(books[voucher], seqit, side, account) or (_line(books[voucher], seqit, side, fallback) if key in stocks else None)
+        if hit is None and kept_by_count:
+            continue
         if hit is None and delta > 0 and not olds[key] and account and not any(
                 str(row.get("SEQIT") or "").strip() == seqit and str(row.get("TRNTYP") or "").strip() == side for _n, row in books[voucher]):
             # 原来成本是 0、凭证里本来就没有成本行：照 Express 补出来（下面按凭证凑齐借贷）
@@ -783,41 +1025,63 @@ def journal_plan(account_dir, results: Dict[tuple, Result], accounts: Dict[str, 
         if hit is None or hit[1].get("AMOUNT") is None:   # 金额是空白的行（作废过的凭证）不改
             raise Left(WHY_VOUCHER, f"{voucher} {seqit}/{side}", voucher)
         lines[hit[0]] = (voucher, hit[1], lines.get(hit[0], (voucher, hit[1], Decimal(0)))[2] + delta)
-    planned += _new_lines(account_dir, missing, books)
+    planned += _new_lines(account_dir, missing, books, view)
     planned += _supplier_lines(account_dir, supplier, books, fallback)
     for voucher, moved in refills.items():
-        planned += _refill_lines(account_dir, voucher, rows[voucher], moved, books[voucher], before[voucher])
+        planned += _refill_lines(account_dir, voucher, rows[voucher], moved, books[voucher], before[voucher], view)
     amounts: Dict[str, Dict[int, Decimal]] = {}
     for number, (voucher, row, delta) in lines.items():
         amount = _q2(_dec(row.get("AMOUNT")) + delta)
         if amount < 0:   # 翻成负数的不改
             raise Left(WHY_VOUCHER, f"{voucher} line {number} would be {amount}", voucher)
         amounts.setdefault(voucher, {})[number] = amount
+    counted = {voucher for voucher, found in netted.items() if all(card.posopr in COUNTS for card, _old in found)}
+    revived = {}
+    for voucher in netted:
+        change = {account: delta for (one, _seqit, account), delta in net.items() if one == voucher}
+        if not kept_by_count and not books[voucher] and not _has_head(account_dir, voucher, view) and _never_had(account_dir, voucher, change, view):
+            revived[voucher] = change
+    for voucher, change in revived.items():
+        planned += _new_netted_voucher(account_dir, netted[voucher][0][0], change, view)
+    turned: Dict[int, str] = {}   # 要换借贷方向的行
     for (voucher, seqit, account), delta in net.items():
-        if not _q2(delta):
+        if not _q2(delta) or voucher in revived:
             continue
         hits = [(number, row) for number, row in books[voucher]
                 if str(row.get("SEQIT") or "").strip() == seqit and str(row.get("ACCNUM") or "").strip() == account]
+        if not hits and kept_by_count:
+            continue
+        if not hits and voucher in counted and books[voucher]:
+            # 差数刚好变成 0 时这个科目的行删掉了、凭证里还有别的货的行：又有了就另补一行，不复用删掉的
+            from . import dbf_writer
+            like = books[voucher][0][1]
+            planned.append(("GLJNLIT", dbf_writer._gl_line(voucher, seqit, like.get("VOUDAT"), account, str(like.get("DESCRP") or "").rstrip(),
+                                                           S.TRNTYP_DEBIT if delta > 0 else S.TRNTYP_CREDIT, abs(_q2(delta)), str(like.get("DEPCOD") or "").strip(),
+                                                           dbf_writer._department_accounts(account_dir)), None))
+            continue
         if len(hits) != 1 or hits[0][1].get("AMOUNT") is None:   # 没有这个科目的行（净额原来刚好 0）、有几行、金额空白：不改
             raise Left(WHY_VOUCHER, f"{voucher} {seqit}/{account}", voucher)
         number, row = hits[0]
         was = _dec(row.get("AMOUNT")) * (1 if str(row.get("TRNTYP") or "").strip() == S.TRNTYP_DEBIT else -1)
         now = _q2(was + delta)
-        if now and (now > 0) != (was > 0):   # 净额要从一边翻到另一边：Express 怎么写没有样本，不改
+        if now and (now > 0) != (was > 0) and voucher in counted:   # 盘亏翻成盘盈：原来那两行借贷对调（12-29 真机 S10 乙、12-30 E9）
+            turned[number] = S.TRNTYP_DEBIT if now > 0 else S.TRNTYP_CREDIT
+        elif now and (now > 0) != (was > 0):   # 净额要从一边翻到另一边：Express 怎么写没有样本，不改
             raise Left(WHY_VOUCHER, f"{voucher} {account} would turn from {was} to {now}", voucher)
         amounts.setdefault(voucher, {})[number] = abs(now)
-    issues = {key[0] for key, card in cards.items() if card.posopr == ISSUE}
+    issues = {key[0] for key, card in cards.items() if card.posopr == ISSUE} | set(netted)
     for voucher, found in amounts.items():
         live = {number for number, _row in books[voucher]}
         if voucher in issues and set(found) == live and not any(found.values()):
-            # 领用的成本回到 0、整张凭证都成了 0：Express 把凭证单头与分录行打删除标记（12-26 真机 N3 q3，金额留着）
-            head = _head_number(account_dir, voucher)
+            # 领用、调减、盘亏的成本回到 0、整张凭证都成了 0：Express 把凭证单头与分录行打删除标记（12-26 真机 N3 q3；12-29 真机 S9 的
+            # JU0000001、TK0000008，金额留着）
+            head = _head_number(account_dir, voucher, view)
             if head is None:
                 raise Left(WHY_VOUCHER, f"{voucher} has no voucher head", voucher)
             planned.append(("GLJNL!", {"number": head}, None))
             planned += [(number, row, None) for number, row in books[voucher]]
         else:   # 销货等：减到 0 的成本行打删除标记、金额留着，凭证别的行不动（12-26 真机 P/t2：SEQIT 8、9 两行）
-            planned += [(number, row, found[number] or None) for number, row in books[voucher] if number in found]
+            planned += [(number, {**row, SIDE: turned.get(number)}, found[number] or None) for number, row in books[voucher] if number in found]
     for (voucher, inventory, cost), delta in adjust.items():
         if not delta:
             continue
@@ -914,7 +1178,7 @@ def refill_voucher(account_dir, voucher: str, day, moved: Dict[str, Decimal], de
               for account, signed in lines)]
 
 
-def _refill_lines(account_dir, voucher: str, raw: dict, moved: Dict[str, Decimal], lines, before: Decimal) -> list:
+def _refill_lines(account_dir, voucher: str, raw: dict, moved: Dict[str, Decimal], lines, before: Decimal, view=None) -> list:
     """旧调拨的差额变了（12-27 真机 RLb）：没了——单头与各行都打删除标记、金额留着；又有了——另建一整张，不复用删掉的；
     变多变少改原行的金额（推的）。``raw``：调入那一行；``before``：原来记着多少差额。定期盘存的账套没有这张凭证。"""
     from .dbf_stock import _perpetual
@@ -929,11 +1193,11 @@ def _refill_lines(account_dir, voucher: str, raw: dict, moved: Dict[str, Decimal
     if not held:
         if not _perpetual(account_dir):
             return []
-        if before or _has_head(account_dir, voucher):   # 记着差额却没有凭证（人删过）、有单头没有分录：不知道凭证该是什么样
+        if before or _has_head(account_dir, voucher, view):   # 记着差额却没有凭证（人删过）、有单头没有分录：不知道凭证该是什么样
             raise Left(WHY_VOUCHER, f"{voucher} has no voucher for its cost change", voucher)
         return [(table, row, None) for table, row in refill_voucher(account_dir, voucher, raw["DOCDAT"], now, str(raw.get("DEPCOD") or "").strip())]
     if not any(now.values()):
-        head = _head_number(account_dir, voucher)
+        head = _head_number(account_dir, voucher, view)
         if head is None:
             raise Left(WHY_VOUCHER, f"{voucher} has no voucher head", voucher)
         return [("GLJNL!", {"number": head}, None), *((number, row, None) for number, row, _was in held.values())]
@@ -942,7 +1206,46 @@ def _refill_lines(account_dir, voucher: str, raw: dict, moved: Dict[str, Decimal
     return [(held[account][0], held[account][1], abs(value)) for account, value in now.items() if value != held[account][2]]
 
 
-def _new_lines(account_dir, missing: Dict[str, list], books) -> list:
+def _department(account_dir, docnum: str, view=None) -> Optional[str]:
+    """库存单单头上的部门：凭证行跟它走（原生 100%；盘点的明细行上部门空着）。没有单头、没有这一栏：None。"""
+    if stock_location._file(account_dir, "STTRN") is None:
+        return None
+    if view is not None:
+        if "DEPCOD" not in view.fields("STTRN"):
+            return None
+        return next((str(row.get("DEPCOD") or "").strip() for row in view.rows("STTRN", "DOCNUM", {docnum}, ("DOCNUM", "DEPCOD")).values()), None)
+    table = stock_location._open(account_dir, "STTRN", dbf.READ_ONLY)
+    try:
+        if "DEPCOD" not in {name.upper() for name in table.field_names}:
+            return None
+        return next((stock_location._text(rec, "DEPCOD") for rec in stock_location.rows_where(account_dir, table, "STTRN", "DOCNUM", {docnum})
+                     if stock_location._text(rec, "DOCNUM") == docnum), None)
+    finally:
+        table.close()
+
+
+def _new_netted_voucher(account_dir, card: Card, moved: Dict[str, Decimal], view=None) -> list:
+    """成本回到 0 时整张凭证删掉的调整单、盘点单又有了成本（作废了排在它前面、把货取光的那张领用）：Express 另建一整张——单头与各科目一行，贷方在前，
+    不复用删掉的（12-29 真机 S9 r3 / r6：日记账 00、日期照原单、SEQIT 1、摘要「ปรับปรุงสินค้า + 单号」，盘点单也是这一句）。"""
+    from . import dbf_stock, dbf_writer
+
+    voucher, day = card.docnum, card.raw["DOCDAT"]
+    depcod = _department(account_dir, voucher, view)
+    if depcod is None:
+        depcod = str(card.raw.get("DEPCOD") or "").strip()
+    text, today = f"{dbf_stock._DESCRIPTION[dbf_stock.ADJUST]} {voucher}", _dt.date.today()
+    departmental = dbf_writer._department_accounts(account_dir)
+    lines = sorted(((account, _q2(signed)) for account, signed in moved.items() if _q2(signed)), key=lambda one: one[1])
+    if not lines:
+        return []
+    return [("GLJNL", {"JNLTYP": dbf_stock.GENERAL_JOURNAL, "VOUDAT": day, "VOUCHER": voucher, "DESCRP": text, "TRNSTAT": "P",
+                       "DOCSTAT": "N", "CREBY": S.PEARNLY_USERID, "CREDAT": today, "USERID": S.PEARNLY_USERID, "CHGDAT": today}, None),
+            *(("GLJNLIT", dbf_writer._gl_line(voucher, COST_SEQIT.get(card.posopr, ("1", "1"))[0], day, account, text,
+                                              S.TRNTYP_DEBIT if signed > 0 else S.TRNTYP_CREDIT, abs(signed), depcod, departmental), None)
+              for account, signed in lines)]
+
+
+def _new_lines(account_dir, missing: Dict[str, list], books, view=None) -> list:
     """原来成本是 0 的旧单重走后有了成本：凭证里补出成本那一对分录 → ``[("GLJNL" / "GLJNLIT", 行, None)]``。
 
     领用（12-26 真机第 3 组补测 z0 → z1：结存 0 时出库没有凭证，补录进货后 Express 新建凭证单头与借贷两行，日记账 00、摘要
@@ -959,7 +1262,7 @@ def _new_lines(account_dir, missing: Dict[str, list], books) -> list:
         if debit != credit or card.posopr not in (ISSUE, SALE):
             raise Left(WHY_VOUCHER, f"{voucher} has no cost lines", voucher)
         if card.posopr == ISSUE:
-            if books[voucher] or _has_head(account_dir, voucher):
+            if books[voucher] or _has_head(account_dir, voucher, view):
                 raise Left(WHY_VOUCHER, f"{voucher} has a voucher without cost lines", voucher)
             day, depcod = card.raw["DOCDAT"], str(card.raw.get("DEPCOD") or "").strip()
             text = f"{dbf_stock._DESCRIPTION[dbf_stock.ISSUE]} {voucher}"
@@ -979,8 +1282,10 @@ def _new_lines(account_dir, missing: Dict[str, list], books) -> list:
     return out
 
 
-def _head_number(account_dir, voucher: str) -> Optional[int]:
+def _head_number(account_dir, voucher: str, view=None) -> Optional[int]:
     """这张凭证在 GLJNL 里的单头（未删）的行号；没有回 None。"""
+    if view is not None:
+        return next(iter(view.rows("GLJNL", "VOUCHER", {voucher}, ("VOUCHER",))), None)
     table = stock_location._open(account_dir, "GLJNL", dbf.READ_ONLY)
     if table is None:
         return None
@@ -991,8 +1296,66 @@ def _head_number(account_dir, voucher: str) -> Optional[int]:
         table.close()
 
 
-def _has_head(account_dir, voucher: str) -> bool:
-    return _head_number(account_dir, voucher) is not None
+def _net_of(account_dir, voucher: str, view=None) -> Optional[Dict[str, Decimal]]:
+    """这张库存单各行加起来，每个科目的净额（借正贷负）。``view``：连本次已记的改动一起看，不给就看盘上的。科目组没配好的认不出来，回 None。"""
+    from . import stock_sale
+
+    names = ("STKCOD", "POSOPR", "XTRNVAL", "VALCHG", "ACCNUMDR", "ACCNUMCR")
+
+    def read(table: str, by: str, values, only) -> List[dict]:
+        if view is not None:
+            return list(view.rows(table, by, values, only).values())
+        opened = stock_location._open(account_dir, table, dbf.READ_ONLY)
+        try:
+            have = [name for name in only if name in {one.upper() for one in opened.field_names}]
+            return [{name: rec[name] for name in have} for rec in stock_location.rows_where(account_dir, opened, table, by, set(values))
+                    if stock_location._text(rec, by) in values]
+        finally:
+            opened.close()
+
+    rows = read("STCRD", "DOCNUM", {voucher}, names)
+    groups = {str(row["STKCOD"] or "").strip(): str(row["ACCCOD"] or "").strip()
+              for row in read("STMAS", "STKCOD", {str(row["STKCOD"] or "").strip() for row in rows}, ("STKCOD", "ACCCOD"))}
+    net: Dict[str, Decimal] = {}
+    for row in rows:
+        if not _dec(row["XTRNVAL"]) and not _dec(row.get("VALCHG")):
+            continue
+        try:
+            inventory, cost = stock_sale.stock_accounts(account_dir, groups.get(str(row["STKCOD"] or "").strip(), ""))
+        except stock_sale.StockItemNotFound:
+            return None
+        posopr = str(row["POSOPR"] or "").strip()
+        counter = str(row.get(_COUNTER.get(posopr, "")) or "").strip() or cost
+        sign, value, change = -1 if posopr == ISSUE else 1, _dec(row["XTRNVAL"]), _dec(row.get("VALCHG"))
+        for account, signed in ((inventory, sign * value + change), (counter, -sign * value), (cost, -change)):
+            net[account] = net.get(account, Decimal(0)) + signed
+    return net
+
+
+def _never_had(account_dir, voucher: str, moved: Dict[str, Decimal], view=None) -> bool:
+    """现在没有凭证的这张库存单，是不是本来就不该有（成本 0、有增有减抵掉了、货值被补回负结存的差额吃掉了），不是人删的 → 可以照 ``moved`` 新建一张。
+    逐个科目看：对方是别的科目、几件货的存货科目不同时，整张合计是 0 照样有凭证。
+
+    ``moved``：这一步各科目的净额变多少。提交前整件重算时（给了 ``view``）前面的写路可能已经把它改成 0、凭证打了删除标记，要看的是那以后、这一步以前的样子。"""
+    try:
+        return _nothing_before(account_dir, voucher, moved, view)
+    except Left:   # 有一行的数读不出来：认不出来，不新建
+        return False
+
+
+def _nothing_before(account_dir, voucher: str, moved: Dict[str, Decimal], view) -> bool:
+    disk = _net_of(account_dir, voucher)
+    empty = disk is not None and not any(_q2(value) for value in disk.values())
+    if view is None:
+        return empty
+    if not empty and _head_number(account_dir, voucher) is None:   # 盘上记着成本却没有凭证：人删的
+        return False
+    now = _net_of(account_dir, voucher, view)
+    return now is not None and not any(_q2(now.get(account, Decimal(0)) - moved.get(account, Decimal(0))) for account in {*now, *moved})
+
+
+def _has_head(account_dir, voucher: str, view=None) -> bool:
+    return _head_number(account_dir, voucher, view) is not None
 
 
 def journal_record(account_dir, planned, *, rec) -> List[dict]:
@@ -1025,7 +1388,8 @@ def journal_record(account_dir, planned, *, rec) -> List[dict]:
         else:
             # 凭证号一并比对：读到之后这一行被换成别的单就撞上、整笔撤回
             rec.swap("GLJNLIT", number, {"AMOUNT": (row.get("AMOUNT"), float(amount)), "VOUCHER": (row.get("VOUCHER"), row.get("VOUCHER")),
-                                         **({"TRNTYP": (row.get("TRNTYP"), S.TRNTYP_DEBIT)} if str(row.get("SEQIT") or "").strip() == S.SEQIT["purchase"]
+                                         **({"TRNTYP": (row.get("TRNTYP"), row[SIDE])} if row.get(SIDE) else {}),
+                                         **({"TRNTYP": (row.get("TRNTYP"), S.TRNTYP_DEBIT)} if SIDE not in row and str(row.get("SEQIT") or "").strip() == S.SEQIT["purchase"]
                                             and str(row.get("TRNTYP") or "").strip() == S.TRNTYP_CREDIT else {})})
         touched.append({"ACCNUM": row.get("ACCNUM"), "DEPCOD": row.get("DEPCOD"), "VOUDAT": row.get("VOUDAT")})
     return touched
@@ -1049,6 +1413,68 @@ def groups(account_dir, codes) -> Dict[str, str]:
     return out
 
 
+def recount_after_transfer(account_dir, docdat, moved: Dict[str, List[Moved]], *, rec) -> Tuple[list, List[dict]]:
+    """不分仓计价的账套写（或作废）调拨：调拨不走成本链，可两个仓的结存变了，后面那张盘点的差数照样跟着变（:func:`_recounted`）。
+    ``moved``：存货 → 调出、调入各行（作废的数量反号）→ (各仓结存与当期货值的增减, 改到的旧凭证分录)。后面没有盘点的什么都不动。"""
+    from . import fiscal_period, stock_costing, stock_sale
+
+    cards, digits, results = stock_chain.Cards(account_dir), price_digits.places(account_dir), {}
+    methods, masters = stock_chain.methods(account_dir, moved), stock_costing._read_masters(account_dir, moved)
+    marked, accounts = set(), {}
+    heads = stock_costing.lot_heads(account_dir, moved, marked)
+    main, calendar = account_rules.main_location(account_dir), fiscal_period.load(account_dir)
+    for code, rows in moved.items():
+        slot, how, first = (code, None), {"method": methods[code], "digits": digits}, min(row[0] for row in rows)
+        try:
+            window = [card for card in read_cards(account_dir, cards, slot, docdat, **how) if card.move.head > first]
+            after = _recounted(account_dir, cards, window, rows, methods[code])
+            if all(new.move == old.move for new, old in zip(after, sorted(window, key=lambda one: one.move.head))):
+                continue
+            covered = _covered_by_a_count(window, after) if methods[code] == stock_chain.FIFO else set()
+            if covered:
+                window = [*_owed_from(account_dir, cards, slot, docdat, first, gone=covered, **how), *window]
+                after = _recounted(account_dir, cards, window, rows, methods[code])
+            master, standard = masters[code], masters[code]["standard"]
+            now = stock_chain.Chain(heads.get(code, ""), master["mrembal"], master["mremval"], code in marked, held=master["totbal"])
+            chain, lots = _explained(account_dir, cards, slot, window, now, standard=standard, **how)
+            after, lots = _relotted(window, after, lots, chain)
+            seen, end, left = _walk(after, [], chain, lots, standard=standard, **how)
+            result = Result(end, left, {}, method=methods[code])
+            by_number, has_change = {card.number: card for card in after}, all("VALCHG" in card.raw for card in window)
+            for one in seen:
+                _diff(by_number[one.move.ref], one, result, digits, has_change, by_number[one.move.ref].source)
+            _no_return_after_a_change(after, result)
+            if result.transfers or any(value and (calendar is None or calendar.locate(day) is None) for day, _loc, value in [*result.worth, *result.shifts]):
+                raise Left(WHY_PERIOD, code)
+            accounts[code] = stock_sale.stock_accounts(account_dir, groups(account_dir, {code}).get(code, ""))
+            results[slot] = result
+        except (Left, stock_sale.StockItemNotFound) as left:
+            log.warning("count after a transfer of %s not changed from %s: %s", code, docdat, left)
+            note_left(rec, code, docdat, getattr(left, "why", WHY_VOUCHER))
+    planned: list = []
+    while results:   # 几件货落在同一张盘点的凭证上：合起来算一次（12-30 审查：逐件算时后一件盖掉前一件）
+        try:
+            planned = journal_plan(account_dir, results, accounts, account_rules.default_account(account_dir, "ACCNUM04"))
+            break
+        except Left as left:
+            for slot in [slot for slot, result in results.items() if not left.voucher or left.voucher in vouchers_of(result)] or list(results):
+                log.warning("count after a transfer of %s not changed from %s: %s", slot[0], docdat, left)
+                note_left(rec, slot[0], docdat, left.why)
+                del results[slot]
+    moves, entries = [], journal_record(account_dir, planned, rec=rec) if results else []
+    for (code, _place), result in results.items():
+        record_cards({(code, None): result}, rec=rec)
+        moves += [stock_location.Move(code, loc or main, qty, value, day, stock_location.KIND_VOID)
+                  for qty, value, day, loc in [*((Decimal(0), value, day, loc) for day, loc, value in result.worth if value),
+                                               *((qty, Decimal(0), day, loc) for day, loc, qty in result.shifts if qty)]]
+        stock_sale.move_stmas(account_dir, code, sum((qty for _day, _loc, qty in result.shifts), Decimal(0)),
+                              sum((value for _day, _loc, value in result.worth), Decimal(0)), fields={"MLOTNUM": stock_chain.stored_head(result.end)},
+                              lots=(result.end.bal, result.end.val), rec=rec)
+    if results:
+        note_done(rec, results)
+    return moves, entries
+
+
 def record_cards(results: Dict[tuple, Result], *, rec) -> None:
     """旧库存卡行的改动记进记录器（比对后改：读到之后被 Express 改过就撞上、整笔撤回重来）。"""
     for result in results.values():
@@ -1062,8 +1488,8 @@ def note_done(rec, results: Dict[tuple, Result]) -> None:
     for result in results.values():
         for card, old, new in [*result.costs, *(one for one in result.changes if one[0].posopr != TRANSFER_IN), *(one for one in result.transfers if one[0].posopr == TRANSFER_OUT)]:
             pair = docs.setdefault(card.docnum, [Decimal(0), Decimal(0)])
-            pair[0] += old
-            pair[1] += new
+            pair[0] += abs(old)
+            pair[1] += abs(new)
     if docs:
         listed = sorted(docs.items())[:LISTED]
         rec.notes[NOTE_DONE] = {"count": len(docs), "docs": [[doc, float(_q2(old)), float(_q2(new))] for doc, (old, new) in listed]}
@@ -1074,4 +1500,4 @@ def note_left(rec, code: str, day, why: str) -> None:
     rec.notes.setdefault(NOTE_LEFT, []).append({"code": code, "from": f"{day:%Y-%m-%d}", "why": why})
 
 
-__all__ = ["Left", "LIMIT", "NOTE_DONE", "NOTE_LEFT", "Result", "groups", "journal_plan", "journal_record", "note_done", "note_left", "record_cards", "replay", "replay_changed", "replay_without", "vouchers_of"]
+__all__ = ["Left", "LIMIT", "NOTE_DONE", "NOTE_LEFT", "Result", "count_adds_up", "groups", "journal_plan", "journal_record", "note_done", "note_left", "record_cards", "recount_after_transfer", "replay", "replay_changed", "replay_without", "vouchers_of"]

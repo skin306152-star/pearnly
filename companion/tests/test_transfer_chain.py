@@ -180,6 +180,7 @@ def test_a_back_dated_transfer_whose_goods_moved_on_changes_the_later_transfers(
 
 
 @METHODS
+@pytest.mark.usefixtures("as_recorded")
 def test_transfers_of_one_day_that_go_round_are_left_with_a_note(book, method, sample):   # noqa: F811
     """同一天一去一回（01 → 02、02 → 01）：谁先谁后定不了、没有样本——单子照写，旧单一分不动，回执说一次。"""
     _places(book, method, ("01", "02"))
@@ -371,6 +372,7 @@ def test_a_refill_without_the_two_accounts_is_written_as_before_with_a_note(book
     assert _refill_voucher(book, moved.docnum) == ([], [], 0)
 
 
+@pytest.mark.usefixtures("as_recorded")
 def test_a_refill_whose_voucher_is_gone_is_left_alone(book):   # noqa: F811
     """旧调拨记着差额、那张凭证却被人删了：不凭空建一张反方向的，整条链不重算、提示。"""
     import dbf

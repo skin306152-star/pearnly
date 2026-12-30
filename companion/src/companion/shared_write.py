@@ -25,6 +25,7 @@
 from __future__ import annotations
 
 import contextlib
+import copy
 import contextvars
 import datetime as _dt
 import json
@@ -175,6 +176,9 @@ class Applied:
     # runner 回报的锁内结果：按增量加 / 取较晚的栏实际写下（或留下）的值，(表, 行号) → {栏: 值}；读回的期望值取这个（:func:`reported`）
     reported: Dict[Tuple[str, int], Dict[str, Value]] = field(default_factory=dict)
     since: Dict[str, int] = field(default_factory=dict)   # commit 动手前各追加表的行数：之后的新行里不是我们的 = 别人这段时间写的
+    # 提交前整件重算（``stock_settle``）改过的格 (表, 行号, 栏)，与成本因此变了的本单单号：读回照最后写下的值核，不照各写路先前算的
+    settled: set = field(default_factory=set)
+    recosted: set = field(default_factory=set)
     late: bool = False   # runner 超过时限才自己结束（记过「结果待定」）；结果仍按输出与读回定
 
     def rollback(self) -> bool:
@@ -1581,6 +1585,7 @@ class Recorder:
         self._once: Dict[tuple, object] = {}
         # 算清单时就知道的、写成后要在回执里说明的（例：新建对方的地址放不下）：:func:`commit` 写成后并进 ``Applied.notes``
         self.notes: Dict[str, object] = {}
+        self.given_costs: Dict[Tuple[str, str], Decimal] = {}   # 没有成本基础、由人填了成本的行：(单号, 行号) → 每库存单位成本。提交前整件重算（``stock_settle``）只给这一行当标准成本
 
     def once(self, key: tuple, read: Callable[[], object]) -> object:
         """这次写入里只读一次的盘上内容（例：发新码要看的全部已用码）。本次待追加的不在内，调用方每次另加 :meth:`pending`；
@@ -1588,6 +1593,15 @@ class Recorder:
         if key not in self._once:
             self._once[key] = read()
         return self._once[key]
+
+    def state(self) -> tuple:
+        """此刻记了什么（:meth:`back_to` 用）：清单里的每一条都不会就地改，抄一份名单就够。"""
+        return list(self._ops), dict(self._swaps), dict(self._adds), dict(self._latest), copy.deepcopy(self.notes)
+
+    def back_to(self, state: tuple) -> None:
+        """退回到 ``state`` 那时记的，之后记的都不算。"""
+        ops, swaps, adds, latest, notes = state
+        self._ops, self._swaps, self._adds, self._latest, self.notes = list(ops), dict(swaps), dict(adds), dict(latest), copy.deepcopy(notes)
 
     # 写
     def append(self, table: str, values: Dict[str, Value], native: bool = True, verbatim: Iterable[str] = ()) -> int:
@@ -1599,6 +1613,10 @@ class Recorder:
         if not isinstance(op, Append):
             raise TypeError(f"handle {handle} is not a pending append")
         self._ops[handle] = Append(op.table, {**op.values, **values}, op.native, op.verbatim)
+
+    def drop(self, handle: int) -> None:
+        """不追加这一行了（``stock_settle``：同一天盘了两次，前一张的行不留）。"""
+        self._ops[handle] = None
 
     def swap(self, table: str, recno_: int, changes: Dict[str, Tuple[Value, Value]]) -> None:
         key = (table.upper(), int(recno_))
@@ -1653,6 +1671,16 @@ class Recorder:
         for name, day in dates.items():
             merged[name] = day if name not in merged or day > merged[name] else merged[name]
         self._ops[at] = Latest(key[0], key[1], merged)
+
+    def unlatest(self, table: str, recno_: int, name: str) -> None:
+        """这一栏不「取较晚」了，改由调用方比对后改（``stock_settle``：停得太晚的日期要往回写）；两种写法不混在同一栏上，读回也只认一个。"""
+        at = self._latest.get((table.upper(), int(recno_)))
+        if at is None:
+            return
+        dates = {key: day for key, day in self._ops[at].dates.items() if key != name.upper()}
+        self._ops[at] = Latest(table.upper(), int(recno_), dates) if dates else None
+        if not dates:
+            del self._latest[table.upper(), int(recno_)]
 
     def delete(self, table: str, recno_: int) -> None:
         self._ops.append(Delete(table.upper(), int(recno_)))
@@ -2175,8 +2203,10 @@ def commit(rec: Recorder, *, verify=None) -> Applied:
     """交一次记录器：探独占（:class:`Busy`）→ ``APPLY``（:class:`Conflict` / :class:`ApplyError` / :class:`RunnerMissing`，都已撤回）
     → ``verify(applied)`` 读回（抛任何异常 = 按撤销日志撤回后原样再抛）→ 成功丢掉撤销日志，回 :class:`Applied`。
     写后核 Express 同时新存的凭证借贷（``express_unbalanced``）在 A 层下一步并进来。"""
-    from . import account_lock
+    from . import account_lock, stock_settle
 
+    with recording(rec):
+        settled = stock_settle.settle(rec)
     ops = rec.ops
     if not ops:
         return Applied([])
@@ -2197,6 +2227,10 @@ def commit(rec: Recorder, *, verify=None) -> Applied:
             repair_after_undo(rec.account_dir, repair_since)
         raise
     applied.since = {table: number for table, number in before.items() if number is not None}
+    if settled is not None:
+        numbers = rec.handles(applied)
+        applied.settled = {(table, number if number > 0 else numbers[-number - 1], name) for table, number, name in settled.cells if number > 0 or -number - 1 in numbers}
+        applied.recosted = settled.own
     written = time.monotonic() - started
     if written > SLOW_SECONDS:
         log.warning("[shared-write] slow: probe-to-written %.2fs (limit %.0fs), tables %s", written, SLOW_SECONDS, ",".join(tables(ops)))
@@ -2299,6 +2333,8 @@ def reported(table: str, recno: Optional[int], name: str, default: Value) -> Val
     if applied is None or recno is None:
         return default
     values = applied.reported.get((table.upper(), int(recno)))
+    if (not values or name.upper() not in values) and (table.upper(), int(recno), name.upper()) in applied.settled:
+        return applied.swapped.get((table.upper(), int(recno)), {}).get(name.upper(), default)
     if not values or name.upper() not in values:
         return default
     value = values[name.upper()]
@@ -2307,6 +2343,12 @@ def reported(table: str, recno: Optional[int], name: str, default: Value) -> Val
         log.info("[shared-write] %s:%s %s written as %r under the lock (we computed %r): another writer added meanwhile",
                  table, recno, name, value, default)
     return value
+
+
+def recosted(docnum: str) -> bool:
+    """读回期间：本单自己的成本在提交前整件重算时改过（:mod:`stock_settle`），明细与分录的成本不照写路先前算的核。"""
+    applied = _verifying.get()
+    return applied is not None and docnum in applied.recosted
 
 
 def moved_after_us(table: str, recno: Optional[int], name: str, want: Value) -> bool:

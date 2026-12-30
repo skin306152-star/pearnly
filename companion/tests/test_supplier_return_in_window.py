@@ -113,6 +113,7 @@ def test_a_cost_above_what_was_paid_back_goes_to_the_debit_side(book):   # noqa:
     assert _lines(book) == [("2", COGS_ACC, "0", 150.0, True), ("6", INVENTORY_ACC, "1", 250.0, False)]
 
 
+@pytest.mark.usefixtures("as_recorded")   # 各写路自己记的（整件算不了时）；整件重算有样本了，见 test_stock_whole
 def test_first_in_first_out_supplier_returns_are_left_with_a_note(book):   # noqa: F811
     """先进先出的退供应商没有样本：整条链不重算、提示，旧单一分不动。"""
     _base(book, "F")

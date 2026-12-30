@@ -254,18 +254,21 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
     chains = stock_chain.read(account_dir, {(code, loc) for code in codes for loc in (source, target)}) if by_place else {}
     # 每件存货按自己的计价方法（存货科目组 ISACC.METHOD）走链，与出库同一套（``stock_chain.take`` / ``put``，12-23）
     methods = stock_chain.methods(account_dir, codes, rec.pending("STMAS")) if by_place else {}
-    fifo = {key: chain for key, chain in chains.items() if chain.kept and chain.head and methods[key[0]] == stock_chain.FIFO}
     place_lots: dict = {}
     digits = price_digits.places(account_dir)
     cards = stock_chain.Cards(account_dir)  # 这张单共用的库存卡：同一件存货只读一次
-    for key, (chain, lots) in stock_chain.fifo_cards(account_dir, fifo, cards=cards).items():
-        chains[key], place_lots[key] = chain, lots
     standards = {code: standard_cost(account_dir, code) for code in codes} if by_place else {}
     # 原生存单即重算当天（``stock_chain`` 11-20 实录）：调出行（4）排到调出仓当天已有某一行之前时记排到那里时的状态、按那时的批取价
     # 单据日之后已有明细的（补录以前日期，12-24 D-102）同样记那天的状态；调入行只管这一种
     sources = {(code, source) for code in codes if chains.get((code, source)) and chains[code, source].kept} if by_place else set()
     targets = {(code, target) for code in codes if chains.get((code, target)) and chains[code, target].kept} if by_place else set()
     day = stock_chain.day_rows(account_dir, sources | targets, docdat, cards=cards) if by_place else {}
+    for key in day:   # 没批号的仓、当天已有它自己的行：接着当天的走，不从年初起（同 ``stock_costing.Book``）
+        chains[key] = stock_chain.joined(account_dir, key, chains[key], day[key], docdat, method=methods[key[0]], digits=digits,
+                                         standard=standards[key[0]], cards=cards)
+    fifo = {key: chain for key, chain in chains.items() if chain.kept and chain.head and methods[key[0]] == stock_chain.FIFO}
+    for key, (chain, lots) in stock_chain.fifo_cards(account_dir, fifo, cards=cards).items():
+        chains[key], place_lots[key] = chain, lots
     late = stock_chain.back_rows(account_dir, sources | targets, docdat, day, cards=cards) if by_place else {}
     early_state: dict = {}
     in_state: dict = {}
@@ -306,8 +309,7 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
                 if out_key in early_state:
                     early_state[out_key] = (out_after, out_lots)
                     _own, out_after, out_lots = stock_chain.take(now, qty_out, method=method, digits=digits, lots=now_lots, standard=standards[stkcod])
-                    if method == stock_chain.AVERAGE:
-                        out_after = replace(out_after, val=now.val - value)
+                    out_after = stock_chain.taken_there(now, out_after, value, method=method)
                 if in_key not in in_state:
                     then = stock_chain.place_of(account_dir, in_key, chains[in_key], day.get(in_key),
                                                 stock_chain.order_of(S.STCRD_POSOPR_TRANSFER_IN, docnum, seq), docdat, late.get(in_key),
@@ -406,6 +408,18 @@ def _write(account_dir, docdate_be, docdat, remark, items, found, source, target
     if behind:
         moves += _recost(account_dir, docnum, docdat, [row for row in own if row[0][0] in behind], chains, place_lots, place_values,
                          shown_at, rec=rec)
+    if not by_place:
+        from . import glbal_mark, stock_recost
+        moved: dict = {}
+        for seq, match in enumerate(found, start=1):
+            qty = next(abs(move.qty) for move in moves[2 * (seq - 1):2 * seq])
+            moved.setdefault(match["stkcod"], []).extend(
+                (stock_chain.lot_id(docdat, posopr, docnum, seq), place, sign * qty, Decimal(0))
+                for posopr, place, sign in ((S.STCRD_POSOPR_TRANSFER_OUT, source, -1), (S.STCRD_POSOPR_TRANSFER_IN, target, 1)))
+        more, entries = stock_recost.recount_after_transfer(account_dir, docdat, moved, rec=rec)
+        moves += more
+        if entries:
+            rec.extend(glbal_mark.ops(account_dir, entries))
     if by_place and chain_out is not None:
         chain_out.update({"after": {key: chains[key] for key in place_values}, "values": place_values})
     if changes:

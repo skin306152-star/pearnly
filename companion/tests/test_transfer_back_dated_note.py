@@ -22,6 +22,7 @@ def _moved(book, by_place, day):   # noqa: F811
     return res
 
 
+@pytest.mark.usefixtures("as_recorded")
 def test_a_back_dated_transfer_whose_chain_cannot_be_replayed_says_so(book, monkeypatch):   # noqa: F811
     def cannot(*_args, **_how):
         raise stock_recost.Left(stock_recost.WHY_UNEXPLAINED, "test")

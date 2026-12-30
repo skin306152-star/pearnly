@@ -577,14 +577,29 @@ def _write(account_dir, doctype, kind, docdate_be, docdat, account, remark, item
     lots = _lots(account_dir, gains, docdat) if count else {}
     has_stloc = stock_location._file(account_dir, stock_location.TABLE) is not None
     held = _location_balances(account_dir, set(places)) if count else {}  # 各 (存货, 仓) 的结存（PHYBAL）
+    later: Dict[str, Decimal] = {}   # 没有分仓结存的老账套：主档总结存同样要减掉排在它后面的进出
+    if count and not has_stloc:
+        book.cards.index_moves({place[0] for place in places})
+        for code in {place[0] for place in places}:
+            later[code] = sum((row.qty for row in book.cards.on(docdat, {code})[code] if row.order[:2] > (S.STCRD_POSOPR_COUNT_LOSS, docnum)), Decimal(0)) \
+                + book.cards.moved_after((code, None), docdat)
+    if held:   # 补录以前日期的盘点：实盘数是那天的，减掉排在它后面的进出（Express 重算照 PHYBAL 倒推差数）
+        book.cards.index_moves({place[0] for place in held})
+        for place in held:
+            held[place] -= sum((row.qty for row in book.cards.on(docdat, {place[0]})[place[0]] if (row.loccod or main) == place[1]
+                                and row.order[:2] > (S.STCRD_POSOPR_COUNT_LOSS, docnum)), Decimal(0)) + book.cards.moved_after(place, docdat)
+    several = {place for place in places if places.count(place) > 1} if count else set()   # 同一仓写了两行：实盘数都是全单盘完的，Express 只认最后一行
     table = _open(account_dir, "STCRD", dbf.READ_ONLY)  # 只取栏目（老账套缺的栏不写）；行记进记录器
     try:
-        for seq, (item, match) in enumerate(zip(items, found), start=1):
+        written: Dict[int, Tuple[Dict, Dict]] = {}   # 行号 → (明细行, 回执那一行)：取价的次序可能与填写的不同，写进表仍照填写的先后
+        for seq, (item, match) in _as_express_orders(list(enumerate(zip(items, found), start=1))):
             stkcod = match["stkcod"]
             # 包装单位按 Express 主档系数换成库存单位动结存（stock_units；验收 10-25 实测「1 กล่อง = 25 เส้น」按 1 写）
             # 主档没有的单位照票面记（12-24 真机录过 JU、OU）；盘点没有样本，照旧换成库存单位
             units = stock_units.resolve(account_dir, stkcod, str(item.get("unit") or ""), _dec(item.get("qty")),
                                         item.get("factor"), printed=not count)
+            if count:
+                units = stock_units.in_stock_units(account_dir, stkcod, units)
             qty = units.base_qty
             signed = -qty if kind == ISSUE else qty
             place = places[seq - 1]
@@ -627,10 +642,9 @@ def _write(account_dir, doctype, kind, docdate_be, docdat, account, remark, item
             if count:  # 原生盘点：FLAG 5、没有对方科目与品名；PHYBAL 写后这个仓的结存（没有 STLOC 就是主档写后的结存，复核 10-26）
                 held[place] = held.get(place, Decimal(0)) + signed
                 row.update({"FLAG": S.STCRD_FLAG_COUNT, "ACCNUMCR": "", "STKDES": "",
-                            "PHYBAL": float(held[place] if has_stloc else book.total_balance(stkcod))})
+                            "PHYBAL": float(held[place] if has_stloc else book.total_balance(stkcod) - later.get(stkcod, 0))})
                 if lot:
                     row["RDOCNUM"] = f"{lot[1]:<12}{lot[2]}"
-            rec.append("STCRD", _filtered(table, row))
             if moves is not None:
                 moves.append(stock_location.move(row, move_kind))
             total += signed_value
@@ -652,7 +666,14 @@ def _write(account_dir, doctype, kind, docdate_be, docdat, account, remark, item
                         raise _WriteError(f"{doctype} account {cost_account!r} of item {stkcod} is not a postable account", ERR_ACCOUNT)
                     for key, amount in (((False, inventory_account), posted), ((True, cost_account), -posted)):
                         by_group[key] = by_group.get(key, Decimal(0)) + amount
-            lines.append(dbf_detail.line_mode(seq, str(item.get("name") or ""), stkcod, mode=stock_sale.ITEM_MODE))
+            written[seq] = row, dbf_detail.line_mode(seq, str(item.get("name") or ""), stkcod, mode=stock_sale.ITEM_MODE)
+        for seq, (row, _line_mode) in written.items():
+            if places[seq - 1] in several:
+                code = places[seq - 1][0]
+                row["PHYBAL"] = float(held[places[seq - 1]] if has_stloc else book.total_balance(code) - later.get(code, 0))
+        for _seq, (row, line) in sorted(written.items()):
+            rec.append("STCRD", _filtered(table, row))
+            lines.append(line)
     finally:
         table.close()
     # 同一条成本链上已有的旧行跟着重算（补录以前日期、排到当天已有行之前；``stock_costing.Book.finish``）：各仓当期货值的增减并进
@@ -680,6 +701,17 @@ def _write(account_dir, doctype, kind, docdate_be, docdat, account, remark, item
     finally:
         head.close()
     return docnum, lines, total, inventory, [(acc, amount) for (_counter, acc), amount in by_group.items() if amount]
+
+
+def _as_express_orders(numbered: list) -> list:
+    """一张单里同一件货有加有减（调整、盘点）：先算加的。Express 当天按「动作类别 → 单号 → 行号」重算，调增（1）排在调减（8）前、盘盈（:）排在
+    盘亏（;）前；照填写的先后算，先减后加的那几行成本、批次剩余都与它重算后的不同（12-30 随机对照）。没有这种情形的次序不动。"""
+    signs: Dict[str, set] = {}
+    for _seq, (item, match) in numbered:
+        signs.setdefault(match["stkcod"], set()).add(_dec(item.get("qty")) < 0)
+    if not any(len(both) > 1 for both in signs.values()):
+        return numbered
+    return sorted(numbered, key=lambda one: _dec(one[1][0].get("qty")) < 0)
 
 
 def _post(account_dir, kind, docnum, docdat, account, remark, total, inventory, *, depcod, userid, today, doctype="",
@@ -767,7 +799,8 @@ def _verify(account_dir, docnum: str, line_count: int, total: Decimal, posted: L
     on_lines = "" if account_rules._gv(heads[0], "POSOPR") == S.STCRD_POSOPR_COUNT else depcod  # 盘点只有单头带部门
     if departments - {on_lines}:
         fail(f"detail departments {sorted(departments)}, expected {on_lines!r}", "STCRD")
-    if len(rows) != line_count or _q2(signed) != _q2(total) and not W.express_took_over():
+    fewer = len(rows) < line_count and W.recosted(docnum)   # 同一天同一仓盘了两次、这张排在前：Express 只留后一张的行（``stock_whole``）
+    if len(rows) != line_count and not fewer or _q2(signed) != _q2(total) and not (W.express_took_over() or W.recosted(docnum)):
         fail(f"{len(rows)} detail rows worth {signed}, expected {line_count} worth {total}", "STCRD")
     entries = _open(account_dir, "GLJNLIT", dbf.READ_ONLY)
     try:
@@ -779,7 +812,8 @@ def _verify(account_dir, docnum: str, line_count: int, total: Decimal, posted: L
     finally:
         entries.close()
     # 写完后被 Express 重算过的：成本由它重新算，明细成本与分录金额以它的为准，只核科目与借贷平
-    if sorted(row[:2] for row in got) != sorted(tuple(row[:2]) for row in posted) or got != sorted(posted) and not W.express_took_over():
+    moved = W.recosted(docnum)   # 提交前整件重算改过本单成本的：哪几个科目、借贷哪边都可能变，只核借贷平
+    if not moved and (sorted(row[:2] for row in got) != sorted(tuple(row[:2]) for row in posted) or got != sorted(posted) and not W.express_took_over()):
         fail(f"journal lines {got} differ from {sorted(posted)}", "GLJNLIT")
     debit = sum((amount for side, _acc, amount in got if side == S.TRNTYP_DEBIT), Decimal(0))
     credit = sum((amount for side, _acc, amount in got if side != S.TRNTYP_DEBIT), Decimal(0))

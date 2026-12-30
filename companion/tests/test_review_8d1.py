@@ -17,6 +17,7 @@ def test_mixed(book,dt,acc,gain):
     g=lambda:sorted((str(x["ACCNUM"]).strip(),str(x["TRNTYP"]).strip(),float(x["AMOUNT"])) for x in _rows(book,"GLJNLIT",VOUCHER=r.docnum))
     a=g(); late=_do(book,IN,"691203",10,4000); b=g()
     inv=lambda L:round(sum(m if s=="0" else -m for c,s,m in L if c==INVENTORY_ACC),2); bal=round(sum(m if s=="0" else -m for _c,s,m in b),2)
+    if dt=="TK": gain=next(x for x in _rows(book,"STCRD",DOCNUM=r.docnum) if x["STKCOD"].strip()=="ZZ02")["XTRNVAL"]   # 盘盈手填的单价不认（12-30 用户同意），照最近进价
     cost=abs([x for x in _rows(book,"STCRD",DOCNUM=r.docnum) if x["STKCOD"].strip()==CODE][0]["XTRNVAL"])
     print("\nCASE",dt,acc,gain,"前",a,"后",b,"盘亏成本",cost,"提示" if stock_recost.NOTE_LEFT in (late.notes or {}) else "")
     assert bal==0 and inv(b)==gain-cost and all(m for *_x,m in b)

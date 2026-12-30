@@ -448,6 +448,8 @@ def write_stock_lines(
                     else:
                         cost = float(Decimal(str(it.get("cost") or "0")))
                         reason = REASON_COST_GIVEN if cost > 0 else reason
+                        if cost > 0 and rec is not None:
+                            rec.given_costs[docnum, str(seq)] = Decimal(str(cost))
                 units = stock_units.resolve(account_dir, basis.stkcod, unit, qty, it.get("factor"), printed=True)
                 base = float(units.base_qty)
                 book.extend([(basis.stkcod, loc or main)])
@@ -553,7 +555,7 @@ def _stmas_moved(read, qty: Decimal, value: Decimal, fields: Optional[Dict], lot
     else:
         out.update({"MREMBAL": float(lots[0]), "MREMVAL": float(lots[1])})
     if total > 0:
-        out["UNITPR"] = float(price_digits.rounded(worth / total, digits))
+        out["UNITPR"] = float(price_digits.rounded(worth.quantize(Decimal("0.01"), ROUND_HALF_UP) / total, digits))   # 货值栏是浮点，先取到分
     out.update(fields or {})
     return out
 

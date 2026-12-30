@@ -10,7 +10,7 @@
   出库从 33.33 变成 29.73（11-18 先进先出一轮的已知差异）。
 
 - 只读统计（11-19，服务器 15 本先进先出 + 分仓计价账套）：有数据的 7 本 STLOC 都记着链；其中 1 本大部分存货 STLOC 有结存却没批号、链在主档上。
-  所以逐个 (存货, 仓) 判：这个仓记着链（``Chain.kept``）才按仓走，否则照旧用主档的链。
+  没批号的仓以前照旧用主档的链；12-29（D-263）起照原生从这个仓的年初结存与货值起链（:func:`read`）。
 
 - 链上三栏怎么走由这件存货的计价方法定（12-23，同一家公司两份真实账套副本里 Express 自己写的约 34 万行出库逐行重放）：方法记在存货科目组
   ``ISACC.METHOD``（``STMAS.ACCCOD`` 指它），不是账套的 ISINFO.COSMTD——很多账套 COSMTD 是 F、存货却全挂在平均成本的科目组上。
@@ -26,6 +26,7 @@
 from __future__ import annotations
 
 import datetime as _dt
+import re
 from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Dict, Iterable, List, NamedTuple, Optional, Tuple
@@ -47,6 +48,7 @@ RECEIPT_POSOPR = ("0", "1", ":", "3", "2")
 RECEIPT_KEY = ("STKCOD", "LOCCOD", "DTOS(DOCDAT)", "POSOPR", "DOCNUM", "SEQNUM")
 RECEIPT_WHERE = ".NOT.DELETED.AND.POSOPR<'4'.OR.POSOPR=':'"
 TRANSFER_POSOPR = ("3", "4")  # 调入、调出
+COUNT_LOT = ":"  # 盘点
 # 同上，不分动作类别的那一条（100 本客户账套副本都有）：只看键就知道这件存货哪些天有明细
 MOVE_KEY = ("STKCOD", "DTOS(DOCDAT)", "POSOPR", "DOCNUM", "SEQNUM")
 MOVE_WHERE = ".NOT.DELETED.AND.POSOPR<>''"
@@ -81,7 +83,8 @@ class Chain:
     marked: bool = False  # 原表上的批号首字符是「-」（链已为负）
     price: Decimal = Decimal(0)  # 先进先出：当前批进货时的单价（``fifo_cards`` 读进来）；0 = 库存卡上没有这一批，按链上货值 / 结存
     held: Optional[Decimal] = None  # 写前的结存（这个仓的 LOCBAL / 主档的 TOTBAL）；None = 不知道（开日状态）
-    kept: bool = True     # 这个仓记着链：有批号，或这个仓还没有结存（新链从这里起）。有结存却没批号的（老账套部分存货，链在主档上）为 False
+    kept: bool = True     # 这个仓记着链。只有 STLOC 一行都没有、主档却有结存的（10-22 前的 CC 留下的，链在主档上）为 False
+    derived: bool = False  # 没有批号、又不是空仓：链是照年初结存现起的（:func:`read`），表上还没有批次栏
 
 
 def applies(account_dir) -> bool:
@@ -122,6 +125,7 @@ def read(account_dir, keys: Iterable[Key]) -> Dict[Key, Chain]:
     try:
         seen = set()
         stocked = set()
+        opened: Dict[Key, Tuple[Decimal, Decimal]] = {}  # 没有批号、又不是空仓的：各自的年初结存与货值
         for rec in stock_location.rows_where(account_dir, table, stock_location.TABLE, "STKCOD", {key[0] for key in keys}):
             key = (stock_location._text(rec, "STKCOD"), stock_location._text(rec, "LOCCOD"))
             stocked.add(key[0])
@@ -129,11 +133,24 @@ def read(account_dir, keys: Iterable[Key]) -> Dict[Key, Chain]:
                 continue
             seen.add(key)
             head, marked = unmark(str(stock_location._value(rec, "MLOTNUM") or ""))
-            kept = bool(head) or _dec(stock_location._value(rec, "LOCBAL")) == 0
-            out[key] = Chain(head, _dec(stock_location._value(rec, "MREMBAL")), _dec(stock_location._value(rec, "MREMVAL")),
-                             marked, held=_dec(stock_location._value(rec, "LOCBAL")), kept=kept)
+            held, start = _dec(stock_location._value(rec, "LOCBAL")), _dec(stock_location._value(rec, "BEGBAL"))
+            out[key] = Chain(head, _dec(stock_location._value(rec, "MREMBAL")), _dec(stock_location._value(rec, "MREMVAL")), marked, held=held)
+            if not head and (held or start):
+                opened[key] = start, _dec(stock_location._value(rec, "BEGVAL"))
     finally:
         table.close()
+    # 没有批号的仓：这一年还没有单动过它的链。Express 从年初结存与货值起一条 B/F（brought forward）链，不看今年已经记下的进出（D-263）：
+    # - 12-22 NLTTEST 原生销货：01 仓年初 40 / 510.00，销 2 成本 25.50，行上记 B/F、40（数是编的）、510.00；
+    # - 12-29 真机 S8（TEST2，后来才勾分仓计价）：01 仓年初 0、现有 15、主档 1,875，领 1、调 1 成本都是 0，行上记 B/F、0、0，仓链随后 -1、「-/F」，
+    #   LOCVAL 照旧 0，不补；先进先出的从今年最早那一批起（S8 ④，:func:`fifo_cards`）。
+    # 真账副本里没批号的仓（nlt、NLTTEST 共 733 个）年初就是此刻的结存；不相等的是后来才改分仓计价的，或 1.12.79 及以前的 CC 写过、没动仓链的
+    of = methods(account_dir, {key[0] for key in opened}) if opened else {}
+    for key, (bal, val) in opened.items():
+        if bal < 0 and of.get(key[0]) == FIFO:   # 先进先出出超以后当前批停在 0 / 0，不记负数（原生）
+            bal = val = Decimal(0)
+            out[key] = Chain(EMPTY_HEAD, bal, val, True, held=out[key].held, derived=True)
+        else:
+            out[key] = Chain(EMPTY_HEAD, bal, val, bal < 0, held=out[key].held, derived=True)
     # STLOC 一行都没有、主档却有结存的存货（10-22 前 CC 留下的）：链在主档上，照主档走；写单时补行（stock_location._heal）。
     # 本单新建的存货（主档结存 0）照旧从这个仓的新链起
     legacy = {key[0] for key in keys - seen if key[0] not in stocked}
@@ -151,7 +168,7 @@ def _master_held(account_dir, codes: set) -> set:
         return set()
     try:
         return {stock_location._text(rec, "STKCOD") for rec in stock_location.rows_where(account_dir, table, "STMAS", "STKCOD", codes)
-                if stock_location._text(rec, "STKCOD") in codes and _dec(stock_location._value(rec, "TOTBAL")) != 0}
+                if stock_location._text(rec, "STKCOD") in codes and abs(_dec(stock_location._value(rec, "TOTBAL"))) > Decimal("0.00001")}
     finally:
         table.close()
 
@@ -191,8 +208,15 @@ def _method(raw) -> str:
 
 
 def lot_id(docdat, posopr: str, docnum: str, seqnum) -> str:
-    """一批的批号：日期 + 动作类别 + 单号（12 位）+ 行号（3 位右对齐）（原生）。"""
-    return f"{docdat:%Y%m%d}{str(posopr).strip()}{str(docnum).strip():<12}{str(seqnum).strip():>3}"
+    """一批的批号：日期 + 动作类别 + 单号（12 位）+ 行号（3 位）（原生）。行号照库存卡那一栏原样：多数右对齐，客户账套里也有靠左写的调整单
+    （行号「10 」），后面各行的 MLOTNUM 记的就是靠左的那种（12-30 逐行对照）。从表里读来的是整 3 位；自己写的、只有数字的右对齐。"""
+    seq = str(seqnum)
+    return f"{docdat:%Y%m%d}{str(posopr).strip()}{str(docnum).strip():<12}{seq if len(seq) == 3 else seq.strip().rjust(3)}".rstrip()  # 批次栏读出来也不带尾部空格
+
+
+def same_lot(head: str) -> str:
+    """批号换成行号右对齐的写法，只用来比是不是同一批（索引键里的行号不带空格，分不出靠左靠右）。"""
+    return head[:21] + head[21:].strip().rjust(3) if len(head) > 21 else head
 
 
 def lot_id_text(day: str, posopr: str, docnum: str, seqnum: str) -> str:
@@ -225,6 +249,7 @@ class DayRow(NamedTuple):
     value: Decimal = Decimal(0)  # 这一行的货值（正数）
     price: Decimal = Decimal(0)  # 进货类：这一批的单价
     cost: Optional[Decimal] = None  # 这一行自己的金额（XTRNVAL，正数）：平均成本的链按它走，不按批次栏的货值（真账里 60 多行两者不同）；None = 同 ``value``
+    lot: str = ""  # 这一行自己的批号（表里读来的照原样，:func:`lot_id`）
 
 
 class Back(NamedTuple):
@@ -406,22 +431,55 @@ class Cards:
                 continue
             numbers = wanted.setdefault(key[0], set())
             rows = [row for row in self._index[key[0]] if _here(row, key[1], main) and row.day]
-            current = [row.number for row in rows if row.head == chain.head]
+            head = same_lot(chain.head)
+            current = [row.number for row in rows if row.head == head]
             whole = chain.head in ("", EMPTY_HEAD)
             after = max(current, default=-1)
             numbers.update(current)
-            numbers.update(row.number for row in rows if (whole or row.head > chain.head) and (limit is None or row.day < limit))
+            numbers.update(row.number for row in rows if (whole or row.head > head) and (limit is None or row.day < limit))
             if chain.held is not None:   # 当前批定下之后才补录的早日期进货
                 numbers.update(row.number for row in rows if row.number > after)
         self._read_lots(wanted)
         for key, chain in chains.items():
             if key[0] not in self._receipts and chain.held is not None:
-                current = [row.number for row in self._index[key[0]] if _here(row, key[1], main) and row.head == chain.head]
+                current = [row.number for row in self._index[key[0]] if _here(row, key[1], main) and row.head == same_lot(chain.head)]
                 if current and self._read[max(current)] is None:
                     self.receipts({key[0]})   # 当前批那一行不算一批（数量不为正）：定不了「之后」从哪里起，照旧全读
         return {code: self._receipts[code] if code in self._receipts else
                 sorted((self._read[row.number] for row in self._index[code] if self._read.get(row.number)), key=lambda r: r.number)
                 for code in {key[0] for key in chains}}
+
+    def lots_before(self, key: Key, head: str, asked: str) -> Tuple[bool, bool]:
+        """(这个仓有没有排在 ``head`` 之前的进货, ``asked`` 这一批是不是别的仓的)。先看索引键；盘点行（``:``，12-23 以前的盘亏也记它）
+        要看数量才知道算不算一批，只读那几行。"""
+        code, main = key[0], account_rules.main_location(self.account_dir)
+        head, asked = same_lot(head), same_lot(asked)
+        if code not in self._receipts and code not in self._index:
+            found = cdx_lookup.find_keys(self.account_dir, "STCRD", RECEIPT_KEY, {code}, RECEIPT_WHERE)
+            if found is not None:
+                self._index[code] = [LotKey(number, loc, day, lot_id_text(day, posopr, docnum, seqnum))
+                                     for number, (_code, loc, day, posopr, docnum, seqnum) in found[code]]
+        if code not in self._receipts and code in self._index:
+            rows = [row for row in self._index[code] if row.day]
+            before = [row for row in rows if _here(row, key[1], main) and row.head < head]
+            if any(row.head[8:9] != COUNT_LOT for row in before):
+                return True, False
+            self._read_lots({code: {row.number for row in before}})
+            if code not in self._receipts:
+                return any(self._read.get(row.number) for row in before), any(row.head == asked and not _here(row, key[1], main) for row in rows)
+        lots = self.receipts({code})[code]
+        return any(_here(row, key[1], main) and same_lot(row.head) < head for row in lots), any(same_lot(row.head) == asked and not _here(row, key[1], main) for row in lots)
+
+    def began_this_year(self, key: Key) -> bool:
+        """这个仓的链是不是今年从年初结存起的（有一行记着 ``B/F``、还有剩）。"""
+        code, main = key[0], account_rules.main_location(self.account_dir)
+        self.index_moves({code})
+        return any(row.bal > 0 and unmark(row.head)[0] == EMPTY_HEAD and _here(row, key[1], main) for row in self._at([number for _day, _posopr, number in self._moves[code]]))
+
+    def has_lot(self, key: Key, head: str) -> bool:
+        """``head`` 这一批是不是这个仓自己的，而且在库存卡上查得到。"""
+        code, main = key[0], account_rules.main_location(self.account_dir)
+        return any(_here(row, key[1], main) and same_lot(row.head) == same_lot(head) for row in self.receipts({code})[code])
 
     def _read_lots(self, wanted: Dict[str, set]) -> None:
         """读索引挑出来的这几行。读到的存货或批号与索引键对不上（索引没跟上表）的那件存货，照旧全读。"""
@@ -436,7 +494,7 @@ class Cards:
             self._read.update({number: None for number in missing})
             for rec in cdx_lookup.records(table, missing):
                 number = dbf.recno(rec) + 1
-                if ((rec.STKCOD or "").strip(), lot_id(rec.DOCDAT, rec.POSOPR, rec.DOCNUM, rec.SEQNUM) if rec.DOCDAT else "") == keys[number]:
+                if ((rec.STKCOD or "").strip(), same_lot(lot_id(rec.DOCDAT, rec.POSOPR, rec.DOCNUM, rec.SEQNUM)) if rec.DOCDAT else "") == keys[number]:
                     same.add(number)
                     self._read[number] = _receipt(rec, names, digits)
         finally:
@@ -451,14 +509,15 @@ def _day_row(rec, names: set, digits: int, chained: bool) -> DayRow:
     if chained:
         head, bal, val = (rec.MLOTNUM or "").rstrip(), _dec(rec.MREMBAL), _dec(rec.MREMVAL)
     cost, (qty, value, price) = _dec(rec.XTRNVAL), _movement(rec, names, digits)
-    if head and head == lot_id(rec.DOCDAT, rec.POSOPR, rec.DOCNUM, rec.SEQNUM) and bal == qty:
+    own = lot_id(rec.DOCDAT, rec.POSOPR, rec.DOCNUM, rec.SEQNUM) if rec.DOCDAT else ""
+    if head and head == own and bal == qty:
         # 先进先出的第一批记的是它自己、一个没动：写前这条链是空的。记着自己却不足整批的（12-26 真机 RR0000124：这一批先补了前面卖超的
         # 3 个，行上记的是补完还剩 7 个）照原样留着——它已经是当前批，:func:`upto` 走到这一行时不再加一遍
         head, bal, val = "", Decimal(0), Decimal(0)
     if chained and not head and qty > 0 and bal >= qty:  # 11 月以前的 CC 进货行没记批号，记的是写后的结存：还原成写前
         bal, val = bal - qty, val - (abs(cost) if cost.is_finite() else value)
     return DayRow((rec.STKCOD or "").strip(), (rec.LOCCOD or "").strip(), order_of(rec.POSOPR, rec.DOCNUM, rec.SEQNUM),
-                  head, bal, val, qty, value, price, abs(cost) if cost.is_finite() else None)
+                  head, bal, val, qty, value, price, abs(cost) if cost.is_finite() else None, own)
 
 
 def _movement(rec, names: set, digits: int) -> Tuple[Decimal, Decimal, Decimal]:
@@ -478,6 +537,12 @@ def _here(row, place: Optional[str], main: str) -> bool:
     return place is None or (row.loccod or main) == place
 
 
+def lot_here(row, place: Optional[str], main: str, by_place: bool, head: str = "") -> bool:
+    """这一批算不算这条链的：同 :func:`_here`，不分仓计价（``by_place`` 假）的主档链另外不算调入行——不分仓时调拨不动链、调入行没有金额，算进来先进先出会取到一批
+    0 元的货（12-29：5 个 @10，调走 4，进 5 个 @20，出 7 记成 50，应是 90）。``head``：当前批，它自己照旧认。"""
+    return _here(row, place, main) and (by_place or place is not None or row.head[8:9] != TRANSFER_POSOPR[0] or same_lot(row.head) == same_lot(head))
+
+
 def _receipt(rec, names: set, digits: int) -> Optional[Receipt]:
     if (rec.POSOPR or "").strip() not in RECEIPT_POSOPR or not rec.DOCDAT:
         return None
@@ -494,6 +559,71 @@ def _receipt(rec, names: set, digits: int) -> Optional[Receipt]:
                    lot_id(rec.DOCDAT, rec.POSOPR, rec.DOCNUM, rec.SEQNUM), qty, value, price)
 
 
+def _off_this_chain(account_dir, key: Key, now: Chain, first: DayRow, rows: List[DayRow], back: Optional[Back], cards: Optional[Cards],
+                    method: str, docdat) -> bool:
+    """仓链：要从它起算的那一行，是不是根本不在这条链上。1.12.79 及以前的 CC 往没批号的仓写单、后来才改分仓计价的账套以前写的单，行上记的是主档
+    那条链（多半是 0），照它起算成本又是 0。
+
+    - 链是现起的（:func:`read`）：已有的行一行都不在链上；
+    - 平均成本：在链上的行，写前结存 = 链此刻的减去从它起动过的（写前是 0、其实欠着的进货行另有办法，:func:`upto`）；
+    - 先进先出：链只是当前这一批，平常本来就少于结存。当前批还是 ``B/F`` 的，写前结存 = 此刻剩的加上从它起出掉的；已经换到后面的批的，只看
+      那一行之前库存卡上没有这个仓进货行的——那时仓里只有年初那一笔。记着还有剩的一批，要确实是别的仓的才算（卖超的那张记的是后来补上它的那一批；
+      卡上找不到的是往年的批）。"""
+    if now.derived:   # 当天已有行、又接得上的，``joined`` 已经换成真的链了
+        return True
+    if now.held is None or (back is not None and cards is None):
+        return False
+    near, cards = Decimal("0.0001"), cards or Cards(account_dir)
+    since = [*rows, *(row for _day, later in cards.days_of(key, after=back.day) for row in later)] if back else rows
+    then = now.held - sum((row.qty for row in since), Decimal(0))
+    if method == AVERAGE:
+        if first.bal == 0 and first.qty > 0 and then < 0:
+            return False
+        if abs(first.bal - then) <= near or abs(first.bal - (then - now.held + now.bal)) <= near:
+            return False
+        # 数对不上还不够：账上有 Express 没算过、没回算的行时，链与仓结存本来就不是一个数（真账一本 30 条链、14 万行这样），那时照样从那天的行起。
+        # 要真有旧版行的样子：行上记的是空链，或记着一批这个仓查不到的货、而这个仓的链是今年从年初结存起的
+        head = unmark(first.head)[0]
+        if first.bal == 0 and head in ("", EMPTY_HEAD):
+            return True
+        return first.bal > 0 and head[:1].isdigit() and not cards.has_lot(key, head) and cards.began_this_year(key)
+    if abs(max(first.bal, Decimal(0)) - max(then, Decimal(0))) <= near:
+        return False
+    if now.head == EMPTY_HEAD and now.bal > 0:
+        return abs(first.bal - now.bal + sum((row.qty for row in since if row.qty < 0), Decimal(0))) > near
+    if first.qty > 0 and first.bal == 0 and not first.head:   # 它就是第一批（:func:`_day_row`）：链从它起，前面没有别的
+        return False
+    head, before = unmark(first.head)[0], first.lot or lot_id(back.day if back else docdat, *first.order)
+    placed, elsewhere = cards.lots_before(key, before, head)
+    return not placed and (first.bal <= 0 or not head[:1].isdigit() or elsewhere)
+
+
+def joined(account_dir, key: Key, now: Chain, rows: Optional[List[DayRow]], docdat, *, method: str, digits: int, standard: Decimal,
+           cards: Cards) -> Chain:
+    """没有批号的仓（:func:`read` 现起的链），单据当天已经有这个仓的行：Express 不从年初起，从当天排在最前那一行记着的写前值起，把它之后的各行走一遍
+    （12-29 真机 S10 乙：年初 10 / 1,000，当天的盘点行记着 13 / 1,625，领 1 成本 125；隔一天的 S10 甲照旧从年初起，成本 100）。
+
+    只认记着这个仓自己的批、还有剩的行，这一批要在库存卡上查得到就在这个仓：主档那条链抄的可能是别的仓往年的批，卡上查不到（12-30 审查，
+    两本真账 632 个没批号的仓里 92 个这样）。记成 0 的（1.12.79 及以前的 CC 往这种仓写单，行上抄的是主档那条空链）仍从年初起。"""
+    from . import stock_replay
+
+    if not now.derived or not rows:
+        return now
+    first = rows[0]
+    head, marked = unmark(first.head)
+    if first.bal <= 0 or not head[:1].isdigit() or not cards.has_lot(key, head):
+        return now
+    cards.index_moves({key[0]})
+    since = [*rows, *(row for _day, later in cards.days_of(key, after=docdat) for row in later)]
+    chain, lots = Chain(head, first.bal, first.val, marked), []
+    if method == FIFO:
+        chain, lots = fifo_cards(account_dir, {key: chain}, cards=cards)[key]
+    moves = [stock_replay.Move(row.lot, row.qty, row.value if row.cost is None else row.cost, row.price if method == FIFO else Decimal(0))
+             for row in since if row.qty or row.order[0] not in RECEIPT_POSOPR]
+    _seen, end, _left = stock_replay.walk(moves, chain, lots, method=method, digits=digits, standard=standard)
+    return replace(end, held=now.held)
+
+
 def fifo_cards(account_dir, chains: Dict[tuple, Chain], before=None, *, cards: Optional[Cards] = None) -> Dict[tuple, Tuple[Chain, List[Lot]]]:
     """先进先出：各条链（补上当前批进货时的单价）与当前批之后还有哪些批（由早到晚；批号大于当前批的才算，
     12-23 逐行重放）。键 (存货, 仓) 只看这个仓的批，(存货, None) 是主档链、不分仓。``before``：只看这一天之前的批（当天开日的批，见 ``day_rows``）。
@@ -501,21 +631,23 @@ def fifo_cards(account_dir, chains: Dict[tuple, Chain], before=None, *, cards: O
     if not chains:
         return {}
     main = account_rules.main_location(account_dir)
+    by_place = applies(account_dir)
     receipts = (cards or Cards(account_dir)).gather(chains, before)
     out = {}
     for key, chain in chains.items():
         found: List[Lot] = []
         passed: List[Tuple[int, Lot]] = []  # 批号排在当前批前面的
         at, price = -1, Decimal(0)  # 当前批那一行的行号、进货时的单价
+        current = same_lot(chain.head)
         for row in receipts[key[0]]:
-            if not _here(row, key[1], main):
+            if not lot_here(row, key[1], main, by_place, chain.head):
                 continue
             lot = Lot(row.head, row.qty, row.value, row.price)
-            if row.head == chain.head:
+            if same_lot(row.head) == current:
                 price, at = row.price, row.number
-            elif (chain.head in ("", EMPTY_HEAD) or row.head > chain.head) and (before is None or row.day < before):
+            elif (chain.head in ("", EMPTY_HEAD) or same_lot(row.head) > current) and (before is None or row.day < before):
                 found.append(lot)
-            elif row.head < chain.head:
+            elif same_lot(row.head) < current:
                 passed.append((row.number, lot))
         found.sort()
         if chain.held is not None:
@@ -523,6 +655,11 @@ def fifo_cards(account_dir, chains: Dict[tuple, Chain], before=None, *, cards: O
             # 链上能出的比结存少时，少的这些从这几批补在最后，不当成没有成本
             late = sorted(lot for number, lot in passed if number > at)
             found += held_lots(late, chain.held - max(chain.bal, Decimal(0)) - sum((lot.qty for lot in found), Decimal(0)))
+        if chain.derived and not chain.bal and not chain.marked and found:
+            # 没有批号、年初也没有结存的仓：Express 从这个仓今年最早那一批整批起，不管它早已出完，行上记的就是这一批（12-29 真机 S8 ④：
+            # RR0000121 那 10 个 998 早出完了、现有的是 RR0000122，领 1 成本 99.80，行上记 RR0000121、10、998，仓链随后 9 / 898.20）
+            lot = found.pop(0)
+            chain, price = replace(chain, head=lot.head, bal=lot.qty, val=lot.value), lot.price
         out[key] = (replace(chain, price=price), found)
     return out
 
@@ -577,6 +714,14 @@ def take(chain: Chain, qty: Decimal, *, method: str, digits: int, lots: Iterable
     return cost, replace(chain, bal=bal - qty, val=val - cost, marked=bal - qty < 0), lots
 
 
+def taken_there(now: Chain, after: Chain, value: Decimal, *, method: str) -> Chain:
+    """排在前面位置上的减少行，成本 ``value`` 是按那个位置算的；此刻的链按同一个数减，链与仓里的货值才是一个数。平均成本都这样；先进先出的
+    当前批有进货单价的两边本来就相同，只有结转来的 ``B/F``（没有单价，按剩下的货值摊）要这样。``after``：此刻的链减去这么多个以后。"""
+    if method == AVERAGE or (after.bal > 0 and after.head == now.head and not now.price):
+        return replace(after, val=now.val - value)
+    return after
+
+
 def goes_behind(chain: Chain) -> bool:
     """先进先出：不用看后面还有没有批，就知道新的一批排在当前批后面、链不动。"""
     return (chain.head not in ("", EMPTY_HEAD) and not chain.marked) or chain.bal > 0
@@ -596,7 +741,9 @@ def put(chain: Chain, qty: Decimal, value: Decimal, new_head: str, *, method: st
     # 出超过、这一批把结存补回来了：剩下的都是这一批的货，按它的单价重定，不带出超时的货值（12-24，两本客户账套副本 598 行全是）；
     # 退货（2）还没补够时也这样（48 行里 46 行），进货、调入没补够时照旧相加（197 行）
     if chain.bal < 0 and (bal >= 0 or new_head[8:9] == "2"):
-        val = _q2(bal * (price or lot_price(value, qty, digits))) or Decimal(0)  # 单价 0 时不写成「-0」
+        # Express 舍的是差额（VALCHG）、不是剩下的货值：半分钱时两种差 1 分（12-30：真账 690 行里 三十多行只有这样对得上）
+        val += _q2(bal * (price or lot_price(value, qty, digits)) - val)
+        val = val or Decimal(0)  # 单价 0 时不写成「-0」
     return replace(chain, head=new_head, bal=bal, val=val, marked=False), lots
 
 
@@ -671,6 +818,8 @@ def upto(account_dir, key: tuple, now: Chain, rows: List[DayRow], order: Tuple[s
     rows, own = (back.rows if back else rows), list(mine)
     first = rows[0]
     head, marked = unmark(first.head)
+    if not head and key[1] is not None and first.bal and (method == AVERAGE or now.head in ("", EMPTY_HEAD)):
+        head = now.head or EMPTY_HEAD   # 以前的 CC 写的行没记批号：指针照此刻的；这个仓还没有批号的照结存起，记 B/F（同 :func:`read`）
     chain, lots = Chain(head, first.bal, first.val, marked), []
     if day == docdat:
         earlier = [(docdat, row) for row in sorted((row for row in [*rows, *own] if row.order < order), key=lambda row: row.order)]
@@ -686,7 +835,7 @@ def upto(account_dir, key: tuple, now: Chain, rows: List[DayRow], order: Tuple[s
     if method == FIFO:
         if adding and goes_behind(chain) and all(row.qty >= 0 for _day, row in earlier):
             return chain, []
-        today, walked = f"{docdat:%Y%m%d}", {lot_id(on, *row.order) for on, row in earlier}
+        today, walked = f"{docdat:%Y%m%d}", {row.lot or lot_id(on, *row.order) for on, row in earlier}
         later_too = back is not None and not adding
         chain, found = fifo_cards(account_dir, {key: chain}, None if later_too else docdat, cards=cards)[key]
         lots = [lot for lot in found if lot.head[:8] < today and lot.head not in walked]  # 前一天排在最后那行之前的进货也在这里
@@ -703,13 +852,13 @@ def upto(account_dir, key: tuple, now: Chain, rows: List[DayRow], order: Tuple[s
     for on, row in earlier:
         cost = row.value if row.cost is None else row.cost
         if row.qty > 0 and method == AVERAGE:
-            chain, lots = put(chain, row.qty, cost, lot_id(on, *row.order), method=method, digits=digits, lots=lots)
-        elif row.qty > 0 and chain.head[:1].isdigit() and chain.head >= lot_id(on, *row.order):
+            chain, lots = put(chain, row.qty, cost, row.lot or lot_id(on, *row.order), method=method, digits=digits, lots=lots)
+        elif row.qty > 0 and chain.head[:1].isdigit() and chain.head >= (row.lot or lot_id(on, *row.order)):
             # 起点那一行记的就是它自己这一批还剩多少（补过前面的卖超）：链已经是它，不再加一遍。记的当前批比它还晚的，是它早被
             # 前面欠着的出库取空了，同样不加回来（12-26 审查）
             continue
         elif row.qty > 0:
-            mark = lot_id(on, *row.order)
+            mark = row.lot or lot_id(on, *row.order)
             waiting = lots if not goes_behind(chain) and lots and lots[0].head > mark else []  # 链还空着，后面等着的只有更晚的批：这一批先成为当前批
             chain, lots = put(chain, row.qty, row.value, mark, method=method, digits=digits, lots=[] if waiting else lots, price=row.price)
             lots = [*lots, *waiting]
@@ -763,6 +912,9 @@ def place_of(account_dir, key: Key, now: Chain, rows: Optional[List[DayRow]], or
     （D-102）。其余回 None，照此刻的链走。"""
     if back is None and not ahead(rows, order):
         return None
+    from_rows = back.rows if back else rows
+    if key[1] is not None and _off_this_chain(account_dir, key, now, from_rows[0], from_rows, back, how.get("cards"), how["method"], docdat):
+        return None
     return upto(account_dir, key, now, rows or [], order, docdat, back=back, **how)
 
 
@@ -787,11 +939,12 @@ def stored_head(chain: Chain) -> str:
 
 
 def master_place(source: Chain, target: Chain) -> Chain:
-    """分仓计价的调拨写完（或作废完），主档的批次三栏抄哪个仓的链：调出仓的链还有剩就抄调出仓，出完了才抄调入仓。
+    """分仓计价的调拨写完（或作废完），主档的批次三栏抄哪个仓的链：调出仓的链刚好出完才抄调入仓，还有剩、出超了都抄调出仓。
 
     原生 RL2300611 调出仓还剩 1 个，主档留调出仓，作废后也回到调出仓；RL2300610 把调出仓调空，主档改成调入仓。语料里最后一张是调拨、
-    主档又等于其中一个仓的 12 件全合。先进先出的当前批刚好出完、仓里还有别的批：没有原生样本，照旧抄调入仓。"""
-    return source if source.bal > 0 else target
+    主档又等于其中一个仓的 12 件全合。调出仓出超的：12-29 真机 S8 ② 调出仓剩 -1、调入仓 1，主档是 -1、「-/F」；S5 先进先出的停在 0、
+    「-」，主档也是它。先进先出的当前批刚好出完、仓里还有别的批：没有原生样本，照旧抄调入仓。"""
+    return source if source.bal or source.marked else target
 
 
 def write(account_dir, after: Dict[Key, Chain], value_moves: Dict[Key, Decimal], *, rec) -> Dict[Key, dict]:
@@ -811,14 +964,14 @@ def write(account_dir, after: Dict[Key, Chain], value_moves: Dict[Key, Decimal],
     try:
         fields = {name.upper() for name in table.field_names}
 
-        def chained(key, current) -> dict:
+        def chained(key, current, moved: Decimal) -> dict:
             chain = after[key]
-            locval = _dec(stock_location._value(current, "LOCVAL")) + value_moves.get(key, Decimal(0))
-            values = {"MLOTNUM": stored_head(chain), "MREMBAL": float(chain.bal), "MREMVAL": float(chain.val),
+            locval = _dec(stock_location._value(current, "LOCVAL")) + moved
+            values = {"MLOTNUM": stored_head(chain) or (EMPTY_HEAD if chain.bal else ""), "MREMBAL": float(chain.bal), "MREMVAL": float(chain.val),
                       "LOCVAL": float(locval)}
             locbal = _dec(stock_location._value(current, "LOCBAL"))
-            if locbal > 0:  # 原生：写后这个仓结存为正时 UNITPR = 货值 / 结存，≤ 0 不动（11-20 实录 P0 / P2 / P5）
-                values["UNITPR"] = float(price_digits.rounded(locval / locbal, digits))
+            if locbal > 0 and locval >= 0:  # 原生：写后这个仓结存为正时 UNITPR = 货值 / 结存，≤ 0 不动（11-20 实录 P0 / P2 / P5）；货值为负也不动（12-29 真机 S8 ④）
+                values["UNITPR"] = float(price_digits.rounded(_q2(locval) / locbal, digits))
             return {name: value for name, value in values.items() if name in fields}
 
         seen = set()
@@ -827,15 +980,16 @@ def write(account_dir, after: Dict[Key, Chain], value_moves: Dict[Key, Decimal],
             if key not in after or key in seen:
                 continue
             seen.add(key)
-            values = chained(key, stock_location._Current(row, rec))
+            moved = value_moves.get(key, Decimal(0))
+            values = chained(key, stock_location._Current(row, rec), moved)
             # LOCVAL 是纯累加栏：按增量加（带读到的旧值与算好的新值，无并发时字节同以前）；批次链与 UNITPR 次序相关 / 派生，照旧比对后改
             if "LOCVAL" in values:
-                rec.add(stock_location.TABLE, W.recno(row), {"LOCVAL": value_moves.get(key, Decimal(0))},
+                rec.add(stock_location.TABLE, W.recno(row), {"LOCVAL": moved},
                         {"LOCVAL": (stock_location._value(row, "LOCVAL"), values["LOCVAL"])})
             stock_location.set_fields(rec, row, {name: value for name, value in values.items() if name != "LOCVAL"})
             expected[key] = values
         for key, handle in stock_location.pending_rows(rec, set(after) - seen).items():
-            values = chained(key, _pending_values(rec, handle))
+            values = chained(key, _pending_values(rec, handle), value_moves.get(key, Decimal(0)))
             rec.update(handle, values)
             expected[key] = values
     finally:
@@ -894,4 +1048,4 @@ def verify(account_dir, expected: Dict[Key, dict]) -> List[str]:
     return problems
 
 
-__all__ = ["AVERAGE", "Cards", "Chain", "DayRow", "EMPTY_HEAD", "FIFO", "Lot", "RECEIPT_POSOPR", "row_head", "ahead", "applies", "day_rows", "fifo_cards", "goes_behind", "held_lots", "lot_id", "lot_price", "master_place", "methods", "moved_that_day", "order_of", "mark", "moved", "put", "read", "stored_head", "take", "unmark", "upto", "verify", "write"]
+__all__ = ["AVERAGE", "Cards", "Chain", "DayRow", "EMPTY_HEAD", "FIFO", "Lot", "RECEIPT_POSOPR", "row_head", "ahead", "applies", "day_rows", "fifo_cards", "goes_behind", "held_lots", "joined", "lot_id", "lot_price", "master_place", "methods", "moved_that_day", "order_of", "mark", "moved", "put", "read", "same_lot", "stored_head", "take", "unmark", "upto", "verify", "write"]

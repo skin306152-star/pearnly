@@ -169,6 +169,7 @@ def _until_last(book, group):  # noqa: F811
 
 
 @pytest.mark.parametrize("group", ["D102 平均", "D102 先进先出", "销货", "卖超 先进先出", "跨月"])
+@pytest.mark.usefixtures("as_recorded")
 def test_without_the_replay_the_old_rows_are_not_what_express_left(book, group, monkeypatch):  # noqa: F811
     """拿掉重算就红：同样的单、不重算旧行，账就不是 Express 的样子（上面那条用例分得出来）。"""
     from companion import stock_costing
@@ -178,6 +179,7 @@ def test_without_the_replay_the_old_rows_are_not_what_express_left(book, group, 
     assert _compare(book, item)
 
 
+@pytest.mark.usefixtures("as_recorded")
 def test_a_chain_the_rules_cannot_reproduce_is_left_alone_and_the_receipt_says_so(book):  # noqa: F811
     """账上现有的数走不出来（这里把一张旧出库的成本改掉，像人手改过的）：后面的旧单不动，补录的单照写，回执点出哪件货、从哪天起。"""
     from test_dbf_stock import _set_row
@@ -193,6 +195,7 @@ def test_a_chain_the_rules_cannot_reproduce_is_left_alone_and_the_receipt_says_s
     assert stock_recost.NOTE_DONE not in res.notes
 
 
+@pytest.mark.usefixtures("as_recorded")
 def test_a_chain_longer_than_the_limit_is_left_alone(book, monkeypatch):  # noqa: F811
     _item_, last = _until_last(book, "D102 平均")
     monkeypatch.setattr(stock_recost, "LIMIT", 2)
@@ -350,6 +353,7 @@ def test_a_first_in_first_out_receipt_dated_before_the_first_lot_goes_in_front_o
         (13.0, 2300.0, 3.0, 300.0, "202612050")
 
 
+@pytest.mark.usefixtures("as_recorded")
 def test_later_rows_that_cannot_even_be_joined_are_said_in_the_receipt(book):  # noqa: F811
     """拿掉就红：后面的旧行批次栏全空（很老的写法），连起点都接不上——不重算，但回执要说，不能一声不响。"""
     from test_dbf_stock import _set_row
@@ -459,6 +463,7 @@ def _cost_lines(book, docnum):  # noqa: F811
 
 
 @pytest.mark.parametrize("doctype,line", [("JU", {"unit_cost": "200"}), ("TK", {"unit_cost": "200"})], ids=["调增", "盘盈"])
+@pytest.mark.usefixtures("as_recorded")
 def test_an_increase_whose_other_side_is_the_cost_account_takes_the_cost_change_on_both_sides(book, doctype, line):  # noqa: F811
     """真机 B17 调增 JU0000001、B23 盘盈 TK0000008（底子 -3 / 0，补 10 × 200）：库存卡 VALCHG -600、写前 -3 且批号带负标记；
     对方科目就是销货成本，凭证两边都是 1,400、不另加行；结存 7、货值 1,400。拿掉就红：以前不记差额，货值 2,000，卖光后剩 600。"""
@@ -527,6 +532,7 @@ def test_the_first_increase_on_an_empty_first_in_first_out_chain_records_its_own
     assert (str(row["MLOTNUM"]).rstrip(), row["MREMBAL"], row["MREMVAL"]) == (_lot(row), 10.0, 4000.0)
 
 
+@pytest.mark.usefixtures("as_recorded")
 def test_voiding_that_first_increase_puts_the_chain_back_to_empty(book):  # noqa: F811
     """作废那张调增：主档链回到空的（B/F、0、0），总结存归零——行上记的是自己这一批，说不出写前的链，按差额回。"""
     from test_void_rechain import _void
@@ -553,6 +559,7 @@ def test_voiding_the_issue_after_it_gives_the_lot_back_whole(book):  # noqa: F81
 
 
 @pytest.mark.parametrize("method,by_place", [("F", True), ("A", False), ("A", True)], ids=["先进先出分仓", "平均不分仓", "平均分仓"])
+@pytest.mark.usefixtures("as_recorded")
 def test_the_other_cases_still_record_an_empty_chain_as_before(book, method, by_place):  # noqa: F811
     """没有新样本的不动：仓链上的先进先出调增照 11-24 NLTTEST 原生（写前 0、B/F），平均成本也是 0、B/F。"""
     _open_book(book, method, by_place)
@@ -571,6 +578,7 @@ def test_a_second_increase_points_at_the_lot_in_use_not_at_itself(book):  # noqa
     assert (str(row["MLOTNUM"]).rstrip(), row["MREMBAL"], row["MREMVAL"]) == (lot, 10.0, 4000.0)
 
 
+@pytest.mark.usefixtures("as_recorded")
 def test_an_increase_given_no_price_still_books_the_value_it_puts_back(book):  # noqa: F811
     """没给单价的调增（货值 0）把负结存补过零：主档货值照差额动了（-100 → 0），差额要进凭证——借存货 100、贷这件货的销货成本
     100。以前只看货值是不是 0，这种行一分钱不进凭证，库存货值与总账存货科目从此差这一笔（12-27 审查；记法同 B17，没有单独的真机样本）。"""

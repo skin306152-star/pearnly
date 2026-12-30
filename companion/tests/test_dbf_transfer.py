@@ -198,7 +198,9 @@ def test_a_transfer_in_a_book_costed_by_warehouse_carries_the_value_and_makes_a_
     每行 712.8、单头 1,425.6），调入那一行成为调入仓的新一批（11-18 先进先出、分仓计价测试账套实录）。两个仓的期桶金额随货值增减，
     两个仓都记最后变动日（12-24 实录 RL2300611）、UNITPR = 货值 / 结存（11-20 实录）。不分仓计价的账套照旧不带金额（上一条）。"""
     from account_rules_fixture import isinfo
+    from test_dbf_stock import _chain
     isinfo(rl_book, MAINLOC="01", ISPERPETUA="Y", LOC_COST="Y")
+    _chain(rl_book, "ICE01", "01", LOCVAL=50.0, BEGVAL=50.0)
     res = _write(rl_book, _transfer([_line("ICE01", 2)]))
     assert res.ok, res.error
     assert _rows(rl_book, "STTRN", DOCNUM=res.docnum)[0]["TRNVAL"] == 40.0
@@ -209,8 +211,10 @@ def test_a_transfer_in_a_book_costed_by_warehouse_carries_the_value_and_makes_a_
     rows = {r["POSOPR"]: r for r in _rows(rl_book, "STCRD", DOCNUM=res.docnum)}
     out, into = rows["4"], rows["3"]
     assert (out["XUNITPR"], out["XTRNVAL"], out["NETVAL"], out["LOTBAL"]) == (10.0, 20.0, 0.0, 0.0)
-    assert (into["XTRNVAL"], into["NETVAL"], into["LOTBAL"], into["LOTVAL"], into["MREMBAL"]) == (20.0, 20.0, 2.0, 20.0, 2.0)
-    assert into["MLOTNUM"].rstrip() == f"202610303{res.docnum:<12}  1"
+    assert (into["XTRNVAL"], into["NETVAL"], into["LOTBAL"], into["LOTVAL"]) == (20.0, 20.0, 2.0, 20.0)
+    assert (into["MREMBAL"], into["MLOTNUM"].rstrip()) == (0.0, "B/F")   # 平均成本：调入仓写前是空链（12-23 客户账套副本 6 千多行）
+    assert (out["MREMBAL"], out["MREMVAL"], out["MLOTNUM"].rstrip()) == (5.0, 50.0, "B/F")   # 调出仓没批号：从它自己的结存起（D-263）
+    assert (target["MLOTNUM"].rstrip(), target["MREMBAL"], target["LOCVAL"]) == (f"202610303{res.docnum:<12}  1", 2.0, 20.0)
 
 
 @pytest.mark.parametrize("held, after", [(None, "2026-10-30"), ("2026-10-01", "2026-10-30"), ("2026-12-31", "2026-12-31")])
@@ -396,7 +400,7 @@ def test_voiding_a_transfer_into_an_empty_warehouse_leaves_it_empty(rl_book, met
     from test_dbf_stock import _chain
     isinfo(rl_book, MAINLOC="01", ISPERPETUA="Y", COSMTD="F", LOC_COST="Y", NEGALLOW="Y")
     cost_method(rl_book, method)
-    _chain(rl_book, "ICE01", "01", LOCBAL=0.0, MLOTNUM="", MREMBAL=0.0, MREMVAL=0.0, LOCVAL=0.0)
+    _chain(rl_book, "ICE01", "01", LOCBAL=0.0, MLOTNUM="", MREMBAL=0.0, MREMVAL=0.0, LOCVAL=0.0, BEGBAL=0.0, BEGVAL=0.0)
     res = _write(rl_book, _transfer([_line("ICE01", 2)]))
     assert res.ok, res.error
     source, target = _stloc(rl_book, "ICE01", "01"), _stloc(rl_book, "ICE01", "02")
@@ -408,7 +412,8 @@ def test_voiding_a_transfer_into_an_empty_warehouse_leaves_it_empty(rl_book, met
     assert out.ok, out.error
     for loc in ("01", "02"):
         place = _stloc(rl_book, "ICE01", loc)
-        assert (place["MLOTNUM"].strip(), place["MREMBAL"], place["MREMVAL"]) == ("B/F", 0.0, 0.0), loc
+        head = "" if method == "F" and loc == "02" else "B/F"   # 12-29 真机 S5（先进先出的调入仓空着）、S8 ②（平均成本两个仓都是 B/F）
+        assert (place["MLOTNUM"].strip(), place["MREMBAL"], place["MREMVAL"]) == (head, 0.0, 0.0), loc
 
 
 @pytest.mark.parametrize("given, default, written", [("01", "", "01"), ("01", "02", "01"), ("", "02", "02"), ("", "", ""),
@@ -429,6 +434,10 @@ def test_a_transfer_keeps_the_printed_unit_like_native_and_can_be_voided(rl_book
     from account_rules_fixture import isinfo
     isinfo(rl_book, MAINLOC="01", ISPERPETUA="Y", NEGALLOW="Y", LOC_COST="Y" if costed else "")
     seed(rl_book, "ISTAB", [{"TABTYP": "20", "TYPCOD": "หล", "SHORTNAM": "โหล", "TYPDES": "โหล"}])
+    if costed:   # 30 件、货值 300：够调 24
+        from test_dbf_stock import _chain, _set_master
+        _chain(rl_book, "ICE01", "01", LOCBAL=30.0, LOCVAL=300.0, BEGBAL=30.0, BEGVAL=300.0)
+        _set_master(rl_book, TOTBAL=30.0, TOTVAL=300.0)
     before = _rows(rl_book, "STMAS", STKCOD="ICE01")[0]["TOTBAL"]
     start = _stloc(rl_book, "ICE01", "01")["LOCBAL"]
     res = _write(rl_book, _transfer([_line("ICE01", 2, unit="โหล", factor="12")]))

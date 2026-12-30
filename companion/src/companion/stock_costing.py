@@ -174,6 +174,7 @@ class Book:
         self.docnum, self.docdat = docnum, docdat
         self.master_fields = dict(master_fields or {})  # 每一行都写进主档的栏（库存单：LASUPD）
         self.by_place = stock_chain.applies(account_dir)
+        self.main = account_rules.main_location(account_dir)
         self.digits = price_digits.places(account_dir)  # 单价留几位小数
         self.masters: Dict[str, Dict[str, Any]] = {}
         self.methods: Dict[str, str] = {}
@@ -226,6 +227,10 @@ class Book:
         slots = {place for place in places if self.kept(place)} if self.by_place else {(place[0], None) for place in places}
         slots -= set(self.lots)
         self.day.update(stock_chain.day_rows(self.account_dir, slots, self.docdat, cards=self.cards))
+        for slot in slots:   # 没批号的仓、当天已有它自己的行：接着当天的走，不从年初起
+            if slot in self.day and slot[1] is not None:
+                self.chains[slot] = stock_chain.joined(self.account_dir, slot, self.chains[slot], self.day[slot], self.docdat, method=self.methods[slot[0]],
+                                                       digits=self.digits, standard=self.standards.get(slot[0], Decimal(0)), cards=self.cards)
         self.back.update(stock_chain.back_rows(self.account_dir, {slot for slot in slots if self._may_be_late(slot[0])}, self.docdat,
                                                self.day, cards=self.cards, declined=self.declined))
         fresh = {place if self.kept(place) else (place[0], None) for place in places} - set(self.lots)
@@ -355,8 +360,7 @@ class Book:
         if then:
             now, later = self._chain(slot)
             _own, after, left = self._take(stkcod, now, later, qty)  # 当天整段重算后的当前批只看一共出了多少
-            if self.methods[stkcod] == stock_chain.AVERAGE:
-                after = replace(after, val=now.val - value)
+            after = stock_chain.taken_there(now, after, value, method=self.methods[stkcod])
         return self._apply(stkcod, place, -qty, -value, unit_cost, value, before, after, left, posopr, seq)
 
     def add(self, stkcod: str, place, qty: Decimal, value: Decimal, *, posopr: str, seq: int,
@@ -479,7 +483,8 @@ class Book:
             back = slot in self.back or any(row.order > before for row in self.day.get(slot, ()))
             # 先进先出、此刻欠着货：来的这一批回头补足卖超的那几张。客户退货不算：退回的货值就取自卖超的那张销货，补了它又要改退货，
             # 两边互相依赖，没有样本
-            short = method == stock_chain.FIFO and self.opened[slot].marked
+            opened = self.opened[slot]
+            short = method == stock_chain.FIFO and (opened.marked or not opened.head and opened.bal <= 0 and (opened.held or 0) < 0)   # 批号空着的看结存
             owed = short and any(row.qty > 0 and row.order[0] != STCRD_POSOPR_RETURN for row in rows)
             if short and not owed and any(row.qty > 0 for row in rows):
                 stock_recost.note_left(self.rec, code, self.docdat, stock_recost.WHY_KIND)
@@ -553,19 +558,21 @@ class Book:
         for slot, result in results.items():
             code = slot[0]
             self._own_rows(code, result)
-            self.chains[slot] = replace(self.chains[slot], head=result.end.head, bal=result.end.bal, val=result.end.val,
+            self.chains[slot] = replace(self.chains[slot], head=result.end.head or (stock_chain.EMPTY_HEAD if slot[1] is not None else ""), bal=result.end.bal, val=result.end.val,
                                         marked=result.end.marked, price=result.end.price)
             self.lots[slot] = list(result.lots)
             self.unread.pop(slot, None)
             moved = sum((value for _day, _loc, value in result.worth), Decimal(0))
+            shifted = sum((qty for _day, _loc, qty in result.shifts), Decimal(0))
             now = self.now(code)
-            self.totals[code] = (now["totbal"], _q2(now["totval"] + moved))
+            self.totals[code] = (now["totbal"] + shifted, _q2(now["totval"] + moved))
             if slot[1] is not None:
                 self.place_values[slot] = self.place_values.get(slot, Decimal(0)) + moved
             out.moves += [stock_location.Move(code, loc or main, Decimal(0), value, day, stock_location.KIND_VOID)
                           for day, loc, value in result.worth if value]
+            out.moves += [stock_location.Move(code, loc or main, qty, Decimal(0), day, stock_location.KIND_VOID) for day, loc, qty in result.shifts if qty]
             shown = self.chains[self.master_slot.get(code, slot)]   # 主档的批次栏抄本单最后动的那条链
-            stock_sale.move_stmas(self.account_dir, code, Decimal(0), moved, lots=(shown.bal, shown.val), rec=self.rec,
+            stock_sale.move_stmas(self.account_dir, code, shifted, moved, lots=(shown.bal, shown.val), rec=self.rec,
                                   fields={"MLOTNUM": stock_chain.stored_head(shown)})
         stock_recost.note_done(self.rec, results)
         return out
@@ -581,7 +588,8 @@ class Book:
         def solve(values, _since):
             result = stock_recost.replay(self.account_dir, self.cards, slot, self.docdat, method=self.methods[code], digits=self.digits,
                                          standard=self.standards.get(code, Decimal(0)), mine=mine, back=back or bool(values), owed=owed,
-                                         now=self.opened[slot], cascade=True, values=values)
+                                         now=self.opened[slot], cascade=True, values=values,
+                                         moved=[(head, row.loccod or self.main, row.qty, row.price) for head, row in heads.items()])
             for head, row in heads.items() if result is not None else ():
                 seen = result.own[head]
                 same = abs(seen.cost - row.value) <= _CENT / 2 if row.qty < 0 else abs(seen.change - self.line_changes.get(head, 0)) <= _CENT / 2
@@ -595,11 +603,12 @@ class Book:
         货值对不上。"""
         from . import fiscal_period, stock_recost
 
-        if result is None or not any(value for _day, _loc, value in result.worth) \
+        dated = [*result.worth, *result.shifts] if result is not None else []
+        if not any(value for _day, _loc, value in dated) \
                 or stock_location._file(self.account_dir, stock_location.TABLE) is None:
             return
         calendar = fiscal_period.load(self.account_dir) if located else None
-        if calendar is None or any(value and calendar.locate(day) is None for day, _loc, value in result.worth):
+        if calendar is None or any(value and calendar.locate(day) is None for day, _loc, value in dated):
             raise stock_recost.Left(stock_recost.WHY_PERIOD)
 
     def _hops(self, code: str) -> List[Tuple[Any, str, str]]:

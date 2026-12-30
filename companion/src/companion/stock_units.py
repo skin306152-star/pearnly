@@ -156,6 +156,13 @@ def resolve(account_dir, stkcod: str, unit: str, qty, given_factor=None, *, prin
     return Units(stock_unit or code or unit, Decimal(1), qty, qty)
 
 
+def in_stock_units(account_dir, stkcod: str, units: Units) -> Units:
+    """盘点行一律按库存单位记（12-30 实测：盘点行记成包，Express 重算结存把差数当库存数、又乘一遍换算率）。"""
+    if units.factor == 1:
+        return units
+    return Units(str((_master(account_dir, stkcod) or {}).get("QUCOD") or "").strip() or units.unit, Decimal(1), units.base_qty, units.base_qty)
+
+
 def _master_lot(account_dir, stkcod: str) -> str:
     """这件品主档上记的最新一批（STMAS.MLOTNUM）；没有这一栏或空回 ''。"""
     path = Path(account_dir) / "STMAS.DBF"
@@ -192,4 +199,4 @@ def stamp(row: dict, units: Units, base_cost=None) -> dict:
     return row
 
 
-__all__ = ["Units", "is_own", "is_pack", "resolve", "sale_price", "stamp"]
+__all__ = ["Units", "in_stock_units", "is_own", "is_pack", "resolve", "sale_price", "stamp"]

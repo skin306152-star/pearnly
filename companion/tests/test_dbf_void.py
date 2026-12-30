@@ -120,10 +120,19 @@ def test_a_failure_after_writing_restores_every_table(book, monkeypatch):
 
 
 def test_amounts_are_compared_to_the_written_quantity_sign(book):
+    res = _write(book, _entry("JU", [_line("ICE01", -1)]))
+    assert res.ok, res.error
+    assert not _void(book, res.docnum, "JU", [{"code": "ICE01", "qty": "1"}]).ok
+    assert _void(book, res.docnum, "JU", [{"code": "ICE01", "qty": "-1"}]).ok
+    assert Decimal(str(_rows(book, "STMAS", STKCOD="ICE01")[0]["MREMBAL"])) == Decimal("5")
+
+
+def test_a_count_is_taken_back_by_what_its_row_says_now(book):
+    """盘点的差数会跟着前面的单变（12-30，Express 重算也变），与写入时的数量不同不算被人改过；按行上现在的数退。存货、仓、行数照旧核。"""
     res = _write(book, _entry("TK", [_line("ICE01", -1)]))
     assert res.ok, res.error
-    assert not _void(book, res.docnum, "TK", [{"code": "ICE01", "qty": "1"}]).ok
-    assert _void(book, res.docnum, "TK", [{"code": "ICE01", "qty": "-1"}]).ok
+    assert not _void(book, res.docnum, "TK", [{"code": "ICE02", "qty": "-1"}]).ok
+    assert _void(book, res.docnum, "TK", [{"code": "ICE01", "qty": "2"}]).ok
     assert Decimal(str(_rows(book, "STMAS", STKCOD="ICE01")[0]["MREMBAL"])) == Decimal("5")
 
 

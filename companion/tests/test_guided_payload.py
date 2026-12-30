@@ -582,6 +582,18 @@ def test_an_operator_task_with_a_due_date_and_no_usable_document_date_is_refused
         assert found is not None and found[0] in ("PAYLOAD_INVALID", "INVALID_DUE_DATE"), docdate   # 哪一条拦下都行，要的是有回执
 
 
+def test_a_given_cost_is_used_for_its_own_line_only(acct):
+    """人填的成本只给填的那一行：同一张单里同一件货的另一行按自己填的，没填的照旧没有成本；以前的旧单不跟着变。"""
+    _set(acct, "STMAS", "STKCOD", "ICE02", STNPR=0.0)
+    old = _sell(acct, _sale([_item("ICE02", 3, 30.0, "stock_sale", cost_choice="none")], **GUIDED))
+    assert old.ok and _rows(acct, "STCRD", DOCNUM=old.docnum)[0]["XTRNVAL"] == 0.0
+    res = _sell(acct, _sale([_item("ICE02", 1, 30.0, "stock_sale", cost_choice="given", cost="5"), _item("ICE02", 1, 30.0, "stock_sale", cost_choice="given", cost="8"),
+                             _item("ICE02", 1, 30.0, "stock_sale", cost_choice="none")], ref_no="IV-9", **GUIDED))
+    assert res.ok, res.error
+    assert [row["XTRNVAL"] for row in _rows(acct, "STCRD", DOCNUM=res.docnum)] == [5.0, 8.0, 0.0]
+    assert _rows(acct, "STCRD", DOCNUM=old.docnum)[0]["XTRNVAL"] == 0.0 and (COGS_ACC, "0", 13.0) in _journal(acct, res.docnum)
+
+
 def test_the_cost_is_asked_when_the_goods_only_come_in_after_the_sale_in_the_order_of_the_day(acct):
     """当天盘盈排在销货后面（Express 按动作排）：此刻有货、排到销货那里却没有，写出来成本是 0。写行与提问用同一个判断（12-24）。"""
     from test_dbf_stock import _entry, _line, _write as _write_stock

@@ -615,7 +615,7 @@ def test_a_cross_year_refund_links_avgpr_and_returns_the_goods_at_the_average_co
     head = _rows(book, "ARTRN", DOCNUM=res.docnum)[0]
     assert (head["SONUM"].strip(), Decimal(str(head["IVCAMT"])), head["CUSCOD"].strip()) == ("HS681231-007", Decimal("535"), CUSTOMER)
     line = _rows(book, "STCRD", DOCNUM=res.docnum)[0]
-    assert (line["RDOCNUM"].strip(), line["RETSTK"].strip(), line["POSOPR"].strip()) == ("AVGPR", "Y", "2")
+    assert (line["RDOCNUM"].strip(), line["RETSTK"].strip(), line["POSOPR"].strip(), line["FLAG"].strip()) == ("AVGPR", "Y", "2", "1")   # 取价法 1 = 按均价；记 2 时 Express 重算会冻住它的成本
     assert Decimal(str(line["XUNITPR"])).quantize(Decimal("0.01")) == average.quantize(Decimal("0.01"))
     assert _rows(book, "STMAS", STKCOD="ICE01")[0]["MREMBAL"] == master["MREMBAL"] + 1
 
