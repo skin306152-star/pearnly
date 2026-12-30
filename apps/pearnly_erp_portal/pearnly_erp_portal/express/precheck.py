@@ -45,7 +45,7 @@ from pearnly_core.write_precheck import contracts as card
 from pearnly_core.write_precheck import preselect
 
 from pearnly_erp_portal.access import guard
-from pearnly_erp_portal.express import choices, contracts, conversation, facts, own_book, pending, pos_day, printed, push, stock_entry, target, walk_in
+from pearnly_erp_portal.express import choices, contracts, conversation, facts, pending, pos_day, printed, push, stock_entry, target, walk_in
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.mrerp import choices as mrerp_choices, contracts as mrerp_contracts, push as mrerp_push
 
@@ -1181,7 +1181,8 @@ def _remember_each(company, answers) -> int:
     return saved
 
 
-DATES = own_book.DATES  # 单据日期（同 `pending.KINDS`）：没记写进哪份账套时按它选账套
+DATES = {push.PURCHASE: "doc_date", push.SALES: "doc_date", push.POS_DAY: "day", push.STOCK: "posting_date",
+         push.COUNT: "posted_at"}  # 单据日期（同 `pending.KINDS`）：没记写进哪份账套时按它选账套
 
 
 def _book_of(doctype, name, company):

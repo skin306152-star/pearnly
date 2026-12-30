@@ -736,9 +736,6 @@ def apply(company, book, data, stale=False, company_name="", ledger=EXPRESS, boo
     differences = stock_differences(data.get("products"), data.get("stock"))
     left = ()
     if not stale:
-        if before and book_key:
-            kinds = [doctype for doctype in own_book.DATES if doctype != own_book.SALE]
-            own_book.follow_moved({"name": company, **before}, book_key, {doctype: of_company(doctype, company) for doctype in kinds})  # loop-query: 固定五种单
         landing.own, left = own_book.aligning(company, stock_book, ledger == EXPRESS), _left_places(company, warehouses, landing)
         own_book.note(company, landing.own, now_datetime(), differences, left)
         frappe.db.commit()   # 先让别处看到「从这一刻起算」，再开新的读视图算差：前面可能已过了几秒，这中间提交、作废的单都要看得到
@@ -1530,13 +1527,6 @@ def voiding_here(row, book_key) -> bool:
         and (not book_key or (row.get("ledger_book") or book_key) == book_key)
 
 
-def of_company(doctype, company) -> dict:
-    """这家公司的这种单怎么筛：出入库单、盘点按公司的全部仓，其余单上记着公司。"""
-    if doctype in (STOCK_ENTRY, STOCK_COUNT):
-        return {"warehouse": ["in", frappe.get_all(WAREHOUSE, filters={"company": company}, pluck="name", limit_page_length=0) or [""]]}  # bounded: 一家公司的仓
-    return {"company": company}
-
-
 def _pending(company, products, warehouses, others=None, book_key="", own=None):
     """还没进 Express 的 ERP 库存变动：``{(存货码, 仓库码): 带符号基本单位数量}``（出入库第一期 10-25；口径主会话 11-01 统一）。
 
@@ -1579,7 +1569,8 @@ def _pending(company, products, warehouses, others=None, book_key="", own=None):
                               group_by="ref_id, product, warehouse", order_by="", limit_page_length=0)
 
     # 出入库单 / 盘点按这家公司的全部仓找：单头的仓没有编码、行上的仓有编码的也要算（流水再按有编码的仓取）
-    mine = {doctype: of_company(doctype, company) for doctype in (*WRITTEN_SOURCES.values(), STOCK_COUNT)}  # loop-query: 固定四种单
+    here = {"warehouse": ["in", frappe.get_all(WAREHOUSE, filters={"company": company}, pluck="name", limit_page_length=0) or [""]]}  # bounded: 一家公司的仓
+    mine = {"Purchase Document": {"company": company}, "ERP Sales Document": {"company": company}, STOCK_ENTRY: here, STOCK_COUNT: here}
     counted = set()   # 原单已叠加的：它们的冲销才跟着算
 
     def overlay(ref_type, names, ever):

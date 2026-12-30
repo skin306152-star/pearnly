@@ -19,6 +19,7 @@ from unittest import mock
 SITE = "erp.regression.localhost"
 frappe = None
 OPEN = 100
+MADE = []   # 这次建的 MR.ERP 连接：用完停掉，一个站点只看最早的 20 条
 
 
 def tax():
@@ -62,11 +63,11 @@ class Lab:
             from pearnly_core.mrerp import catalog as core_catalog
             from pearnly_erp_portal.mrerp import catalog
 
-            frappe.db.set_value("ERP MRERP Connection", {"system_url": ["like", "https://lab-%"]}, "enabled", 0)   # 前几次留下的：一个站点只看最早的 20 条连接
             rows = [{"comidyear": self.tag + one, "seldb": "db" + self.tag + one, "name": self.tag + one, "company": self.tag, "company_name": "LAB " + self.tag, "tax_id": self.tax,
                      "period_start": f"{at}-01-01", "period_end": f"{at}-12-31"} for one, at in (("A", year), ("Z", year - 1))]
             conn = frappe.get_doc({"doctype": "ERP MRERP Connection", "system_url": f"https://lab-{self.tag}.mrerp.test", "enabled": 1,
                                    "catalog_json": frappe.as_json(core_catalog.account_sets(rows))}).insert(ignore_permissions=True)
+            MADE.append(conn.name)
             self.keys = {one: f"{self.tag}{one}:db{self.tag}{one}" for one in "AZ"}
             values = {"express_enabled": 0, "mrerp_enabled": 1, "mrerp_connection": conn.name, "mrerp_account_set": self.keys["A"], "mrerp_linked_at": frappe.utils.now_datetime(),
                       "mrerp_company": catalog.identity(conn.name, {"tax_id": self.tax})}
@@ -531,7 +532,7 @@ def 第一次落库就没套用库存():
 
 @case
 def 账套换了电脑():
-    """今年这本换了电脑、编号变了：停着没写的单跟到新编号上，还算在结存里。"""
+    """今年这本换了电脑、键变了：停在旧键上没写的单还算在结存里，作废当场就对。"""
     from pearnly_core.cc_desktop import documents
     from pearnly_erp_portal.express import push
 
@@ -542,15 +543,15 @@ def 账套换了电脑():
     lab.check("还是旧编号", moved, 1)
     old, new = lab.keys["A"], lab.keys["A"][::-1]
     frappe.db.set_value(documents.BOOK, {"book_key": old}, "book_key", new)
-    frappe.db.sql("UPDATE `tabERP Choice` SET value = %s WHERE value = %s", (new, old)) if frappe.db.table_exists("ERP Choice") else None
     from pearnly_erp_portal.express import choices
 
     choices.remember(lab.company, choices.ACCOUNT_SET, f"year:{lab.year}-01-01", new, "A")
     frappe.db.commit()
     lab.keys["A"] = new
     lab.land()
-    assert frappe.db.get_value(doctype, name, "ledger_book") == new
-    lab.check("跟到新编号", moved, 1)
+    lab.check("换了键", moved, 1)
+    lab.void(doctype, name)
+    lab.check("换了键，作废", moved, 0)
 
 
 def main():
@@ -571,6 +572,10 @@ def main():
             failures += 1
             frappe.db.rollback()
             print("FAIL", function.__name__, traceback.format_exc()[-1800:], flush=True)
+        for name in MADE:
+            frappe.db.set_value("ERP MRERP Connection", name, "enabled", 0)
+        MADE.clear()
+        frappe.db.commit()
     print("FAILURES", failures)
     raise SystemExit(1 if failures else 0)
 
