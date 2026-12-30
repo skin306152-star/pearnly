@@ -3,7 +3,7 @@ from __future__ import annotations
 import threading
 import time
 
-from src.companion import account_probe, catalog_refresh
+from src.companion import account_probe, catalog_refresh, express_masters
 
 
 def setup_function():
@@ -22,6 +22,8 @@ def test_slow_scan_returns_immediately_and_is_shared(monkeypatch):
         return {"products": [{"code": "P1"}]}
 
     monkeypatch.setattr(catalog_refresh, "catalog_payload", slow_probe)
+    # 读之前先看主档表的文件属性：Windows 上会真去网络里找 server 这台机器，慢过下面等的 1 秒
+    monkeypatch.setattr(express_masters, "mark", lambda _folder, _tables: ())
 
     assert catalog_refresh.request_catalog(r"\\server\books\A") == (None, 0.0)
     assert started.wait(1)
