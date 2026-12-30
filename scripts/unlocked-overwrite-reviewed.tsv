@@ -18,3 +18,4 @@ apps/pearnly_erp_portal/pearnly_erp_portal/express/book_match.py	warehouse_code	
 apps/pearnly_core/pearnly_core/exports/stepped.py	run	Pearnly Export	同一条任务只由拿着文件锁、段号对得上的那一个后台进程写；值是刚生成的文件（12-23，同 exports/service.py）
 apps/pearnly_core/pearnly_core/remote/computers.py	move	Pearnly Remote Session	同一账号的两行合成一行：旧的那行马上删掉，没结束的连接只能指到留下的这一行，不是读出再算
 apps/pearnly_erp_portal/pearnly_erp_portal/express/masters.py	_claim_locked	$doctype	写的是这次认领的账套键，不是读出来算的；同一编码的认领有 Redis 锁排队（D-260）
+apps/pearnly_erp_portal/pearnly_erp_portal/express/masters.py	_recorded_for	ERP Product	读出的编码只用来判要不要去掉别的那本留下的编码；写的是这次认领的账套键与编码，同一编码的认领有 Redis 锁排队（D-260）
