@@ -125,3 +125,9 @@ places = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/mrerp/push.py::_look_again_later",
   "apps/pearnly_erp_portal/pearnly_erp_portal/collection/mrerp.py::_look_again_later",
 ]
+
+[[group]]
+reason = "不是搜索：按固定的幂等键前缀数这张单这件货补过几次同步调整，给下一次编号（12-30）"
+places = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/stock_keep.py::_mark",
+]

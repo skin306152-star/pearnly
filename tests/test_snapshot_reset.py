@@ -61,7 +61,7 @@ REGISTERED = {
     ("pearnly_erp_portal/pearnly_erp_portal/collection/cc_tools.py", "_settle"): (1, "轮询前已提交"),
     ("pearnly_erp_portal/pearnly_erp_portal/collection/mrerp.py", "_claim"): (1, "后台任务开头，领不到只放锁"),
     ("pearnly_erp_portal/pearnly_erp_portal/express/cc_tools.py", "_settle"): (1, "轮询前已提交"),
-    ("pearnly_erp_portal/pearnly_erp_portal/express/api.py", "mark_handled"): (1, "看过之后别处又排上一件：有意撤销自己刚做的撤件，单据照别处的来"),
+    ("pearnly_erp_portal/pearnly_erp_portal/express/api.py", "_mark_handled"): (1, "看过之后别处又排上一件：有意撤销自己刚做的撤件，单据照别处的来"),
     ("pearnly_erp_portal/pearnly_erp_portal/express/ledger_check.py", "check"): (1, "紧跟在本函数自己的提交之后"),
     ("pearnly_erp_portal/pearnly_erp_portal/express/push.py", "_send"): (1, "只在中途已提交之后撤销这之后自己的写"),
     ("pearnly_erp_portal/pearnly_erp_portal/integrations/intake.py", "_read_chat"): (1, "执行器已提交租约，此前只读"),

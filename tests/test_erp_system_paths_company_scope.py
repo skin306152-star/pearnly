@@ -150,6 +150,21 @@ class SystemPathsCompanyScope(unittest.TestCase):
             flags = {keyword.arg: getattr(keyword.value, "value", None) for keyword in call.keywords}
             self.assertEqual((flags.get("system"), flags.get("internal")), (True, True))
 
+    def test_the_change_made_at_once_goes_the_same_way(self):
+        """电脑回执也会走到 `stock_keep`（作废没做成时当场补结存，12-30）：写结存只经 `masters.adjust`，自己和它到得了的地方都不核当前账号的公司；
+        写流水的只有 `adjust` 这一处，安全边不多盖别的。"""
+        keep, adjust, write = (f"{PKG}.{name}" for name in ("express.stock_keep.kept", "express.masters.adjust", "inventory.stock.apply_movement"))
+        self.assertIn(keep, self.edges[f"{PKG}.express.push._void_changed"])
+        self.assertIn(adjust, self.edges[keep])
+        self.assertEqual({name for name, out in self.edges.items() if write in out and name.startswith((f"{PKG}.express.masters.", f"{PKG}.express.stock_keep."))}, {adjust})
+        stack, seen = [keep], {keep}
+        while stack:
+            name = stack.pop()
+            self.assertFalse(self.sinks.get(name), name)
+            fresh = {target for target in self.edges.get(name, ()) if target not in seen and (short(name), short(target)) not in SAFE_EDGES}
+            seen |= fresh
+            stack += fresh
+
     def test_safe_edges_still_exist(self):
         for caller, callee in SAFE_EDGES:
             with self.subTest(edge=(caller, callee)):
