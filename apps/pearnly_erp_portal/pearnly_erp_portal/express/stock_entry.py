@@ -460,7 +460,7 @@ def prepare(body, company_row, ensure_masters) -> dict:
     if stopped:
         return stopped
     items = _item_choices(body, data, company_row["name"], book["key"])
-    if book_codes.several(company_row) and any((line.get("code") or line.get(line_basis.ASK) and not items and not line.get("new_ok"))
+    if book_codes.several(company_row) and any((line.get("code") or line.get(line_basis.ASK) and not items)
                                               and not line.get("factor") and not book_codes.unit_known(line, data) for line in body["lines"]):
         return {"failed": UNIT_NOT_IN_BOOK, "book": book}   # 行上的单位不是这本里这件物料的：电脑会按库存单位照数写，不交
     if items is None and body.get("unmapped_items"):

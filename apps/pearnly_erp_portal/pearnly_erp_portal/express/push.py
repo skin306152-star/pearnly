@@ -1829,7 +1829,7 @@ def _told_lines(doctype, name, items) -> dict:
     ours = {(row.parent, row.unit_name): contracts.d(row.factor_to_base) for row in packs}
     company, out, day = company_of(doctype, name), {}, frappe.db.get_value(doctype, name, "doc_date")
     for index, (row, item) in enumerate(zip(rows, items)):
-        if item.get("factor") and row.product in bases and row.unit and (row.product, row.unit) not in own:
+        if book_questions._has_factor(item) and row.product in bases and row.unit and (row.product, row.unit) not in own:
             base = bases[row.product]
             factor = ticket_units.posted_factor(name, row.product, row.unit)  # loop-query: 只有填过换算的几行
             factor = factor or ours.get((row.product, row.unit)) or ticket_units.factor_of(company, row.product, row.unit, base, day)  # loop-query: 同上

@@ -59,6 +59,13 @@ def _unit_options(facts, product, unit: str) -> List[Dict[str, Any]]:
     return [*out, *rules.conversion_options(unit, _stock_unit(facts, product))]
 
 
+def same_named(facts, line, label: str) -> Optional[Dict[str, Any]]:
+    """答了「新建」的行，电脑写单时照名先找：账本里已有同名的就写进那一件、不再新建。带 :data:`ASK` 的行按那一件问单位；别的行照旧当新建。"""
+    from pearnly_core.express_rules.push import common  # 它经 `written_check` 引 `choices`，`choices` 引这里
+
+    return rules._found(facts, {"name": common.thai_dbf_safe(label)})[0] if facts and line.get(ASK) else None
+
+
 def unit_answer(facts, subject: str, value: str) -> Optional[str]:
     """人对「已有物料按哪个单位记」的答案（归类键 ``[账套|]unit|方向|物料码|票面单位``）→ 存的值；不合这件物料的选项回空串。
     不是这一题的归类键（新物料的单位，键是存货题那一个）回 None，由调用方照单位表核。"""
@@ -102,17 +109,17 @@ def decide(rows: Iterable[tuple], *, facts: Optional[Mapping[str, Any]], directi
     for line, kind in rows:
         label = str(line.get("name") or "").strip()[:50]
         norm, key = norm_of(label), subject_of(label)
-        if kind != "stock" or not norm:
+        if kind != "stock" or not (norm or line.get(ASK) and line.get("code")):
             continue
         own = str(line.get("code") or "").strip()
         choice = "" if own else str(picked.get(norm) or "").strip()
         waiting = not own and key in asked
         if waiting or choice == new:
-            product, sure = None, True
+            product, sure = (None if waiting else same_named(facts, line, label)), True
         else:
             product, sure = rules._found(facts, {"code": own or choice, "name": label})
         text = unit_text(line)
-        if line.get(ASK) and text and not (waiting or choice == new or rules._has_factor(line)) and not (product and facts.get("units")):
+        if line.get(ASK) and text and not (waiting or choice == new or rules._has_factor(line)) and (product or not sure) and not (product and facts.get("units")):
             unread = unread or not (product and rules.same_unit(text, product["unit"]))
         if not sure:
             continue  # 码不在这份资料里：交电脑照旧核
@@ -124,6 +131,8 @@ def decide(rows: Iterable[tuple], *, facts: Optional[Mapping[str, Any]], directi
             subject = "|".join(part for part in (book, rules.unit_subject(direction, {"key": product["code"], "name": label, "unit": text})) if part)
             # 包装单位没填倍数（0 / 1）的，电脑不当它是包装、照数写：带记号的行照样问
             known = {row["code"] for row in rules.item_units(product) if not line.get(ASK) or row["role"] == "stock" or row["factor"] not in ("0", "1")}
+            if line.get(ASK):  # 没填倍数的包装也不给选：选了照样按 1 写
+                options = [row for row in options if row.get("entry") or row["code"] in known]
             if code not in known:
                 value = chosen(UNIT, subject)
                 if value and not rules.answer_problem({"options": options}, value):
@@ -182,4 +191,4 @@ def apply(items: Iterable[Dict[str, Any]], applied: Mapping[str, Any], norm_of: 
             item.update({"cost_choice": code, **({"cost": number} if code == rules.COST_GIVEN else {})})
 
 
-__all__ = ["ASK", "COST", "COST_ASK", "COST_OFF", "QuantityUnfit", "UNIT", "UNREAD", "apply", "cost_prefix", "decide", "line_key", "unit_answer", "unit_key", "unit_text"]
+__all__ = ["ASK", "COST", "COST_ASK", "COST_OFF", "QuantityUnfit", "UNIT", "UNREAD", "apply", "cost_prefix", "decide", "line_key", "same_named", "unit_answer", "unit_key", "unit_text"]

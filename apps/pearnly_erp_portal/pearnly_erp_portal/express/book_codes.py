@@ -245,16 +245,22 @@ def unit_known(line, data) -> bool:
 
 def _unit_sure(line, data) -> bool:
     rows, units, unit = _rows(data, "products"), contracts.unit_names(data), str(line.get("unit") or "").strip()
-    code = str(line.get("code") or "").strip()
-    found = [rows.get(one) or {} for one in ([code] if code else _names(rows, True).get(item_key(line.get("name"))) or [""])]
+    code, name = str(line.get("code") or "").strip(), book_questions.norm(common.thai_dbf_safe(str(line.get("name") or "")))
+    if line.get("new_ok") and not code:   # 答了「新建」：电脑照名先找，已有同名的就写进那一件；没有才新建，按行上的单位建
+        found = [row for row in rows.values() if str(row.get("kind") or "stock") == "stock" and book_questions.norm(row.get("name")) == name]
+    else:
+        found = [rows.get(one) or {} for one in ([code] if code else _names(rows, True).get(item_key(line.get("name"))) or [""])]
+    # 两个单位码可以同名，电脑取单位表里的第一个：包装按那个码比，不按名称比。单位表没报上来的照旧按名称
+    resolved = book_questions.resolve_unit({"units": contracts.rows((data or {}).get("units"))}, unit)
 
-    def own(row) -> set:
-        packs = {row.get(role + "_unit") for role in ("sale", "purchase", "count") if contracts.d(row.get(role + "_factor")) not in (0, 1)}
-        return {str(one or "").strip() for one in (row.get("unit"), *packs)} - {""}
+    def own(row) -> bool:
+        stock = str(row.get("unit") or "").strip()
+        packs = {str(row.get(role + "_unit") or "").strip() for role in ("sale", "purchase", "count") if contracts.d(row.get(role + "_factor")) not in (0, 1)}
+        return any(book_questions.same_unit(unit, one) for one in (stock, units.get(stock) or stock)) or (
+            bool(resolved) and resolved in {stock, *packs} if units else any(book_questions.same_unit(unit, one) for one in packs - {""}))
 
     # 主档没报这件按什么单位记的（老资料）照旧放行
-    return not unit or all(row and (not row.get("unit") or any(book_questions.same_unit(unit, name) for one in own(row) for name in (one, units.get(one) or one)))
-                           for row in found)
+    return not unit or all(row and (not row.get("unit") or own(row)) for row in found)
 
 
 def _stock(line) -> bool:

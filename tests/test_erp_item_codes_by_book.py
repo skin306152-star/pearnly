@@ -9,6 +9,8 @@ from unittest import mock
 import test_erp_express_direct as base
 from test_erp_express_direct import ACCOUNTS, COMPANY, MAPPING, E, C, book, choices, doc, facts, fake, frappe, prepare
 
+from pearnly_core.express_rules.push import choices as choice_rules  # noqa: E402
+
 ASK = E.CHOICE + ":item"
 FILE, WRENCH = "ตะไบทดสอบ TK01", "ประแจทดสอบ LV27A"
 OTHER = r"S:\69EXP\TEST"
@@ -439,6 +441,9 @@ class Units(Books, base.PushModule):
                 self.read(sale_unit="หล", sale_factor=factor)
                 asked = self.into(self.there, self.dozen("sales"))
                 self.assertEqual(asked["hold"], self.UNIT)
+                self.assertEqual([row["code"] for row in asked["needed"][0]["options"]], ["ชน", "per", "factor"])   # 选了它照样按 1 写，不给选
+                self.answer(asked, "หล")
+                self.assertEqual(self.into(self.there, self.dozen("sales")).get("hold"), self.UNIT)   # 以前记下的也不用
                 self.answer(asked, "factor:12")
                 self.assertEqual(self.pieces(self.into(self.there, self.dozen("sales"))["payload"]), [E.d(24)])
 
@@ -448,6 +453,71 @@ class Units(Books, base.PushModule):
             with self.subTest(table=table):
                 self.read(table=table)
                 self.assertEqual(self.into(self.there, self.dozen())["hold"], E.MASTERS_UPDATE)
+
+    def told(self, body, payload):
+        """交单前那一步（`push._send`）：真的 `_told_lines`，ERP 那件按个记、收单时答过 1 แพ็ค = 6 个。"""
+        ticket_units = self.push.ticket_units   # 每个用例重新载入 `push`：替身要换在它手里的那一份上
+
+        def rows(doctype, **_k):
+            if doctype == self.push.LINES[self.push.PURCHASE]:
+                return [base.Row(product="PRD-1", unit=line["unit"]) for line in body["items"]]
+            return [base.Row(name="PRD-1", base_unit="ชิ้น", unit="ชิ้น")] if doctype == "ERP Product" else []
+
+        with mock.patch.object(frappe, "get_all", rows), mock.patch.object(self.push, "company_of", lambda *a: COMPANY["name"]), \
+                mock.patch.object(ticket_units, "posted_factor", lambda *a: E.d(6)):
+            return ticket_units.in_base_units(payload, self.push._told_lines(self.push.PURCHASE, "PUR-1", payload["items"]))
+
+    def test_one_for_one_is_not_multiplied_by_the_number_told_for_the_other_item(self):
+        """ERP 按个记、收单时答过 1 แพ็ค = 6 个；乙本这件按打记，答「1 แพ็ค = 1 โหล」：写 2 打，不是 12 打。"""
+        self.read(unit="หล")
+        body = self.dozen(unit="แพ็ค", qty="2", code_base="ชิ้น", code_qty="2", code_unit="แพ็ค", factor="6")
+        for value, wanted in (("factor:1", 2), ("factor:3", 6), ("per:2", 1)):
+            with self.subTest(value=value):
+                fake.STATE.db.table(choices.CHOICE).clear()
+                asked = self.into(self.there, body)
+                self.assertEqual(asked.get("hold"), self.UNIT)
+                self.answer(asked, value)
+                payload = self.into(self.there, body)["payload"]
+                self.assertEqual(self.pieces(self.told(body, payload)), [E.d(wanted)])
+
+    def test_a_book_without_items_takes_the_printed_unit(self):
+        """新开的一本，一件物料都没有：随单新建，按票面单位建，不停在「请更新」。"""
+        self.masters(self.there, facts={"accounts": ACCOUNTS, "mapping": MAPPING, "catalog": {"isacc_candidates": [{"code": "ST01", "desc": "Stock", "fit": True}]}},
+                     **{**THERE, "units": self.TABLE, "products": []})
+        for direction in ("purchase", "sales"):
+            with self.subTest(direction=direction):
+                made = self.into(self.there, self.dozen(direction))
+                self.assertIn("payload", made, made)
+                item, = made["payload"]["items"]
+                self.assertEqual((item["unit"], E.d(item["qty"]), item.get("factor"), item.get("code")), ("โหล", E.d(2), None, None))
+
+    def test_a_printed_name_of_nothing_but_marks_is_asked_too(self):
+        for said in (".", "-"):
+            with self.subTest(said=said):
+                fake.STATE.db.table(choices.CHOICE).clear()
+                asked = self.into(self.there, self.dozen(said=said))
+                self.assertEqual(asked.get("hold"), self.UNIT)
+                self.answer(asked, "factor:12")
+                self.assertEqual(self.pieces(self.into(self.there, self.dozen(said=said))["payload"]), [E.d(24)])
+
+    def test_a_new_item_answered_where_the_name_exists_is_that_item(self):
+        """这本里有两件同名，答「新建」：电脑照名写进已有那件，所以按那一件问单位，不照数写；票面单位连单位表都没有的也只问一题。"""
+        self.read()
+        self.there_rows.append({**self.there_rows[1], "code": "PN00092"})
+        self.masters(self.there, **{**THERE, "units": self.TABLE, "products": self.there_rows})
+        for unit in ("โหล", "แพ็ค"):
+            with self.subTest(unit=unit):
+                fake.STATE.db.table(choices.CHOICE).clear()
+                body = self.dozen(unit=unit, code_unit=unit)
+                asked = self.into(self.there, body)
+                self.assertEqual(asked["hold"].split(",")[0], ASK)
+                choices.remember(COMPANY["name"], "item", asked["needed"][0]["subject"], choice_rules.NEW, "", book=self.there)
+                asked = self.into(self.there, body)
+                self.assertEqual(asked.get("hold"), self.UNIT)
+                self.answer(asked, "factor:12")
+                item, = self.into(self.there, body)["payload"]["items"]
+                self.assertEqual((item["factor"], item.get("unit_code")), ("12", None))
+                self.assertEqual(self.pieces({"items": [{**item, "code": "PN00091"}]}), [E.d(24)])
 
     def test_an_item_made_in_the_book_since_the_last_read_is_asked_about_too(self):
         self.there_rows = [{"code": "PN00090", "name": WRENCH, "kind": "stock", "unit": "กล"}]
@@ -565,6 +635,32 @@ class Stock(Books, base.StockEntries):
             self.assertEqual(self.stock.prepare(body, COMPANY, lambda *a: None)["payload"]["items"][0]["code"], "PN00090")
         choices.remember(COMPANY["name"], "item", subject, "PN00090", WRENCH, book=self.there)   # 在这本选的
         self.assertEqual(self.stock.prepare(body, COMPANY, lambda *a: None)["payload"]["items"][0]["code"], "PN00090")
+
+    def test_a_new_item_and_a_unit_name_used_twice_are_not_written_as_they_stand(self):
+        """答「新建」而这本里已有同名的：电脑写进已有那件；两个单位码同名：电脑取第一个，不是这件的包装。都停下。"""
+        fake.STATE.db.table("ERP Product")["PRD-1"]["base_unit"] = "โหล"
+        dozen, piece = {"code": "หล", "name": "โหล"}, {"code": "ชน", "name": "ชิ้น"}
+        item = {"code": "PN00091", "name": FILE, "kind": "stock", "unit": "ชน"}
+        pack = {**item, "sale_unit": "หล", "sale_factor": "12"}
+        for case, table, rows, new, stops in (
+                ("new, two of the name", [dozen, piece], [item, {**item, "code": "PN00092"}], True, True),
+                ("new, none of the name", [dozen, piece], [{**item, "name": WRENCH}], True, False),
+                ("name used twice, the other first", [{"code": "ห1", "name": "โหล"}, dozen, piece], [pack], False, True),
+                ("name used twice, its own first", [dozen, {"code": "ห1", "name": "โหล"}, piece], [pack], False, False)):
+            with self.subTest(case=case):
+                fake.STATE.db.table(choices.CHOICE).clear()
+                self.masters(self.there, **{**THERE, "units": table, "products": rows})
+
+                def go():
+                    return self.stock.prepare({"ref": "SE-1@1", "direction": "stock", "doctype": "OU", "date": "2026-10-20", "number": "IS-1", "remark": "", "loccod": "01",
+                                               "lines": [{"code": "PN00090", "name": FILE, "qty": "2", "unit": "โหล", "loccod": "01", "product": "PRD-1", "factor": "1"}],
+                                               E.CONVERSATION_BOOK: self.there}, COMPANY, lambda *a: None)
+                result = go()
+                if new and result.get("needed"):
+                    choices.remember(COMPANY["name"], "item", result["needed"][0]["subject"], choice_rules.NEW, "", book=self.there)
+                    result = go()
+                self.assertEqual(result.get("failed"), "UNIT_CODE_NOT_FOUND" if stops else None, result)
+                self.assertEqual("payload" in result, not stops, result)
 
     def test_a_quantity_the_book_cannot_place_is_not_written_as_it_stands(self):
         """甲本按打、乙本按个，ERP 的换算不用（D-276）：乙本的包装没填倍数、同名几件认不准，都停下，不写成 2 个。"""

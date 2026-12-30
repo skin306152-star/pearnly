@@ -1369,6 +1369,8 @@ def _new_item_units(rows_all, posting_kind, kinds, items, config, products, need
             picked = items.get(norm)
             if kind != "stock" or (picked and picked != NEW) or (not picked and norm in names):
                 continue
+            if line_basis.same_named(config.get("book_facts"), line, label):
+                continue  # 电脑会照名写进已有那件：单位由 `line_basis` 按那件问（12-30 D-276）
         seen.add(norm)
         # 同名几行是同一件新物料：每一行的单位都认得出才不问（CC 桌面版逐行核，有一行认不出就整张停）
         # 来源定好包装换算的行说的是基本单位（`pack_lines`，12-23 D-61）
