@@ -532,7 +532,7 @@ def 第一次落库就没套用库存():
 
 @case
 def 账套换了电脑():
-    """今年这本换了电脑、键变了：停在旧键上没写的单还算在结存里，作废当场就对。"""
+    """今年这本换了电脑、键变了：停在旧键上没写的单不算（不猜两个键是不是同一本），再写一次当场算回来，作废当场就对。"""
     from pearnly_core.cc_desktop import documents
     from pearnly_erp_portal.express import push
 
@@ -549,7 +549,10 @@ def 账套换了电脑():
     frappe.db.commit()
     lab.keys["A"] = new
     lab.land()
-    lab.check("换了键", moved, 1)
+    lab.check("换了键", moved, 0)
+    with mock.patch.object(push, "_prepare_body", lambda *a: ({"hold": "choice_needed:item", "book": {"key": new}}, None, None)):
+        assert push.send(doctype, name)["status"] == "held"
+    lab.check("换了键，再写一次", moved, 1)
     lab.void(doctype, name)
     lab.check("换了键，作废", moved, 0)
 

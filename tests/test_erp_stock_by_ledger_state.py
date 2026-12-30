@@ -710,35 +710,15 @@ class WhichBook(Sim):
             self.assertEqual(self.copies(lines), 1)
 
     def test_a_book_that_moved_to_another_computer(self):
-        """账套换了电脑、键变了：旧键不再列出、期初与目录名都一样，就是它，停在旧键上的单（对话里定的、已排了写账件的也是）照旧算上，当场与对齐同一个数。
-        目录名、期初不同的，旧键还列着的，是另一本。再搬一次，更早的键也跟着。"""
-        from pearnly_core.cc_desktop import books
-        from pearnly_erp_portal.express import target
-        found = {"NEW": ("C:/X/Test", "2026-01-01"), "NEWER": ("D:\\Y\\TEST\\", "2026-01-01"), "TEST2": ("C:/X/TEST2", "2026-01-01"), "NEXT": ("C:/X/TEST", "2027-01-01")}
-        self.patch(books, "find", lambda key: {"key": key, "path": found[key][0], "period_start": found[key][1]} if key in found else None)
-
-        def land(key, listed):
-            with mock.patch.object(target, "books_of", lambda row: [{"key": one} for one in listed]):
-                own = self.own_book.aligning(CO, key, True)
-            self.own_book.note(CO, own, T.T1)
-            return own.moved
-        for keys, listed, moved in ((("NEW",), ("NEW",), {T.BOOK: "NEW"}), (("NEW", "NEWER"), ("NEWER",), {T.BOOK: "NEWER", "NEW": "NEWER"}), (("NEW", "TEST2"), ("TEST2",), {T.BOOK: "NEW"}),
-                                    (("TEST2",), ("TEST2",), {}), (("NEXT",), ("NEXT",), {}), (("NEW",), ("NEW", T.BOOK), {})):
-            with self.subTest(keys=keys, listed=listed):
-                self.fresh()
-                self.own_book.note(CO, self.own_book.OwnBook(T.BOOK, True, "2026-01-01", "test"), T.T1)
-                found_moved = [land(key, listed) for key in keys][-1]
-                self.assertEqual(found_moved, moved)
+        """账套换了电脑、键变了：不猜两个键是不是同一本，停在旧键上没写的单不算；再写一次记成新键，当场算回来。"""
         self.fresh()
-        self.own_book.note(CO, self.own_book.OwnBook(T.BOOK, True, "2026-01-01", "test"), T.T1)
-        land("NEW", ("NEW",))
-        source, lines = self.put("采购", T.BY_KEY["停下待处理"])
-        with self.keep.booked(T.PURCHASE, "A", {"ledger_book": "NEW"}):   # 改记成新键：还是这一本
-            self.table(T.PURCHASE)["A"]["ledger_book"] = "NEW"
-        self.assertEqual(self.copies(lines), 1)
-        self.table(T.PURCHASE)["A"]["ledger_book"] = T.BOOK
-        self.void("采购", source, lines)
+        _source, lines = self.put("采购", T.BY_KEY["停下待处理"])
+        self.table(T.PURCHASE)["A"]["ledger_book"] = "BK-BEFORE"
+        self.align(lines, 0)
         self.assertEqual(self.copies(lines), 0)
+        with self.keep.booked(T.PURCHASE, "A", {"ledger_book": T.BOOK}):
+            self.table(T.PURCHASE)["A"]["ledger_book"] = T.BOOK
+        self.assertEqual((self.copies(lines), self.align(lines, 0)), (1, 0))
 
     def test_the_book_cannot_be_found_for_a_moment(self):
         """名单一时查不到正在落的这本：期初、目录名沿用上次记下的，去年的单不会忽然算进来。"""
@@ -751,17 +731,20 @@ class WhichBook(Sim):
             own = self.own_book.aligning(CO, T.BOOK, led == "Express")
             self.assertEqual((own.start, self.own_book.aligning(CO, "BK-NEW", led == "Express").start), ("2026-01-01", ""))
 
-    def test_too_many_codes_the_ledger_cannot_agree_on(self):
-        """对不上的编码太多：不逐个记（那一栏放不下，整次同步会失败），用时从存着的读回资料现算。"""
-        from pearnly_erp_portal.express import facts
+    def test_a_very_long_list_of_codes_the_ledger_cannot_agree_on(self):
+        """对不上的编码再多也整份记下（一行放不下接着存下一行），下次对齐整份换掉；不看此刻的资料另算。"""
         self.fresh()
         source, lines = self.put("采购", T.BY_KEY["已写入"])
-        self.aligned(T.T2 + "x", skipped=[f"X{n:09d}" for n in range(self.own_book.MANY)] + ["C"])
-        self.assertLess(len(json.dumps(self.own_book.noted(CO))), 1000)
-        data = {"products": [{"code": "C", "kind": "stock", "balance": "5"}, {"code": "D", "kind": "stock", "balance": "0"}], "stock": []}
-        with mock.patch.object(facts, "load", lambda key: data if key == T.BOOK else None):
-            self.void("采购", source, lines)
+        many = [f"รหัส{n:09d}" for n in range(9000)] + ["C"]
+        self.aligned(T.T2 + "x", skipped=many)
+        kept = [row for row in self.table("DefaultValue").values() if "aligned" in row["defkey"]]
+        self.assertGreater(len(kept), 1)
+        self.assertLess(max(len(row["defvalue"].encode()) for row in kept), 65535)
+        self.assertEqual(self.own_book.noted(CO)["skipped"], sorted(many))
+        self.void("采购", source, lines)
         self.assertEqual({row["product"] for row in self.adjustments()}, {"Q"})   # C 对齐从来不动，这里也不动
+        self.aligned(T.T2 + "y")
+        self.assertEqual((self.own_book.noted(CO)["skipped"], len([1 for row in self.table("DefaultValue").values() if "aligned" in row["defkey"]])), ([], 1))
 
     def test_no_book_on_record_changes_nothing(self):
         """没落过哪本、上次落的是另一种账本：分不出，照旧都算。"""
