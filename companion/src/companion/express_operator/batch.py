@@ -624,6 +624,15 @@ class Runner:
             return d
         if d.status == K.WAITING:
             return d
+        # 开 Express、探路那十几秒里点的停止、跳过：一格都还没录，这张不录（B6，12-29 真机）。点停止时没有单在录，这张可能已被标成跳过
+        if self._stop.is_set() and d.status in (K.PENDING, K.SKIPPED):
+            d.status, d.reason = K.SKIPPED, "stopped"
+            self._set(status=K.BATCH_STOPPED, reason="", current="")
+            return d
+        if doc_id in self._skip and d.status == K.PENDING:
+            d.status = K.SKIPPED
+            self._set()
+            return d
         if not self._one(d) and d.status == K.ENTERING:
             if s.reason in K.BATCH_STOPPERS:
                 raise NeedHuman(s.reason, "")  # 宿主记下原因与画面文字后同样 park

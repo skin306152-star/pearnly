@@ -223,6 +223,36 @@ def test_a_stop_pressed_while_the_old_express_closes_is_kept(books):
     assert books.enter(books.b, "R2", 2, key="continue")["status"] == "saved" and len(books.docs(books.b)) == 1
 
 
+def test_a_stop_pressed_while_the_new_express_opens_is_kept(books, monkeypatch):
+    """B6（12-29 真机）：换账套途中点了停止，送到时正在打开 Express（十几秒），一格都还没录：这张不录。原来打开以后直接录第一格，不再看停止。"""
+    opened = Runner._open
+
+    def slow(self):
+        opened(self)
+        assert books.host.control("task-1", "stop")
+
+    books.enter(books.a, "R1", 1)
+    monkeypatch.setattr(Runner, "_open", slow)
+    out = books.enter(books.b, "R2", 2)
+    assert (out["status"], books.docs(books.b)) == ("stopped", [])
+    monkeypatch.setattr(Runner, "_open", opened)
+    assert books.enter(books.b, "R2", 2, key="continue")["status"] == "saved" and len(books.docs(books.b)) == 1
+
+
+@pytest.mark.parametrize("action", ["stop", "skip"])
+def test_the_first_document_is_not_entered_when_told_so_while_express_opens(books, monkeypatch, action):
+    """同类：不换账套、一批的头一张，打开 Express 途中点了停止或跳过。"""
+    opened = Runner._open
+
+    def slow(self):
+        opened(self)
+        assert books.host.control("task-1", action, "R1")
+
+    monkeypatch.setattr(Runner, "_open", slow)
+    out = books.enter(books.a, "R1", 1)
+    assert (out["status"], books.docs(books.a)) == ("stopped" if action == "stop" else "skipped", [])
+
+
 def test_a_stop_pressed_at_any_moment_of_the_change_is_kept(books, monkeypatch):
     """合成审查 12-29：① 单已领到、还没开始换；② 已换过来、正建主档，录单台还没建。两种都没有录单台接停止，以前丢了、照录。"""
     from companion.express_operator import masters
