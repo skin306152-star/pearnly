@@ -884,6 +884,9 @@ def seqnum_text(seq) -> str:
 # 行号 / 序号 / 下一行号类字段：Express 原生一律按字段宽度右对齐（S 盘副本 121 本只读扫：STCRD.SEQNUM C(3)、GLJNLIT.SEQIT C(2)、
 # ARTRN / APTRN / STTRN.NXTSEQ C(3) 等几乎全是右对齐，10-26）。ARTRNRM.SEQNUM C(8) 另有写法（「@1」/ 行号右对齐 3 位），写它时另定。
 RIGHT_ALIGNED_FIELDS = ("SEQNUM", "SEQIT", "NXTSEQ")
+# 按位置拼成的栏，打头的空格是内容，写的时候只去尾部空格（12-31 逐栏看过 108 本客户账套副本：别的字符栏打头的空格都是人录的，写新值照旧去掉）：
+# - MLOTNUM：头 8 位是日期，那一批没有日期时原生就是 8 个空格；- RDOCNUM：头 12 位是单号；- CALSTA：第几位就是第几期，空格 = 这一期还没算过
+LEADING_BLANK_FIELDS = ("MLOTNUM", "RDOCNUM", "CALSTA")
 
 
 def append_native(table, row: dict) -> None:

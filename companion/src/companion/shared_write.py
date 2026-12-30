@@ -244,6 +244,8 @@ def _text(name: str, kind: _Field, value: Value, right: bool = True, written: bo
     if kind.kind == "C":
         # 同 ``dbf`` 库写字符栏：两头空白（含不换行空格 \xa0）先去掉（``dbf.tables.update_character``），写出的字节与以前的直写一致
         text = "" if value is None else (str(value).strip() if written else str(value))
+        if written and name in S.LEADING_BLANK_FIELDS and text:   # 没有日期的批号以空格打头：去掉就不是那一批了，读回对不上整单撤回（12-31）
+            text = str(value).rstrip()
         if right and name in S.RIGHT_ALIGNED_FIELDS and text:
             text = text.rjust(kind.length)
         return text

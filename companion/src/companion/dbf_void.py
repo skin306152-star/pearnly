@@ -475,7 +475,7 @@ class _Story:
                         "recno": dbf.recno(rec), "at": (rec["DOCDAT"], stock_chain.order_of(posopr, rec["DOCNUM"], rec["SEQNUM"])),
                         "docnum": _text(rec, "DOCNUM"), "posopr": posopr, "qty": qty, "value": abs(_dec(rec["XTRNVAL"])) * (1 if qty > 0 else -1),
                         "lot": stock_chain.lot_id(rec["DOCDAT"], posopr, rec["DOCNUM"], rec["SEQNUM"]),
-                        "head": str(rec["MLOTNUM"] or "").strip() if chained else "", "bal": _dec(rec["MREMBAL"]) if chained else Decimal(0),
+                        "head": str(rec["MLOTNUM"] or "").rstrip() if chained else "", "bal": _dec(rec["MREMBAL"]) if chained else Decimal(0),
                         "val": _dec(rec["MREMVAL"]) if chained else Decimal(0)})
             finally:
                 table.close()
@@ -619,7 +619,7 @@ def _chains_now(account_dir: Path, docnum: str, transfer: bool) -> Dict:
             if _text(r, "DOCNUM") == docnum:
                 sign = -1 if _text(r, "POSOPR") == S.STCRD_POSOPR_TRANSFER_OUT else 1   # 只有调拨看这两栏
                 rows.append({"STKCOD": _text(r, "STKCOD"), "LOCCOD": _text(r, "LOCCOD"), "POSOPR": _text(r, "POSOPR"),
-                             "MLOTNUM": _text(r, "MLOTNUM") if lots else "", "qty": sign * _dec(r["XTRNQTY"]), "value": sign * _dec(r["XTRNVAL"])})
+                             "MLOTNUM": str(r["MLOTNUM"] or "").rstrip() if lots else "", "qty": sign * _dec(r["XTRNQTY"]), "value": sign * _dec(r["XTRNVAL"])})
     finally:
         table.close()
     keys = _chain_keys(account_dir, docnum, transfer, rows)
@@ -669,7 +669,7 @@ def _chain_rows(account_dir: Path, keys, voided=frozenset()) -> Dict:
             loc = _text(rec, "LOCCOD") or main
             entry = ((rec["DOCDAT"], stock_chain.order_of(rec["POSOPR"], rec["DOCNUM"], rec["SEQNUM"])), _text(rec, "POSOPR"),
                      _text(rec, "DOCNUM"), str(rec["SEQNUM"] or ""), rec["DOCDAT"], _dec(rec["XTRNQTY"]),
-                     dbf.recno(rec), str(rec["MLOTNUM"] or "").strip() if "MLOTNUM" in fields_present else "")
+                     dbf.recno(rec), str(rec["MLOTNUM"] or "").rstrip() if "MLOTNUM" in fields_present else "")
             for key in ((code, loc), (code, None)):
                 if key in out:
                     out[key].append(entry)

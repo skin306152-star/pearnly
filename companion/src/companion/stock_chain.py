@@ -99,10 +99,10 @@ def _dec(value) -> Decimal:
 
 
 def unmark(raw: str) -> Tuple[str, bool]:
-    """批号首字符「-」= 链已为负（原生）；还原成原样：「-/F」→「B/F」，日期打头的 →「2」（11-18 实录）。"""
+    """批号首字符「-」= 链已为负（原生）；还原成原样：「-/F」→「B/F」，日期打头的 →「2」（11-18 实录），没有日期的批（8 个空格打头）→ 空格。"""
     raw = (raw or "").rstrip()
     if raw.startswith("-"):
-        return ("B" if raw[1:3] == "/F" else "2") + raw[1:], True
+        return ("B" if raw[1:3] == "/F" else " " if raw[1:2] == " " else "2") + raw[1:], True
     return raw, False
 
 

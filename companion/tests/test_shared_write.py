@@ -67,6 +67,39 @@ def test_text_is_stripped_like_the_dbf_library_writes_it(book):
     assert bytes.fromhex(fields["NAME"]) == "ร้าน".encode(S.CODEPAGE) and bytes.fromhex(fields["DOCNUM"]) == b"RE1"
 
 
+def test_a_lot_without_a_date_keeps_its_leading_blanks(book):
+    # 批号 = 日期 8 位 + 类别 + 单号 12 位 + 行号：那一批没有日期时原生以 8 个空格打头（12-31 真账副本 200 行单：去掉空格后读回对不上，整单撤回）
+    lot = " " * 8 + "1" + " " * 14 + "1"
+    t = dbf.Table(str(book / "STLOC.DBF"), "STKCOD C(20); MLOTNUM C(24)", dbf_type="vfp", codepage=S.CODEPAGE)
+    t.open(dbf.READ_WRITE)
+    t.append({"STKCOD": "A"})
+    t.close()
+    lines = W.plan_text(book, [W.Swap("STLOC", 1, {"MLOTNUM": (lot, lot)}), W.Append("STLOC", {"STKCOD": " B ", "MLOTNUM": lot + "  "})]).splitlines()
+    old, new = lines[0].split("MLOTNUM=")[1].split(">")
+    fields = dict(part.split("=") for part in lines[1].split("|")[2].split(";"))
+    assert bytes.fromhex(old).decode() == bytes.fromhex(new).decode() == bytes.fromhex(fields["MLOTNUM"]).decode() == lot
+    assert bytes.fromhex(fields["STKCOD"]) == b"B"   # 别的字符栏照旧去两头
+
+
+def test_fields_made_of_positions_keep_their_leading_blanks(book):
+    """科目余额的计算状态第几位就是第几期（空格 = 没算过），退货来源头 12 位是单号：去掉打头的空格整串就错位了。"""
+    t = dbf.Table(str(book / "GLBAL.DBF"), "ACCNUM C(15); CALSTA C(24)", dbf_type="vfp", codepage=S.CODEPAGE)
+    t.open(dbf.READ_WRITE)
+    t.append({"ACCNUM": "1"})
+    t.close()
+    old, new = W.plan_text(book, [W.Swap("GLBAL", 1, {"CALSTA": ("   1111", "   0111")})]).strip().split("CALSTA=")[1].split(">")
+    assert (bytes.fromhex(old), bytes.fromhex(new)) == (b"   1111", b"   0111")
+    assert {"MLOTNUM", "RDOCNUM", "CALSTA"} == set(S.LEADING_BLANK_FIELDS)
+
+
+def test_a_lot_without_a_date_comes_back_from_below_zero_as_it_was():
+    from companion import stock_chain
+
+    lot = " " * 8 + "1" + " " * 14 + "1"
+    assert stock_chain.unmark(stock_chain.mark(lot)) == (lot, True) and stock_chain.unmark(lot) == (lot, False)
+    assert stock_chain.unmark("-02611132SR691113-017  1")[0].startswith("2026") and stock_chain.unmark("-/F") == ("B/F", True)
+
+
 def test_a_swap_compares_the_old_value_as_read(book):
     text = W.plan_text(book, [W.Swap("ARTRN", 1, {"NAME": (" 01", "001")})])
     old, new = text.strip().split("NAME=")[1].split(">")
