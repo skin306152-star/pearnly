@@ -13,7 +13,8 @@ def _common():
     return module
 
 
-TABLES = ("STTRN", "STCRD", "STMAS", "ISRUN", "STLOC", "ARTRNRM")
+# 调拨自己没有凭证；它后面的旧单整件重算（1.12.81）以后成本变了，凭证跟着变，科目余额标待重算
+TABLES = ("STTRN", "STCRD", "STMAS", "ISRUN", "STLOC", "ARTRNRM", "GLJNL", "GLJNLIT", "GLBAL")
 READBACK = ("dbf_transfer", "_verify")
 
 

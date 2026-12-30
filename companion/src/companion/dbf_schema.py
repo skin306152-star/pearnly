@@ -48,6 +48,9 @@ READ_BUDGET_BYTES = 16 * 1024 * 1024
 # report：主档上报的库存指纹；history：按需主档请求里的历史口径；
 # early-date：退货判重遇到早于水位起点的日期（大账套补录很早的退货，水位按数量丢掉了那段）整表读
 EXPECTED_PURPOSES = ("docno", "repair", "new-code", "snapshot", "report", "history", "early-date")
+# 只许一遍的用途：整件重算（``stock_settle``）要把这张单动到的货今年的每一行都读到，热门货的行散在整张库存卡里（12-31：34 万行的账套，一件货
+# 要读 34 MB）。次数照预算管；字节到表的大小为止，多于一遍就是重复读，照样判超
+ONE_PASS_PURPOSES = ("whole-item",)
 METER: dict = {}   # (表, 打开它的模块, 用途) → [读次数, 字节, 文件大小]
 _METER_LOCK = _threading.Lock()
 _purpose: "_cvars.ContextVar[str]" = _cvars.ContextVar("pearnly_read_purpose", default="")
@@ -288,7 +291,8 @@ def over_budget(before: dict = None) -> dict:
     return {key: cell for key, cell in meter_since(before).items()
             if key.endswith("#" + DIRECT_ITERATION)
             or (key.rsplit("#", 1)[-1] not in EXPECTED_PURPOSES
-                and (cell["reads"] > READ_BUDGET_CALLS or cell["bytes"] > READ_BUDGET_BYTES))}
+                and (cell["reads"] > READ_BUDGET_CALLS
+                     or cell["bytes"] > (max(READ_BUDGET_BYTES, cell["size"]) if key.rsplit("#", 1)[-1] in ONE_PASS_PURPOSES else READ_BUDGET_BYTES)))}
 
 
 # ── 大表逐行扫的提速与计数（12-06 极端测试）────────────────────────────────────────────────────────────────────────────
@@ -477,10 +481,62 @@ def prefetch(table, start: int, stop: int = None) -> bool:
     except Exception:  # noqa: BLE001
         return False
     raw = meta.dfd._raw if isinstance(meta.dfd, _Window) else meta.dfd
+    key = _window_key(meta.filename)
+    held = _held_window(key, head + start * width, head + stop * width)
+    if held is not None:
+        meta.dfd = _Window(raw, head + start * width, held)
+        return True
     raw.seek(head + start * width)
     data = raw.read((stop - start) * width)
+    _hold_window(meta.filename, key, head + start * width, data)
     meta.dfd = _Window(raw, head + start * width, data)
     return True
+
+
+_windows: "_cv.ContextVar[Optional[dict]]" = _cv.ContextVar("pearnly_row_windows", default=None)
+WINDOWS_MAX_BYTES = 24 * 1024 * 1024
+
+
+class keep_windows:
+    """``with S.keep_windows():`` 期间按行号读过的段留着，同样的行不再从文件读：同一件热门货的行，取价、回链各要一遍（12-31：一张作废把同样的 11 MB 读了
+    四遍）。只套「算清单」那一段（``shared_write.recording``）；每进一次都从空的开始——提交前的整件重算（自己的一段）、写后读回、丢行补齐的几次确认
+    都要看此刻的文件，不能用前面留下的。"""
+
+    def __enter__(self):
+        self._token = _windows.set({})
+        return self
+
+    def __exit__(self, *exc):
+        _windows.reset(self._token)
+        return False
+
+
+def _window_key(filename) -> Optional[tuple]:
+    if _windows.get() is None:
+        return None
+    try:
+        info = os.stat(filename)
+    except OSError:
+        return None
+    return os.path.normcase(os.path.abspath(str(filename))), info.st_size, info.st_mtime_ns
+
+
+def _held_window(key: Optional[tuple], start: int, stop: int) -> Optional[bytes]:
+    """已经读过、盖住 ``[start, stop)`` 字节的那一段；文件的大小或修改时间变了就不算。"""
+    for at, data in (_windows.get() or {}).get(key, ()) if key is not None else ():
+        if at <= start and stop <= at + len(data):
+            return data[start - at:stop - at]
+    return None
+
+
+def _hold_window(filename, key: Optional[tuple], start: int, data: bytes) -> None:
+    """``key`` 是读之前取的：读的当中文件变了就不留。被新的一段整个盖住的换掉。"""
+    if key is None or key != _window_key(filename):
+        return
+    kept = _windows.get()
+    mine = [(at, held) for at, held in kept.get(key, ()) if not (start <= at and at + len(held) <= start + len(data))]
+    if sum(len(held) for name, pieces in kept.items() if name != key for _at, held in pieces) + sum(len(held) for _at, held in mine) + len(data) <= WINDOWS_MAX_BYTES:
+        kept[key] = [*mine, (start, data)]
 
 
 def preload_small(table) -> bool:

@@ -979,3 +979,17 @@ def test_used_codes_are_read_from_disk_once_per_write(book, monkeypatch):
     assert reads == [("STMAS", "STKCOD")]
     product_master._next_stkcod(book, W.Recorder(book))   # 换一次尝试：重读
     assert len(reads) == 2
+
+
+def test_a_result_of_exactly_nothing_is_written_as_plain_zero():
+    """算出来是 -0.0 的写成 0.0：双精度栏里两种的字节不同，Express 写的是 0.0。"""
+    import math
+
+    rec = W.Recorder(".")
+    handle = rec.append("STCRD", {"XTRNVAL": -0.0, "DOCNUM": "A"})
+    rec.update(handle, {"MREMVAL": -0.0})
+    rec.swap("STMAS", 1, {"TOTVAL": (5.0, -0.0)})
+    rec.add("STLOC", 1, {"LOCVAL": Decimal("-5")}, {"LOCVAL": (5.0, -0.0)})
+    made, swap, add = rec.ops
+    written = [made.values["XTRNVAL"], made.values["MREMVAL"], swap.changes["TOTVAL"][1], add.expect["LOCVAL"][1]]
+    assert written == [0, 0, 0, 0] and all(math.copysign(1, value) == 1 for value in written)

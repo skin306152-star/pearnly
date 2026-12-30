@@ -280,6 +280,7 @@
     "APTRN",
     "ARTRN",
     "GLACC",
+    "GLBAL",
     "GLJNL",
     "GLJNLIT",
     "ISACC",
@@ -323,6 +324,7 @@
     "APTRN",
     "ARTRN",
     "GLACC",
+    "GLBAL",
     "GLJNL",
     "GLJNLIT",
     "ISACC",
@@ -343,6 +345,7 @@
    "tables": [
     "APTRN",
     "ARTRN",
+    "GLBAL",
     "GLJNL",
     "GLJNLIT",
     "ISACC",
@@ -361,6 +364,7 @@
    "tables": [
     "APTRN",
     "ARTRN",
+    "GLBAL",
     "GLJNL",
     "GLJNLIT",
     "ISACC",
@@ -381,6 +385,7 @@
    "tables": [
     "APTRN",
     "ARTRN",
+    "GLBAL",
     "GLJNL",
     "GLJNLIT",
     "ISACC",

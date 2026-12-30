@@ -473,14 +473,25 @@ def records(table, recnos: Iterable[int], *, live: bool = True) -> list:
     return out
 
 
+MAX_CLUSTERS = 30
+WIDE_BYTES = 2 * 1024 * 1024
+
+
 def _clusters(table, numbers: List[int]) -> List[List[int]]:
-    """升序行号按相邻（间隔 ≤ 64 KB 的行）分段：一段一次预取。"""
+    """升序行号按相邻（间隔最多 64 KB 的行）分段：一段一次预取。"""
     if len(numbers) <= 1:
         return [numbers] if numbers else []
     try:
-        gap = max(1, (64 * 1024) // int(table._meta.header.record_length))
+        width = int(table._meta.header.record_length)
     except Exception:  # noqa: BLE001
         return [[n] for n in numbers]
+    gap = max(1, (64 * 1024) // width)
+    steps = [after - before for before, after in zip(numbers, numbers[1:])]
+    if (sum(step for step in steps if step <= gap) + 1) * width > WIDE_BYTES:
+        # 一件货几千行散在几十万行里、照 64 KB 并起来要读好几 MB 的：把间隔收紧到不超过 MAX_CLUSTERS 段，少读中间别的货的行（12-31）。
+        # 本来就只读一点的不收紧：多分一段就多一次网络往返
+        apart = sorted(steps, reverse=True)
+        gap = max(1, min(gap, max((8 * 1024) // width, apart[MAX_CLUSTERS - 1] if len(apart) >= MAX_CLUSTERS else 0)))
     out = [[numbers[0]]]
     for number in numbers[1:]:
         if number - out[-1][-1] <= gap:

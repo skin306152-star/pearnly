@@ -76,8 +76,9 @@ class View:
         opened = stock_location._open(self.dir, table, dbf.READ_ONLY)
         try:
             hits = cdx_lookup.find_long(self.dir, table, by, sorted(wanted))   # 几千张旧凭证也分几次问完；用不了索引照旧整表读
-            rows = stock_location.rows_where(self.dir, opened, table, by, wanted) if hits is None else \
-                cdx_lookup.records(opened, [number for found in hits.values() for number in found])
+            with S.purpose("whole-item" if (table, by) == (CARD, "STKCOD") else ""):
+                rows = stock_location.rows_where(self.dir, opened, table, by, wanted) if hits is None else \
+                    cdx_lookup.records(opened, [number for found in hits.values() for number in found])
             for row in rows:
                 value = str(row[by] or "").strip()
                 if value in numbers:

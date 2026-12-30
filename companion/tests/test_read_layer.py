@@ -515,3 +515,18 @@ def test_column_block_reads_give_date_columns_as_their_raw_text(tmp_path, metere
     assert got == [(row[2][0].strip(), row[4].strftime("%Y%m%d") if row[4] else "") for row in _plain_rows(path)]
     cell, = S.meter_since(before).values()
     assert cell["reads"] <= 4
+
+
+def test_a_whole_item_may_be_read_once_and_a_second_pass_is_over_budget(tmp_path, metered, monkeypatch):
+    """整件重算要把一件货的行都读到：读一遍（不超过表的大小）不算超；读第二遍就是重复读。"""
+    path = _table(tmp_path, 300)
+    monkeypatch.setattr(S, "READ_BUDGET_BYTES", 100)
+    monkeypatch.setattr(S, "READ_BUDGET_CALLS", 10_000)
+    before = S.meter_snapshot()
+    with S.purpose("whole-item"):
+        _readall(path)
+    assert S.over_budget(before) == {} and S.meter_since(before)["BIGT@test_read_layer#whole-item"]["bytes"] > 100
+    with S.purpose("whole-item"):
+        _readall(path)
+        _readall(path)
+    assert list(S.over_budget(before)) == ["BIGT@test_read_layer#whole-item"]

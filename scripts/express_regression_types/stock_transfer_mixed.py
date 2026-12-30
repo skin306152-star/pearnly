@@ -39,14 +39,25 @@ def plan(acct: Path):
             if c.text(r.get("POSOPR")) in (":", ";"):
                 counted.add(c.text(r["STKCOD"]))
     # 没记链的那个仓调出优先：D-262 就是这一种；没有才挑记链的调出、没记链的调入
+    first_out = {code for code, method in stock_chain.methods(acct, set(held)).items() if method == stock_chain.FIFO}   # 平均成本的先挑：没批号的仓有单价可核
     for giving in (False, True):
-        for code, rows in sorted(held.items(), key=lambda pair: (pair[0] in later, pair[0])):
+        for code, rows in sorted(held.items(), key=lambda pair: (pair[0] in later, pair[0] in first_out, pair[0])):
             source = next((loc for loc, qty, kept, value in sorted(rows) if kept is giving and qty >= 1 and value > 0), "")
             target = next((loc for loc, qty, kept, _value in sorted(rows) if kept is not giving and qty > 0), "")   # 调入仓为负会另记差额，那是 refill 的事
             if code in ready and code not in counted and source and target:
                 return {"payload_version": 15, "direction": "stock", "doctype": "RL", "docdate_be": when[1], "ref_no": "REG-RL-MIXED", "remark": "",
                         "loccod": source, "to_loccod": target, "items": [c.line(ready[code], "1", loccod=source)]}, None
     return None, "no stock item with a cost that keeps its lots in one location and not in another"
+
+
+def nothing_to_take(book: Path, code: str, place: str, day) -> bool:
+    """先进先出、这个仓的库存卡上一批有剩的进货都没有（年初带过来的结存没留下是哪一批）：没有批可取，按标准成本出，没设就是 0，仓里的货值不跟着数量走。
+    12-31 云端让 Express 自己重算过 156 条，都是这样。"""
+    from companion import stock_chain
+
+    c = _V.load("_stock_common")
+    return stock_chain.methods(book, {code})[code] == stock_chain.FIFO and not any(
+        c.text(r["STKCOD"]) == code and c.text(r["LOCCOD"]) == place and c.dec(r["LOTBAL"]) > 0 and r.get("DOCDAT") and r["DOCDAT"] <= day for r in c.rows(book, "STCRD"))
 
 
 def places(book: Path, code: str) -> dict:
@@ -86,6 +97,8 @@ def write(payload: dict, book: Path):
     """后面还有进出的，核数量一减一加、单据两行货值相等，每个仓的货值与它的行仍对得上（只看数量，D-262 那种「货值没动」会放过去）。没有的，写完逐仓核：调出仓少的货值 = 调入仓多的 = 单价 × 数量，单价 = 调出仓写前货值 / 结存（原生在没批号的仓也这样算）。只看合计看不出来。"""
     item = payload["items"][0]
     before, gap = places(book, item["code"]), gaps(book, item["code"])
+    c = _V.load("_stock_common")
+    bare = nothing_to_take(book, item["code"], payload["loccod"], c.doc_date(book)[0])
     result = _BASE.write(payload, book)
     if not result.ok:
         return result
@@ -94,8 +107,14 @@ def write(payload: dict, book: Path):
     if wrong:
         raise _V.Broken(f"mixed transfer {result.docnum}: value of a location differs from its rows {wrong}")
     source, target = payload["loccod"], payload["to_loccod"]
+    if bare:   # 没有批可取：单据两行都是标准成本 × 数量，没设就是 0
+        standard = next(c.dec(r.get("STNPR")) for r in c.rows(book, "STMAS") if c.text(r["STKCOD"]) == item["code"])
+        lines = [abs(c.dec(r["XTRNVAL"])) for r in c.rows(book, "STCRD") if c.text(r["DOCNUM"]) == result.docnum and c.text(r["STKCOD"]) == item["code"]]
+        moved = before[source][0] - after[source][0], after[target][0] - before[target][0]
+        if moved != (qty, qty) or len(lines) != 2 or any(abs(value - standard * qty) > Decimal("0.011") for value in lines):
+            raise _V.Broken(f"mixed transfer with no lot to take: lines {lines}, standard cost {standard}, moved {moved}")
+        return result
     out, into = before[source][1] - after[source][1], after[target][1] - before[target][1]
-    c = _V.load("_stock_common")
     lots = {c.text(r["LOCCOD"]): c.text(r.get("MLOTNUM")) for r in c.rows(book, "STLOC") if c.text(r["STKCOD"]) == item["code"]}
     fair = before[source][1] / before[source][0] * qty
     if after_it(book, item["code"], result.docnum):

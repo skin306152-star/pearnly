@@ -1567,6 +1567,11 @@ class Busy(Exception):
         self.tables = tuple(tables)
 
 
+def _no_minus_zero(values: Dict[str, Value]) -> Dict[str, Value]:
+    """算出来刚好是 0 的数可能带负号（-0.0）：写进双精度栏多一位符号，和 Express 写的不是同样的字节。一律写 0。"""
+    return {name: value + 0 if isinstance(value, (float, Decimal)) and not value else value for name, value in values.items()}
+
+
 class Recorder:
     """一次写入的「记录器」：各写路原来打开表 READ_WRITE 后的追加 / 改字段 / 按增量加 / 打删除标记，改为记到这里（不落盘），
     最后由 :func:`commit` 一次交 runner ``APPLY``。读照旧用只读打开的真表；本次待追加的行用 :meth:`pending` 看。
@@ -1607,14 +1612,14 @@ class Recorder:
 
     # 写
     def append(self, table: str, values: Dict[str, Value], native: bool = True, verbatim: Iterable[str] = ()) -> int:
-        self._ops.append(Append(table.upper(), dict(values), native, tuple(name.upper() for name in verbatim)))
+        self._ops.append(Append(table.upper(), _no_minus_zero(values), native, tuple(name.upper() for name in verbatim)))
         return len(self._ops) - 1
 
     def update(self, handle: int, values: Dict[str, Value]) -> None:
         op = self._ops[handle]
         if not isinstance(op, Append):
             raise TypeError(f"handle {handle} is not a pending append")
-        self._ops[handle] = Append(op.table, {**op.values, **values}, op.native, op.verbatim)
+        self._ops[handle] = Append(op.table, {**op.values, **_no_minus_zero(values)}, op.native, op.verbatim)
 
     def drop(self, handle: int) -> None:
         """不追加这一行了（``stock_settle``：同一天盘了两次，前一张的行不留）。"""
@@ -1622,6 +1627,7 @@ class Recorder:
 
     def swap(self, table: str, recno_: int, changes: Dict[str, Tuple[Value, Value]]) -> None:
         key = (table.upper(), int(recno_))
+        changes = {name: (old, _no_minus_zero({name: new})[name]) for name, (old, new) in changes.items()}
         at = self._swaps.get(key)
         if at is None:
             self._swaps[key] = len(self._ops)
@@ -1639,7 +1645,7 @@ class Recorder:
         锁内当前值仍是旧值时 runner 照写这个新值（无并发时与以前的比对后改逐字节相同）。"""
         key = (table.upper(), int(recno_))
         deltas = {k.upper(): Decimal(str(v)) for k, v in deltas.items()}
-        expect = {k.upper(): tuple(v) for k, v in (expect or {}).items() if k.upper() in deltas}
+        expect = {k.upper(): (v[0], _no_minus_zero({k: v[1]})[k]) for k, v in (expect or {}).items() if k.upper() in deltas}
         at = self._adds.get(key)
         if at is None:
             self._adds[key] = len(self._ops)
@@ -2380,7 +2386,7 @@ def recording(rec: "Recorder"):
     要连软删行一起数的（发码）把它也数进去。不在记录期间两者都是空，读函数原样。"""
     token = _current.set(rec)
     try:
-        with S.reuse_reads():   # 这一段不落盘：同一份大表只读一次（12-06），出段即清
+        with S.reuse_reads(), S.keep_windows():   # 这一段不落盘：同一份大表只读一次（12-06），出段即清
             yield rec
     finally:
         _current.reset(token)

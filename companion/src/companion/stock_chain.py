@@ -377,7 +377,7 @@ class Cards:
                 table.close()
         return [self._rows[number] for number in numbers if number in self._rows]
 
-    def days_of(self, key: Key, *, before=None, after=None):
+    def days_of(self, key: Key, *, before=None, after=None, first: int = 8):
         """这条链有明细的各天，一天一天给出 (日期, 各行)：``before`` 由近到远往回，``after`` 由近到远往后。"""
         code, place = key
         main = account_rules.main_location(self.account_dir)
@@ -385,9 +385,9 @@ class Cards:
         for day, posopr, number in self._moves[code]:
             if (day < before if before is not None else day > after) and not (place is None and posopr in TRANSFER_POSOPR):
                 days.setdefault(day, []).append(number)
-        ordered, ready, step = sorted(days, reverse=before is not None), 0, 1
+        ordered, ready, step = sorted(days, reverse=before is not None), 0, first
         for at, day in enumerate(ordered):
-            if at >= ready:  # 一次多读几天（1、2、4、8……）：共享盘上开一次表就是几次往返
+            if at >= ready:  # 一次多读几天（``first`` 起翻倍）：共享盘上开一次表就是几次往返。只要最近一天的传 1
                 self._at([number for near in ordered[at:at + step] for number in days[near]])
                 ready, step = at + step, step * 2
             rows = [row for row in self._at(days[day]) if row.code == code and _here(row, place, main)]
@@ -898,10 +898,10 @@ def back_rows(account_dir, keys: Iterable[Key], docdat, day: Dict[Key, List[DayR
         return out
     cards.index_moves({key[0] for key in keys})
     for key in keys:
-        later = next(cards.days_of(key, after=docdat), None)
+        later = next(cards.days_of(key, after=docdat, first=1), None)
         if later is None or not cards.chained:
             continue
-        before = None if day.get(key) else next(cards.days_of(key, before=docdat), None)
+        before = None if day.get(key) else next(cards.days_of(key, before=docdat, first=1), None)
         # 之前的日子不重算：只从最后那一行接着走，照它已经记下的数
         found = Back(docdat, day[key]) if day.get(key) else Back(before[0], before[1][-1:]) if before else Back(*later)
         start = found.rows[0]

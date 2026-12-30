@@ -90,10 +90,11 @@ def one(args) -> int:
         from companion import cdx_lookup
 
         out["whole_reads"] = cdx_lookup.unexpected_whole_reads()
-        out["over_budget"] = S.over_budget(before) if before is not None else {}
+        # 只算产品自己的读：变体写完还要整表核每个仓的货值，那是本脚本插件的读（模块名 ``regtype_`` 打头），不是客户机上会发生的
+        out["over_budget"] = {key: cell for key, cell in (S.over_budget(before) if before is not None else {}).items() if "@regtype_" not in key}
         # 超过预算一半的读（登记用途也列）：发版前逐个判是合理还是低效写法（12-11 主会话要求，只超预算才报漏看了半满的）
         out["hot_reads"] = {key: cell for key, cell in (S.meter_since(before) if before is not None else {}).items()
-                            if cell["reads"] > S.READ_BUDGET_CALLS // 2 or cell["bytes"] > S.READ_BUDGET_BYTES // 2}
+                            if "@regtype_" not in key and (cell["reads"] > S.READ_BUDGET_CALLS // 2 or cell["bytes"] > S.READ_BUDGET_BYTES // 2)}
     if res.ok and not args.break_readback and args.runner:
         out["calsta"] = common().calsta_left(book, res.docnum, list(unmarked))
     print(json.dumps(out, ensure_ascii=False, default=str))

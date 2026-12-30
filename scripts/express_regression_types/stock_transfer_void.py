@@ -13,7 +13,8 @@ def _common():
     return module
 
 
-TABLES = ("STTRN", "STCRD", "STMAS", "STLOC", "ARTRNRM")
+# 作废调拨以后，它后面的旧单成本退回，凭证跟着变（同 ``stock_transfer``）
+TABLES = ("STTRN", "STCRD", "STMAS", "STLOC", "ARTRNRM", "GLJNL", "GLJNLIT", "GLBAL")
 READBACK = ("dbf_void", "_verify")
 
 

@@ -571,3 +571,61 @@ def test_a_row_added_while_the_drive_still_shows_the_old_size_and_time_is_seen(a
         raw[4:8] = (count + 1).to_bytes(4, "little")
         (acct / "ARTRN.DBF").write_bytes(bytes(raw))
         assert cdx_lookup.find(acct, "ARTRN", "DOCNUM", "IVP42400239") == [*first, count + 1] and len(asked) == 2
+
+
+def test_rows_read_once_are_not_read_again_while_the_document_is_worked_out(acct, monkeypatch):  # noqa: F811
+    """同一件热门货的行，取价、回链各要一遍：算清单那一段里只从文件读一遍。"""
+    import os
+
+    monkeypatch.setattr(S, "SMALL_TABLE_BYTES", 0)
+    monkeypatch.setattr(S, "_TEMP_ROOTS", ("?",))   # 临时目录里的副本平常不计量
+
+    def rows(numbers):
+        t = S.Table(str(acct / "ARTRN.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+        t.open(dbf.READ_ONLY)
+        try:
+            return [str(r["DOCNUM"]).strip() for r in cdx_lookup.records(t, numbers)]
+        finally:
+            t.close()
+
+    def cost(numbers) -> int:
+        start = S.meter_snapshot()
+        rows(numbers)
+        return sum(cell["reads"] for cell in S.meter_since(start).values())
+
+    outside = cost([1, 2, 3])
+    with S.reuse_reads():   # 写单入口的其余部分（读回、丢行补齐的几次确认）：每次都从文件读
+        assert cost([1, 2, 3]) == outside and cost([1, 2, 3]) == outside
+        with S.keep_windows():
+            whole = rows([1, 2, 3])
+            again = cost([1, 2, 3])
+            assert again < outside and cost([2, 3]) == again and rows([2, 3]) == whole[1:]
+            with S.keep_windows():   # 提交前的整件重算自己一段：重新读
+                assert cost([1, 2, 3]) == outside
+            os.utime(acct / "ARTRN.DBF", ns=(1, 1))   # 文件变了：留着的不算
+            assert cost([1, 2, 3]) == outside
+
+
+def test_bytes_read_while_the_file_was_changing_are_not_kept(acct, monkeypatch):  # noqa: F811
+    keys = iter([("a", 1, 1), ("a", 1, 2)])
+    with S.keep_windows():
+        monkeypatch.setattr(S, "_window_key", lambda _name: next(keys))
+        S._hold_window("a", ("a", 1, 0), 0, b"old")
+        assert not S._windows.get()
+        S._hold_window("a", ("a", 1, 2), 0, b"same")
+        assert S._held_window(("a", 1, 2), 1, 3) == b"am"
+
+
+def test_rows_far_apart_are_read_in_a_bounded_number_of_pieces_without_the_long_gaps(monkeypatch):
+    class Table:
+        class _meta:
+            class header:
+                record_length = 400
+
+    monkeypatch.setattr(cdx_lookup, "MAX_CLUSTERS", 4)
+    assert len(cdx_lookup._clusters(Table, [1, 60, 130, 200, 290])) == 1   # 一共没多少：并成一段，不多跑几趟
+    monkeypatch.setattr(cdx_lookup, "WIDE_BYTES", 50_000)
+    numbers = [1, 2, 60, 61, 130, 131, 200, 201, 290, 291, 5000]
+    pieces = cdx_lookup._clusters(Table, numbers)
+    assert [n for piece in pieces for n in piece] == numbers and len(pieces) <= 4
+    assert pieces[-1] == [5000]   # 隔得最远的先断开
