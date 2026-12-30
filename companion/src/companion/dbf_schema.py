@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import os
+from typing import Optional
 from pathlib import Path
 
 import dbf
