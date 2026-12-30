@@ -65,6 +65,20 @@ class Switch(base.MasterSync):
                 mock.patch.object(self.sync.push, "requeue_unmapped", lambda company: 0, create=True):
             return self.sync.apply(company, label, facts.load(key), stale=stale, book_key=key, **more)
 
+    def apply_with_stock(self, key, label, stale=False):
+        """同 :meth:`land`，只是没写进账本的单由用例自己给（`_pending` 不在这里替）。"""
+        real = self.sync._stock
+
+        def stock(company, warehouses, rows, differences=None, left=(), landing=None):
+            self.places = warehouses
+            return real(company, warehouses, rows, differences, left, landing)
+
+        till = types.SimpleNamespace(terminals=types.SimpleNamespace(attach_main=lambda company: []))
+        with mock.patch.dict(sys.modules, {"pearnly_erp_portal.cashier": till}), mock.patch.object(self.sync, "_stock", stock), \
+                mock.patch.object(self.sync, "_profile", lambda *a: {}), \
+                mock.patch.object(self.sync.push, "requeue_unmapped", lambda company: 0, create=True):
+            self.sync.apply(CO, label, facts.load(key), stale=stale, book_key=key)
+
     def land_cut(self, key, label="T10"):
         """落到库存记完、公司那几栏还没写时断掉。"""
         with mock.patch.object(self.sync, "_differences_json", side_effect=RuntimeError):
@@ -739,6 +753,14 @@ class Switch(base.MasterSync):
     def face(self, name):
         return self.table[name]["product_name"], self.table[name]["base_unit"]
 
+    def test_the_last_names_are_dropped_with_the_code(self):
+        """消失的编码超出上限时，两份名称一起删，不留一份越积越多。"""
+        with mock.patch.object(self.sync.book_switch, "GONE_CODES", 2):
+            for code in ("P1", "P2", "P3", "P4"):
+                self.read(self.old, [item(code, FILE)])
+        kept = facts.load(self.old)
+        self.assertEqual((set(kept["names_gone"]["products"]), set(kept["names_last"]["products"])), ({"P2", "P3"},) * 2)
+
     def test_the_names_of_an_earlier_item_do_not_come_back_with_the_code(self):
         """四轮审查：P1 是锉刀，删了给扳手，扳手又消失一次再回来：锉刀的名称不能跟着成了「扳手以前叫过」，旧档不改写。扳手自己改过的名照旧认。"""
         for switched in (False, True):
@@ -781,6 +803,7 @@ class Switch(base.MasterSync):
         self.read(self.new, [item("P2", SAW)])
         self.land(self.new, "T9-1")
         self.assertEqual(self.sync._claim_locked("ERP Product", CO, {"key": self.old, "label": "T9"}, self.values("P1", FILE), "P1"), name)
+        self.assertEqual((self.table[name]["express_code"], self.table[name]["express_claimed_from"]), (None, f"{self.old}|P1"))
         self.read(self.old, [item("P2", SAW), item("P3", WRENCH, unit="02")])
         self.land(self.old)
         self.assertEqual((self.face(name), self.in_use()["P3"] == name), ((FILE, "ชิ้น"), False))
@@ -800,6 +823,15 @@ class Switch(base.MasterSync):
         self.land(self.old)
         self.assertEqual((self.face(name), self.in_use()["P1"] == name), ((FILE, "ชิ้น"), False))
 
+    def test_the_mark_goes_by_the_unit_too(self):
+        """停用时记是哪一本的：名称在正落的这本里以前叫过、库存单位却不是，就不是这本的那件。"""
+        self.read(self.old, [item("P1", FILE)])
+        self.read(self.new, [item("P1", FILE, unit="02")])
+        self.read(self.new, [item("P2", SAW)])
+        landing = self.sync.book_switch.Landing(fake.STATE.db.table("ERP Company")[CO], "T9-1", self.new, facts.load(self.new), self.old, CO)
+        self.assertEqual([landing.mark("products", {"express_code": "P1", "base_unit": unit}, FILE) for unit in ("ชิ้น", "กล่อง")],
+                         [{"express_claimed_from": f"away:{key}"} for key in (self.old, self.new)])
+
     def test_unwritten_movements_count_only_while_the_code_is_still_that_item(self):
         """四轮审查：为这本另建、换回来停用的那件身上没写进账本的单，只在这个编码此刻还是它（这本自己改过名也算）时算进来；
         编码给了别的、这本里没有了的都不算——不然别的物料的结存被它减掉。认领来的那件停用后也清成 0。"""
@@ -812,14 +844,84 @@ class Switch(base.MasterSync):
                 self.table["USED"] = {"name": "USED", "product_name": "x", "base_unit": "ชิ้น", "express_code": "P1", "express_company": CO, "express_stock": 1, "is_active": 1}
                 self.table["MADE"] = {"name": "MADE", "product_name": FILE, "base_unit": "ชิ้น", "express_company": CO, "express_stock": 1, "is_active": 0,
                                       "express_claimed_from": mark}
+                self.table["THEIRS"] = {**self.table["MADE"], "name": "THEIRS", "express_claimed_from": f"away:{self.new}|P1"}   # 记着另一本的：不算
                 landing = self.sync.book_switch.Landing(fake.STATE.db.table("ERP Company")[CO], "T9", self.old, facts.load(self.old), "", CO)
                 with mock.patch.object(self.sync, "_pending", lambda company, products, places, others=None: seen.append(others) or {}):
                     self.sync._stock(CO, {"01": "W"}, [], landing=landing)
-                self.assertEqual("MADE" in seen[-1], wanted)
+                self.assertEqual(("MADE" in seen[-1], "THEIRS" in seen[-1]), (wanted, False))
         self.read(self.old, [item("P1", FILE)])
         self.read(self.old, [item("P1", FILE + " 2")])
         landing = self.sync.book_switch.Landing(fake.STATE.db.table("ERP Company")[CO], "T9", self.old, facts.load(self.old), "", CO)
         self.assertTrue(landing.still("P1", FILE, "", "ชิ้น"))
+
+    def test_an_item_written_into_the_old_book_after_the_switch_is_still_aligned(self):
+        """五轮审查（元旦补录去年的票）：P1 在新本给了另一件，旧物料没有编码；往旧本写票把它又用上，以后它的结存没人对齐，写进账本以后还留着那 10 个。
+        没写进去的单照算，写进去就清成 0；换本那一轮库存没套用的同样。"""
+        balances, waiting = fake.STATE.db.table("ERP Stock Balance"), []
+        self.sync.stock.BALANCE, self.sync.stock_contracts.ADJUST = "ERP Stock Balance", "adjust"
+
+        def move(**given):
+            key = f"{given['product']}|{given['warehouse']}"
+            balances.setdefault(key, {"name": key, "product": given["product"], "warehouse": given["warehouse"], "qty_on_hand": 0})["qty_on_hand"] += float(given["qty"])
+
+        def pending(company, products, places, others=None):
+            code_of = {**(others or {}), **{name: code for code, name in products.items()}}
+            return {(code_of[name], "01"): base.E.d(qty) for name, qty in waiting if name in code_of}
+
+        def land(key, label, stale=False):
+            self.moving = True
+            with mock.patch.object(self.sync, "_pending", pending):
+                self.apply_with_stock(key, label, stale)
+
+        self.sync.stock.apply_movement = move
+        for stale in (False, True):
+            with self.subTest(stale=stale):
+                self.table.clear(), balances.clear(), waiting.clear()
+                more = {"warehouses": [{"code": "01", "name": "หลัก"}]}
+                self.read(self.old, [item("P1", FILE), item("P2", SAW)], stock=[{"code": code, "loccod": "01", "qty": "5"} for code in ("P1", "P2")], **more)
+                self.read(self.new, [item("P1", WRENCH), item("P2", SAW)], stock=[{"code": code, "loccod": "01", "qty": "5"} for code in ("P1", "P2")], **more)
+                land(self.old, "T9")
+                name = self.in_use()["P1"]
+                land(self.new, "T9-1", stale)
+                values = {**self.values("P1", FILE), "express_stock": 1}
+                self.assertEqual(self.sync._claim_locked("ERP Product", CO, {"key": self.old, "label": "T9"}, values, "P1"), name)
+                place = self.places["01"]
+                move(product=name, warehouse=place, qty=10)
+                waiting.append((name, 10))
+                land(self.new, "T9-1")
+                self.assertEqual(balances[f"{name}|{place}"]["qty_on_hand"], 10)
+                waiting.clear()   # 写进旧本了
+                land(self.new, "T9-1")
+                self.assertEqual({self.table[row["product"]]["product_name"]: row["qty_on_hand"] for row in balances.values()}, {FILE: 0, WRENCH: 5, SAW: 5})
+
+    def test_records_from_before_the_other_ledger_are_checked_by_name(self):
+        """五轮审查：甲 → MR.ERP → 乙 → 甲：MR.ERP 按编码把甲那条写成了另一件，中间隔了乙也不能照甲那份旧对照改回来。"""
+        self.read(self.old, [item("P1", FILE), item("P2", SAW)])
+        self.read(self.new, [item("P1", WRENCH), item("P2", SAW)])
+        self.land(self.old)
+        self.land(self.new, "T9-1")
+        self.land(self.old)
+        name = self.in_use()["P1"]
+        with mock.patch.object(facts, "load", lambda key: {"products": [item("P1", WRENCH), item("P2", SAW)], "units": [{"code": "01", "name": "ชิ้น"}], "warehouses": [], "departments": []}):
+            self.land("", "MR.ERP", ledger="mrerp")
+        now = self.face(name)
+        self.land(self.new, "T9-1")
+        for _round in range(2):
+            self.land(self.old)
+            self.assertEqual((self.face(name), self.face(self.in_use()["P1"])[0]), (now, FILE))
+            self.land(self.new, "T9-1")
+            self.assertEqual(self.face(self.in_use()["P1"])[0], WRENCH)
+
+    def test_a_unit_name_longer_than_the_erp_keeps_is_the_same_unit(self):
+        """五轮审查：单位名超过 20 个字，ERP 上截短了，比不上就每件都当成另一件多建一套。"""
+        units = {"units": [{"code": "01", "name": "กล่องละสิบสองชิ้นขนาดใหญ่พิเศษ"}]}
+        for key in (self.old, self.new):
+            self.read(key, [item("P1", FILE), item("P2", FILE)], **units)
+        self.land(self.old)
+        before = self.in_use()
+        self.land(self.new, "T9-1")
+        self.land(self.old)
+        self.assertEqual((self.in_use(), len(self.table)), (before, 2))
 
     def test_a_retired_claim_that_gives_its_code_away_is_counted_down(self):
         """四轮审查建议：写入前从乙认领、在乙里又停用了的那件，换到甲撞码让出编码：已经停用的记成换本留下的，结存才会清成 0。"""

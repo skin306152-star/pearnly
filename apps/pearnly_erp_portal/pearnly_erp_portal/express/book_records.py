@@ -88,10 +88,33 @@ def _note(company, book_key) -> None:
         os.remove(old)
 
 
+def _other(company) -> str:
+    return frappe.get_site_path("private", FOLDER, _prefix(company) + "other-ledger")
+
+
+def other_ledger_landed(company) -> None:
+    """落了别种账本（MR.ERP）的主档：那边按编码认，可能把同一条档写成了另一件。这之前存的几份对照都不能只凭编码信，要再核名称（:func:`doubted`）。"""
+    try:
+        if any(name.startswith(_prefix(company)) for name in os.listdir(os.path.dirname(_other(company)))):
+            with open(_other(company), "w", encoding="utf-8"):
+                pass
+            os.utime(_other(company))
+    except OSError:   # 没存过对照的不用记
+        pass
+
+
+def doubted(company, book_key) -> bool:
+    """这一本的对照存下以后，落过别种账本。"""
+    try:
+        return os.path.getmtime(_path(company, book_key) or "") <= os.path.getmtime(_other(company))
+    except OSError:
+        return False
+
+
 def before_leaving(company, last_key) -> None:
     """要离开 ``last_key`` 那本、它还没有对照（之前一直只有这一本）：动手之前先存下。已经有的不重存——换到一半断了重来时，档已经动过了。"""
     if last_key and not exists(company, last_key):
         note(company, last_key)
 
 
-__all__ = ["BOOKS", "TABLES", "before_leaving", "exists", "load", "note"]
+__all__ = ["BOOKS", "TABLES", "before_leaving", "doubted", "exists", "load", "note", "other_ledger_landed"]

@@ -745,6 +745,7 @@ def apply(company, book, data, stale=False, company_name="", ledger=EXPRESS, boo
         book_switch.note_landed(company, landing, stale)
     elif ledger != EXPRESS:
         book_switch.note_other_ledger(company)
+        book_records.other_ledger_landed(company)
     frappe.db.commit()
     if before and (landing.active or book_records.exists(company, book_key)):   # 提交以后再存：没落成的不记
         book_records.note(company, book_key)
@@ -1588,6 +1589,13 @@ def _given_way(company) -> dict:
     return {master_access.OWNER: company, "express_code": ["is", "not set"], CLAIMED_FROM: ["like", book_switch.AWAY + "%"], "is_active": 0}
 
 
+def _uncoded(company) -> dict:
+    """写进别的那本时用着的那几件库存品：编码让给了别的物料，只记着它在哪一本（:func:`_claim_locked`、:func:`_recorded_for`）。"""
+    from pearnly_erp_portal.masters import access as master_access
+
+    return {master_access.OWNER: company, "express_code": ["is", "not set"], CLAIMED_FROM: ["is", "set"], "is_active": 1, "express_stock": 1}
+
+
 def _left_places(company, warehouses, landing) -> list:
     """换过现用账套：这本里没有、已停用的那几个账本仓库。里面从账本同步来的结存是上一本的，不清掉会和这本的重复计（D-260）。"""
     rows = frappe.get_all(WAREHOUSE, filters={"company": company, "is_active": 0, "express_book": ["is", "set"]}, fields=["name", "is_active", "express_book"], limit_page_length=0)  # bounded: 一家公司的仓
@@ -1606,6 +1614,11 @@ def _stock(company, warehouses, stock_rows, differences=None, left=(), landing=N
     products = {}   # 同码几条的（退过旧版留下的，D-260）：结存记在用着的、先建的那条上，同落库认档（:func:`_mine`）；其余的清成 0
     for row in sorted(rows, key=lambda item: not item.is_active):
         products.setdefault(row.express_code, row.name)
+    for row in frappe.get_all(PRODUCT, filters=_uncoded(company), fields=["name"], limit_page_length=0):  # bounded: 撞了编码、又往另一本写过票的那几件
+        # 往另一本写票用到、在这本里没有编码的：这本里没有它，结存只剩没写进账本的单（各给一个只在这里用的编码），写进去就清成 0
+        row.express_code = "\0" + row.name
+        products[row.express_code] = row.name
+        rows.append(row)
     skipped = {row.name for row in rows if row.express_code in (differences or {})}
     given_way = frappe.get_all(PRODUCT, filters=_given_way(company), fields=["name", "product_name", "barcode", "base_unit", CLAIMED_FROM], limit_page_length=0)  # bounded: 换账套让出编码的那几件
     others = {row.name: row.express_code for row in rows}

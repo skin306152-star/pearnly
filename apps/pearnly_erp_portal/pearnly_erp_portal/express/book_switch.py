@@ -26,6 +26,7 @@ from pearnly_erp_portal.express import book_codes, book_records, contracts, fact
 
 WAS = "names_before"   # 存在账套资料里：``{表: {编码: [这本里以前用过的名称…]}}``，最早的一个一直留着
 KEPT = 5
+UNIT_WIDTH = 20        # ERP 物料的单位最多存这么多字（`contracts.product`）：不截短就永远比不上
 GONE = "names_gone"    # 同一个样子：编码从这本里消失以前用的名称。之后编码给了另一件，这些名称不算「改过名」，只说明编码曾是它的
 LAST = "names_last"    # 同一个样子：消失的编码最后那一件自己的几个名称（:data:`GONE` 里还有更早占过这个编码的）。它回来时只搬回自己的，更早的那件不能跟着算「改过名」
 GONE_CODES = 5000      # 每张表最多记这么多个消失的编码，超出删最早的
@@ -57,7 +58,7 @@ def _names(data, table) -> dict:
     if table == "stock_units":
         units = contracts.unit_names(data or {})
         for row in contracts.rows((data or {}).get("products")):
-            found.setdefault(str(row["code"]).strip(), units.get(str(row.get("unit") or "").strip()) or str(row.get("unit") or "").strip())
+            found.setdefault(str(row["code"]).strip(), (units.get(str(row.get("unit") or "").strip()) or str(row.get("unit") or "").strip())[:UNIT_WIDTH])
         return found
     for row in contracts.rows((data or {}).get(table)):
         found.setdefault(str(row["code"]).strip(), contracts.display_name(row.get("prename"), row.get("name")))
@@ -233,18 +234,19 @@ class Landing:
 
     def recorded(self, table, rows) -> dict:
         """``{编码: 档名}``：这一本上次落库时用的那几条（`book_records`）。``rows``：``{档名: ERP 那一行}``。编码在这本里已经给了另一件的
-        （对方：税号换了的）、档不在了的、库存单位已经不同的不算；ERP 那条现在叫什么不看——别的那本可能给它改过名。中间换成过 MR.ERP 的要看：那边是
+        （对方：税号换了的）、档不在了的、库存单位已经不同的不算；ERP 那条现在叫什么不看——别的那本可能给它改过名。这份对照存下以后换成过 MR.ERP 的要看：那边是
         按编码认的，可能已经把它写成另一件，不改回来（同没有对照时）。"""
         if not self.company_row or not self.company:   # 只剩一本了也照对照认：换到一半断了、名单又回到原来那本
             return {}
         if self._records is None:
             self._records = book_records.load(self.company, self.book_key)
+            self._doubted = self.last_key == UNKNOWN or book_records.doubted(self.company, self.book_key)
         found, taken, taxes = {}, set(), self._taxes(table)
         for code, (name, made, title, unit, tax) in (self._records.get(table) or {}).items():
             here, row = self._map(self.data, table).get(code), rows.get(name)
             if not here or name in taken or not row or str(row.get("creation")) != made or not self._still(table, code, title, here):
                 continue
-            if tax and taxes.get(code) and tax != taxes[code] or self.last_key == UNKNOWN and not self._still(table, code, row.get(book_records.TABLES[table][1]), here):
+            if tax and taxes.get(code) and tax != taxes[code] or self._doubted and not self._still(table, code, row.get(book_records.TABLES[table][1]), here):
                 continue
             if table == "products" and not (Pool._same_unit(row.get("base_unit"), unit) and (not unit or self._still("stock_units", code, unit, self._map(self.data, "stock_units").get(code)))):
                 continue
