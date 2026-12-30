@@ -28,6 +28,7 @@ from src.companion import (
     tidy,
     toast,
 )
+from src.companion.cloud_link import own_session
 from src.companion.config import polls_queue
 
 SITE = "erp.example.test"
@@ -43,6 +44,7 @@ def local(monkeypatch):
     # 跑测试的机器可能就在远程桌面会话里：默认不认会话客户端名，要测它的用例自己放回
     monkeypatch.setattr(runtime_mode, "_session_client_name", lambda: "")
     monkeypatch.setattr(tidy, "start", lambda: None)   # 走 ``_run_dbf`` 的用例不留清理线程给后面的
+    monkeypatch.setattr(own_session.SEAT_WATCH, "start", lambda: None)   # 同上：每 10 秒看一次位子的那条线程也不留
     return monkeypatch
 
 

@@ -6,6 +6,7 @@
 """
 
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -247,6 +248,15 @@ def _no_recalculation_screen(monkeypatch):
     express_busy.forgive()
     yield
     express_busy.forgive()
+
+
+@pytest.fixture(autouse=True)
+def _no_endless_session_threads():
+    """云端会话那两条一直睡一会儿、看一眼的线程（own_session 的 Seat 与 Watch）不许从用例里漏出去：后面的用例把 ``time.sleep``
+    换成假时钟时，它们醒来就空转、把别人的钟推走（12-29 Windows：test_dbf_receipt 的 [lets go] 读到 390 秒）。"""
+    yield
+    left = [t.name for t in threading.enumerate() if t.name in ("cloud-session-seat", "cloud-session-watch")]
+    assert not left, f"这条用例起了不会停的后台线程、没换成替身：{left}"
 
 
 def pytest_terminal_summary(terminalreporter):
