@@ -577,6 +577,14 @@ class Conditional(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual({name: next(row["value"] for row in rows if row["kind"] == "account") for name, rows in given.items()}, {"A": "51", "B": "51", "C": "52"})
         self.assertEqual(c.expand(card, [{"key": items["account", ("C",)]["key"], "value": "51"}])[1][0]["code"], c.ERR_NOT_OFFERED)
+        self.assertEqual({item["kind"]: item.get("book") for item in c.items_of(c.merge([docs[0], {**docs[2], "target": {**TARGET, "account_set": "T8", "account_set_title": "2025"}}])) if "C" in item["docs"]},
+                         {"item": "2025", "account": "2025", "vat_registered": None})
+        self.assertTrue(c.shown_label(items["item", ("C",)]).endswith(" · 2026"))
+        # 还没定写进哪本的不算一本：键不变，定了以后刚点的答案还对得上
+        waits = {**docs[1], "target": None}
+        self.assertEqual([item["key"] for item in c.items_of(c.merge([docs[0], waits]))], [item["key"] for item in c.items_of(c.merge(docs[:2]))])
+        posting = {"kind": "goods_posting", "subject": "tax:1", "value": "", "options": [{"code": "stock"}, {"code": "service"}]}
+        self.assertEqual(len(c.items_of(c.merge([doc("A", posting), doc("C", posting, target={**TARGET, "account_set": "T8"})]))), 1)   # 按公司记的一题
         one = c.merge(docs[:2])   # 只有一本：键照旧
         self.assertIn(c.item_key("item", "purchase|1|ice"), [item["key"] for item in c.items_of(one)])
 

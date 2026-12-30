@@ -556,8 +556,11 @@ def _intake_precheck(company, doc_id, twins=True, judged=False, mates=()) -> dic
     own = [needed_of(item, item.get("options") or []) for item in asked if item.get("source") not in SETTLED]
     if found is None:
         # 记录自己的行 / 仓没定，Express 那侧整张判不出：先把与这些答案无关的几题一起问出来，不等答完再出第二张（12-22）
-        early = early_items(company, row.name, asked)
-        check = {**view, "state": "check", "items": [*asked, *early]}
+        early = early_found(company, row.name, asked)
+        # 写进哪本这时就带上：等行 / 仓定了才带，同一题的键中途会变，刚点的答案对不上（`contracts._by_book`，12-30）
+        shown = book_target(early["result"]["book"] or line_items._book(doc, result))
+        early = early["items"]
+        check = {**view, **({"target": shown} if shown else {}), "state": "check", "items": [*asked, *early]}
         return {"doc_id": doc_id, "state": "choose", "reason": contracts.CHOICE + ":payment",
                 "needed": [*own, *(needed_of(item, item.get("options") or []) for item in early if not item.get("value"))],
                 "precheck": check}
@@ -925,7 +928,8 @@ def intake_mrerp_view(company, doc_id, row) -> dict:
     items = [item for item in items
              if item["kind"] != choice_rules.UNIT or choice_rules.item_norm(str(item.get("label") or "")[:50]) not in asking]
     own = [{**item, "drives": True} if item.get("kind") in ("item", choice_rules.UNIT) else item for item in view["items"]]
-    return {**view, "items": [*own, *items]}
+    shown = write_precheck.mrerp_target(picked.get("book"))
+    return {**view, **({"target": shown} if shown else {}), "items": [*own, *items]}
 
 
 def intake_mrerp_body(company, doc) -> tuple:

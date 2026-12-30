@@ -824,6 +824,15 @@ def _coded(option) -> str:
     return " · ".join(str(part) for part in dict.fromkeys((option.get("code"), option.get("name"))) if part)
 
 
+def mrerp_target(book) -> dict | None:
+    """写进哪本：按单据日期选出的那本年度账套（同 Express 单的 `operator.book_target` 形状）；不给时写入计划说「没有指定账套」
+    （11-16 testerp T11）。没选出回 None。"""
+    if not (book or {}).get("key"):
+        return None
+    return {"account_set": str(book["key"]), "account_set_title": str(book.get("label") or book["key"]), "account_set_path": "",
+            "connection": str(book.get("connection") or ""), "connection_title": "", "writers": []}
+
+
 def mrerp_view(doc_id, doctype, name) -> dict:
     """MR.ERP 账本的一张单（卡片输入）：已导入的、在导的不再判，上次结果不明的要人核对；MR.ERP 不导的单据类型写不了。"""
     head = _head(doctype, name)
@@ -838,13 +847,9 @@ def mrerp_view(doc_id, doctype, name) -> dict:
     if head["ledger_state"] == contracts.QUEUED:
         return {**view, "state": card.NOT_WRITABLE, "reason": ALREADY_QUEUED}
     picked = mrerp_picked(doctype, name)
-    book = (picked or {}).get("book") or {}
-    if book.get("key"):
-        # 写进哪本：按单据日期选出的那本年度账套（同 Express 单的 `operator.book_target` 形状）；不给时写入计划说「没有指定账套」
-        # （11-16 testerp T11）
-        view["target"] = {"account_set": str(book["key"]), "account_set_title": str(book.get("label") or book["key"]),
-                          "account_set_path": "", "connection": str(book.get("connection") or ""), "connection_title": "",
-                          "writers": []}
+    shown = mrerp_target((picked or {}).get("book"))
+    if shown:
+        view["target"] = shown
     if picked and picked["reason"] == contracts.NO_BOOK:
         return {**view, "state": card.NOT_WRITABLE, "reason": NO_ACCOUNT_SET}  # 没有覆盖单据日期的年度账套（同 Express）
     company = push.company_of(doctype, name)
@@ -873,7 +878,8 @@ def save_mrerp(company, doctype, answers, seen, name=None, picked=None, body=(No
         item = asked.get(key)
         if item is not None and item.get("record_subject"):
             key = (key[0], item["record_subject"])  # 同税号几个档：一批里并成一题，答案逐张记在各自的键上
-        own = (key, where)  # 同一题、两张单分属两本的各记各的（同 :func:`save`，12-30）
+        # 同一题、两张单分属两本的各记各的（同 :func:`save`，12-30）；选哪本账套不分：前一张记下后，这一张已选得出账套、不再问它
+        own = (key, "" if key[0] in card.ONE_FOR_ALL_BOOKS else where)
         if own in seen or answer.get("remember") is False:
             continue
         offered = {option["code"]: option.get("name") or option["code"] for option in item["options"]} if item is not None else {}
@@ -1109,7 +1115,8 @@ def save(company, found, answers, seen=None) -> int:
         key = (answer.get("kind"), answer.get("subject"))
         item = asked.get(key)
         # 同税号几个对方档：一题答完逐张记在每张票自己的键上（12-14 每批必选），一批里每张都要记，不按题去重
-        own = ((key[0], item["record_subject"]) if item and item.get("record_subject") else key, where)   # 同一题、两张单分属两本的各记各的（12-30）
+        # 同一题、两张单分属两本的各记各的（12-30）；不分账套的几类（选哪本、增值税登记户）只记一次
+        own = ((key[0], item["record_subject"]) if item and item.get("record_subject") else key, "" if key[0] in card.ONE_FOR_ALL_BOOKS else where)
         if own in seen or answer.get("remember") is False:
             continue
         if item is None:

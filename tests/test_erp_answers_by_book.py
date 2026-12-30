@@ -243,6 +243,28 @@ class ReadAndKeptInTheSameBook(Books, base.PushModule):
                 payment.remember(CO, "purchase", {payment.ASK: "pay:purchase|x", "is_paid": 1, "payment_method": "cash"}, day="2027-01-05")
         self.assertEqual([choices.chosen(CO, "intake_payment", "pay:purchase|x", key) for key in (self.here, self.there)], ["", "cash"])
 
+    def test_which_book_is_kept_once_for_a_batch(self):
+        """两张单一起答「用哪本」：第一张记下后，第二张已经选得出账套、不再问它，跳过，不整张拒（12-30 复审）。Express、MR.ERP 同一条。"""
+        from pearnly_erp_portal.express import precheck
+
+        subject, options = "year:2026-01-01", [{"code": "12:1", "name": "A"}, {"code": "13:1", "name": "B"}]
+        memo, answer = {}, [{"kind": "account_set", "subject": subject, "value": "12:1"}]
+        picked = lambda *a: {"book": {"key": memo[subject]} if memo else None, "reason": "", "subject": subject, "options": options}
+        asked = lambda *a, **k: [] if memo else [{"kind": "account_set", "subject": subject, "options": options}]
+        with mock.patch.object(precheck, "mrerp_picked", picked), mock.patch.object(precheck, "mrerp_needed", asked), \
+                mock.patch.object(precheck, "mrerp_body", lambda *a: (None, None)), mock.patch.object(precheck.mrerp_push, "held_party", lambda *a: None), \
+                mock.patch.object(choices, "remember", lambda company, kind, subject, value, label="", book=None: memo.update({subject: value})):
+            seen = set()
+            self.assertEqual([precheck.save_mrerp(COMPANY["name"], self.push.PURCHASE, answer, seen, name) for name in ("PUR-1", "PUR-2")], [1, 0])
+        # 增值税登记户记在公司上：两张单分属两本，也只记一次
+        saved, seen = [], set()
+        vat = {"kind": precheck.pos_day.VAT_REGISTERED, "subject": "company", "options": [{"code": "yes"}, {"code": "no"}]}
+        with mock.patch.object(precheck, "decided_items", lambda *a, **k: []), mock.patch.object(precheck, "full_options", lambda item, data: item["options"]), \
+                mock.patch.object(precheck.companies, "set_vat_registered", lambda company, value: saved.append(value), create=True):
+            for key, items in ((self.here, [vat]), (self.there, [])):
+                precheck.save(COMPANY["name"], {"items": items, "data": {}, "result": {"book": {"key": key}}}, [{"kind": vat["kind"], "subject": "company", "value": "yes"}], seen)
+        self.assertEqual(saved, ["yes"])
+
     def test_what_is_no_longer_used_is_not_listed(self):
         for key, subject in ((self.here, "a"), ("", "b")):
             choices.remember(CO, "account", subject, "V", book=key)

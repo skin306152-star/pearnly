@@ -452,23 +452,28 @@ def _apart(found: Dict[str, List[Dict[str, Any]]], order: List[str]) -> List[str
     return keys
 
 
-# 答案不分账套的几类：选哪本账套本身、公司是不是增值税登记户、这张票是买是卖
-ONE_FOR_ALL_BOOKS = frozenset({"account_set", "current_book", "vat_registered", "direction"})
+# 答案不分账套的几类：选哪本账套本身、公司是不是增值税登记户、票是买是卖、这类单据录不录、这家公司的商品单走不走库存
+ONE_FOR_ALL_BOOKS = frozenset({"account_set", "current_book", "vat_registered", "direction", "document_policy", "goods_posting"})
 
 
-def _by_book(checked: Sequence[Tuple[Dict[str, Any], Tuple[str, str]]]) -> None:
+def _by_book(checked: Sequence[Tuple[Dict[str, Any], Mapping[str, Any]]]) -> None:
     """一张卡里的单分属几本账套：答案按账套记、可选项也各是各的，同一题按账套分开问（12-30：并成一题只列得出一本的选项，答案却两本都记）。
-    键与它等的那几项的键都带上账套的指纹，重判一次还是同一个；只有一本的不动。改各项。"""
-    if len({book for _item, book in checked}) < 2:
+    键与它等的那几项的键都带上账套的指纹，重判一次还是同一个；只有一本的不动；没说写进哪本的
+    （还没定）不算一本，也不带。分开的题带上账套名 ``book``，题目上看得出问的是哪本。改各项。"""
+    if len({_target_key(target) for _item, target in checked if target.get("account_set")}) < 2:
         return
-    shared = {item["key"] for item, _book in checked if item["kind"] in ONE_FOR_ALL_BOOKS}
-    for item, book in checked:
-        mark = hashlib.sha256("\0".join(book).encode("utf-8")).hexdigest()[:8]
+    shared = {item["key"] for item, _target in checked if item["kind"] in ONE_FOR_ALL_BOOKS}
+    for item, target in checked:
+        if not target.get("account_set"):
+            continue
+        mark = hashlib.sha256("\0".join(_target_key(target)).encode("utf-8")).hexdigest()[:8]
 
         def own(key):
             return key if key in shared else f"{key}-{mark}"
 
-        item["key"] = own(item["key"])
+        if item["key"] not in shared:
+            item["key"] = own(item["key"])
+            item["book"] = _text(target.get("account_set_title"), LABEL_MAX)
         when = item.get("when")
         if when:
             item["when"] = {**when, **({"keys": [own(key) for key in when["keys"]]} if when.get("keys") else {"key": own(when["key"])})}
@@ -500,7 +505,7 @@ def merge(docs: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
     checked: List[str] = []
     targets: Dict[Tuple[str, str], Dict[str, Any]] = {}
     refs: Dict[str, str] = {}
-    asked_in: List[Tuple[Dict[str, Any], Tuple[str, str]]] = []   # （一项, 它那张单写进的账套）
+    asked_in: List[Tuple[Dict[str, Any], Mapping[str, Any]]] = []   # （一项, 它那张单写进哪本）
     for doc in docs:
         doc_id = _doc_id(doc)
         if doc_id in seen:
@@ -522,9 +527,9 @@ def merge(docs: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
         for raw in doc.get("items") or ():
             item = normalize_item(raw, str(doc.get("direction") or ""))
             item["doc_id"] = doc_id
-            asked_in.append((item, _target_key(target if isinstance(target, Mapping) else {})))
+            asked_in.append((item, target if isinstance(target, Mapping) else {}))
     _by_book(asked_in)
-    for item, _book in asked_in:
+    for item, _target in asked_in:
         if item["key"] not in found:
             order.append(item["key"])
         found.setdefault(item["key"], []).append(item)
@@ -584,11 +589,11 @@ REFS_SHOWN = 3  # 题目上最多写几张单号（再多的写「…」）
 
 
 def shown_label(item: Mapping[str, Any]) -> str:
-    """题目上的说明：这一项涉及的单号（最多 :data:`REFS_SHOWN` 张）· 原来的说明（对方名等）。只拼现有字段；``label`` 本身不改
+    """题目上的说明：这一项涉及的单号（最多 :data:`REFS_SHOWN` 张）· 原来的说明（对方名等）· 哪本账套（分属几本才有）。只拼现有字段；``label`` 本身不改
     （答案照它记）。"""
     refs = [str(ref) for ref in item.get("refs") or () if ref]
     shown = ", ".join(refs[:REFS_SHOWN]) + ("…" if len(refs) > REFS_SHOWN else "")
-    return " · ".join(part for part in (shown, str(item.get("label") or "")) if part)
+    return " · ".join(part for part in (shown, str(item.get("label") or ""), str(item.get("book") or "")) if part)
 
 
 def items_of(card: Mapping[str, Any]) -> List[Dict[str, Any]]:

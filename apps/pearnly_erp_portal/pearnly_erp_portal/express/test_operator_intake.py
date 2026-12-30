@@ -210,8 +210,11 @@ class Precheck(Base):
                 patch.object(intake, "build_payload", return_value={"company": "CO-1"}), \
                 patch("pearnly_erp_portal.inventory.warehouses.names_of", return_value=["WH-1", "WH-2"]), \
                 patch("pearnly_erp_portal.express.precheck.collect_form", side_effect=frappe.ValidationError("x")), \
-                patch.object(operator, "early_items", return_value=[{"kind": "account", "subject": "revenue", "label": "", "options": []}]):
+                patch.object(operator, "early_found", return_value={"items": [{"kind": "account", "subject": "revenue", "label": "", "options": []}],
+                                                                          "result": {"book": {"key": "K1", "label": "2026"}}}):
             row = operator._intake_precheck("CO-1", "I:LI-1")
+        # 行、仓还没定就带上写进哪本：等定了才带，同一题的键中途会变，刚点的答案对不上（12-30 复审）
+        self.assertEqual(row["precheck"]["target"]["account_set"], "K1")
         # Express 那侧与行、仓无关的题跟在后面一起出（12-22）
         self.assertEqual(row["needed"][-1]["subject"], "revenue")
         self.assertEqual(row["precheck"]["items"][-1]["subject"], "revenue")
@@ -570,6 +573,7 @@ class Precheck(Base):
                 patch.object(precheck, "mrerp_needed", side_effect=lambda company, doctype, picked, body, kind: [menu, unit]
                              if (doctype, picked, kind) == (precheck.push.SALES, book, "receipt") else None):
             view = operator.intake_mrerp_view("CO-1", "I:LI-7", row)
+            self.assertEqual(view["target"]["account_set"], "B1")   # 同已存单据：带上写进哪本（12-30）
             # 12-23：哪件 ERP 物料还没答时不问单位；卡上点了「新建」（还没交的暂答）当场出单位题，物料题标成源题
             line = {"kind": "item", "subject": "erp-intake:LI-7:0", "label": "Mug", "source": "", "value": ""}
             own = {**own, "items": [line]}
