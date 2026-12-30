@@ -71,13 +71,15 @@ def _gone(listed, key, tables) -> set:
     return used - set(listed) - {key}
 
 
-def outdated(company, tables) -> bool:
-    """账套名单变了以后：没写进去的单上记着的键，在不在名单里和上次对齐时不同了（要重新对齐，`companies.announce`；MR.ERP 每小时都整读，不用）。"""
+def outdated(company, book, tables) -> bool:
+    """上次对齐以后，现用的换了一本（含换了电脑、键变了）、期初变了，或没写进去的单上记着的键在不在名单里不同了：算不算进现用账套的结存跟着变，要重新对齐。
+    ``book``：此刻现用的那本。没有记录的（旧版对齐的、从没对齐过的）不算，等平常那几种触发。"""
     last = noted(company)
     if last.get("ledger") != EXPRESS or not last.get("book"):
         return False
-    listed = _listed(company, True)
-    return bool(listed) and _gone(listed, last["book"], tables) != set(last.get("gone") or ())
+    if last["book"] != book["key"] or book.get("period_start") and str(book["period_start"])[:10] != last.get("start"):
+        return True
+    return _gone(_listed(company, True), book["key"], tables) != set(last.get("gone") or ())
 
 
 def _row(company) -> dict:

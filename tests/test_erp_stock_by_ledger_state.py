@@ -739,20 +739,23 @@ class WhichBook(Sim):
                         self.assertEqual((self.copies(lines), self.align(lines, 0, own=own)), (0, 0))
 
     def test_the_list_of_books_changed(self):
-        """名单变了：停着的单记的那本不列了、又列出来了，要重新对齐；没有这种单、名单是空的、没对齐过、接 MR.ERP 的不用。"""
-        self.fresh()
-        self.put("采购", T.BY_KEY["停下待处理" + T.OTHER])
-        both = {T.BOOK: "2026-01-01", T.OTHER_BOOK: "2026-01-01"}
-        for listed, gone, want in ((both, (), False), ({T.BOOK: "2026-01-01"}, (), True), ({T.BOOK: "2026-01-01"}, (T.OTHER_BOOK,), False), (both, (T.OTHER_BOOK,), True), ({}, (), False)):
-            with self.subTest(listed=listed, gone=gone):
-                self.books(listed)
-                self.own_book.note(CO, self.own_book.OwnBook(T.BOOK, True, "2026-01-01", gone), T.T1)
-                self.assertEqual(self.own_book.outdated(CO, self.tables()), want)
-        self.books({T.BOOK: "2026-01-01"})
-        self.aligned(led="MR.ERP")
-        self.assertFalse(self.own_book.outdated(CO, self.tables()))
-        self.own_book.note(CO, self.own_book.OwnBook(""), self.own_book.NEVER)
-        self.assertFalse(self.own_book.outdated(CO, self.tables()))
+        """每 10 分钟核一次（`masters._check_one`）：停着的单记的那本不列了、又列出来了，现用这本换了键、期初变了，都要重新对齐；没变的、没有记录的、接过 MR.ERP 的不排。"""
+        from pearnly_erp_portal.express import target
+        both, alone = {T.BOOK: "2026-01-01", T.OTHER_BOOK: "2026-01-01"}, {T.BOOK: "2026-01-01"}
+        cases = ((both, (), T.BOOK, "2026-01-01", False), (alone, (), T.BOOK, "2026-01-01", True), (alone, (T.OTHER_BOOK,), T.BOOK, "2026-01-01", False), (both, (T.OTHER_BOOK,), T.BOOK, "2026-01-01", True),
+                 (both, (), T.BOOK, None, False), (both, (), T.BOOK, "2026-02-01", True), (both, (), "BK-NEW", "2026-01-01", True))
+        for led, note in (("Express", True), ("Express", False), ("MR.ERP", True)):
+            for listed, gone, key, start, want in cases:
+                with self.subTest(led=led, note=note, listed=listed, gone=gone, key=key, start=start):
+                    self.fresh()
+                    self.put("采购", T.BY_KEY["停下待处理" + T.OTHER])
+                    self.books(listed)
+                    self.own_book.note(CO, self.own_book.OwnBook(T.BOOK if note else "", led == "Express", "2026-01-01", gone), T.T1)
+                    queued, book = [], {"key": key, "period_start": start, "label": "L"}
+                    with mock.patch.object(self.masters, "queue", queued.append), mock.patch.object(target, "masters_choice", lambda *a: None), mock.patch.object(target, "current", lambda *a: book), \
+                            mock.patch.object(self.masters.requests, "find", lambda *a: {"status": "queued"}):
+                        self.masters._check_one(Row(name=CO))
+                    self.assertEqual(queued, [CO] if want and note and led == "Express" else [])
 
     def test_a_broken_record_does_not_stop_the_company(self):
         """记下的读坏了：当没有，单据照样能作废，下次对齐整份重写。"""
