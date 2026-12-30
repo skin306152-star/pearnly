@@ -347,7 +347,7 @@ def _settle(item: Item, rows: List[_Now], by_line, on_card: set, bought: _Receip
                 if flag == BY_SALE and named not in ("", AVERAGE_PRICE) and not _on_card(one, on_card):
                     one.flag = NO_SALE
                     continue
-                if named == STANDARD or item.method == FIFO and "LY*" in str(one.row.raw.get("RDOCNUM") or ""):   # 当初照标准成本记的、年结以后的往年来源：留着
+                if item.method == FIFO and "LY*" in str(one.row.raw.get("RDOCNUM") or ""):   # 年结以后的往年来源：留着。照标准成本记的不留：后来补录了更早的进货，就照那张取价
                     continue
                 price, one.source = _price_then(item, one, bought)
                 if one.source and abs(price - one.row.num("XUNITPR")) <= Decimal("0.0051"):   # 差一位尾数的不改
