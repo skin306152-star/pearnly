@@ -125,6 +125,15 @@ def mrerp_landed(company) -> str:
     return str(frappe.db.get_value("DefaultValue", _landed_row(company, "mrerp"), "defvalue") or "")
 
 
+def stock_landed_at(company) -> str:
+    """上次真的对齐结存是什么时候（开始算差的那一刻）；没记过回空。公司上的 ``express_synced_at`` 在库存没套用的那一轮（``stale``）也会记。"""
+    return str(frappe.db.get_value("DefaultValue", _landed_row(company, "stock"), "defvalue") or "")
+
+
+def note_stock_landed(company, at) -> None:
+    _note(company, str(at), "stock")
+
+
 def _note(company, key, ledger="express") -> None:
     """和公司那几栏同一次提交。不走 ``set_global``：它每次清掉整个站点的缓存。"""
     row = _landed_row(company, ledger)
@@ -325,4 +334,4 @@ class Pool:
         return not one or not other or book_questions.same_unit(one, other)
 
 
-__all__ = ["AWAY", "GONE", "GONE_CODES", "KEPT", "LAST", "Landing", "Pool", "UNKNOWN", "WAS", "gave_away", "last_landed", "left_with", "mrerp_landed", "note_landed", "note_other_ledger", "note_renames", "with_code"]
+__all__ = ["AWAY", "GONE", "GONE_CODES", "KEPT", "LAST", "Landing", "Pool", "UNKNOWN", "WAS", "gave_away", "last_landed", "left_with", "mrerp_landed", "note_stock_landed", "stock_landed_at", "note_landed", "note_other_ledger", "note_renames", "with_code"]

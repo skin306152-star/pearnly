@@ -2,8 +2,9 @@
 
 对齐（`masters._pending`）与状态变了当场补（`stock_keep`）都问 :class:`OwnBook`，判法只看单上存着的，任何时候再问都一样：
 
-- 单上记了写哪本（``ledger_book``：对话里定的，或准备、排件时选定的）：和现用这本比账套键；
-- 还没记的（刚交、停在选账套以前）：看单据日期在不在现用这本的会计期间里（本年起 ~ 次年止，同 `target.pick` 的期间不符）。期间没报的算现用这本。
+- 单上记了写哪本（``ledger_book``：对话里定的，或准备、排件时选定的）：和现用这本比账套键。那本已不在名单里（换了电脑、服务器，编号变了）而又不是对话里定的，
+  再写时本来就按日期重新挑，这里也看日期；对话里定的不会改写到这本，照旧算别的那本；
+- 还没记的（刚交、停在选账套以前）：日期早于现用这本的会计期间，就不会写进这本。晚于的算现用：更晚的那本一有，现用的就是它了。
 
 现用哪本：上次落主档、对齐结存的那本（`book_switch.last_landed` / `mrerp_landed`）；没记过的分不出，全算现用。
 """
@@ -28,34 +29,33 @@ def landed_key(company, express) -> str:
 
 class OwnBook:
     def __init__(self, company, key, express=True):
-        self.company, self.key, self.express, self._period = company, "" if key == "-" else str(key or ""), express, None   # 「-」：`book_switch.UNKNOWN`
+        self.company, self.key, self.express, self._books = company, "" if key == "-" else str(key or ""), express, {}   # 「-」：`book_switch.UNKNOWN`
 
-    def period(self) -> tuple:
-        """现用这本的会计期间 ``(起, 止)``，没报的是空串。只查一次。"""
-        if self._period is None:
+    def _book(self, key) -> dict:
+        """名单里的这一本；不在了回空。同一本只查一次。"""
+        if key not in self._books:
             if self.express:
                 from pearnly_core.cc_desktop import books
 
-                book = books.find(self.key)
+                self._books[key] = books.find(key) or {}
             else:
                 from pearnly_erp_portal.mrerp import catalog
 
-                book = next((item for item in catalog.books_of(self.company) if item["key"] == self.key), None)
-            book = book or {}
-            self._period = (str(book.get("period_start") or "")[:10], str(book.get("next_end") or book.get("period_end") or "")[:10])
-        return self._period
+                self._books.update({item["key"]: item for item in catalog.books_of(self.company)})
+                self._books.setdefault(key, {})
+        return self._books[key]
 
     def other(self, doctype, row) -> bool:
-        """这张单写的是别的那本。``row``：``ledger_book`` 与单据日期（:data:`DATES`）。收银小票不写进 MR.ERP，不分哪本。"""
+        """这张单写的是别的那本。``row``：``ledger_book``、``ledger_book_from`` 与单据日期（:data:`DATES`）。收银小票不写进 MR.ERP，不分哪本。"""
         if not self.key or doctype == SALE and not self.express:
             return False
-        if row.get("ledger_book"):
-            return row["ledger_book"] != self.key
-        day = str(row.get(DATES[doctype]) or "")[:10]
-        if not day:
+        noted = row.get("ledger_book")
+        if noted == self.key:
             return False
-        start, end = self.period()
-        return bool(start and day < start or end and day > end)
+        if noted and (row.get("ledger_book_from") or self._book(noted)):
+            return True
+        day, start = str(row.get(DATES[doctype]) or "")[:10], str(self._book(self.key).get("period_start") or "")[:10]
+        return bool(day and start and day < start)
 
 
 __all__ = ["DATES", "OwnBook", "landed_key"]

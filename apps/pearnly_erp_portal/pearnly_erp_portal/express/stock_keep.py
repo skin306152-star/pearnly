@@ -31,7 +31,7 @@ def _state(doctype, name, lock=True) -> dict:
         return {"sold_at": frappe.db.get_value(SALE, name, "sold_at")}
     from pearnly_erp_portal.express import push
 
-    fields = ["status", "ledger_state", "ledger_reason", "ledger_docnum", "ledger_book", own_book.DATES[doctype],
+    fields = ["status", "ledger_state", "ledger_reason", "ledger_docnum", "ledger_book", "ledger_book_from", own_book.DATES[doctype],
               *([push.QUEUED_AT] if doctype in push.QUEUED_DOCTYPES else []), *(["ledger_void_state"] if doctype == ENTRY else [])]
     return frappe.db.get_value(doctype, name, fields, as_dict=True, for_update=lock) or {}
 
@@ -79,11 +79,21 @@ def _counted(doctype, row, at, since, key, own) -> tuple:
 
     late = frappe.utils.get_datetime(at) >= since
     if doctype in (SALE, push.POS_DAY):
+        if doctype == SALE:   # 补记的旧小票：卖出的时刻早于接上的不算
+            late = late and bool(row.get("sold_at")) and frappe.utils.get_datetime(row["sold_at"]) >= since
         counted = late and not contracts.landed(row.get("ledger_state"), row.get("ledger_reason"), row.get("ledger_docnum")) and not own.other(doctype, row)
         return counted, counted
     queued = row.get(push.QUEUED_AT)
     counted = masters.unwritten_state(row) and bool(late or queued and frappe.utils.get_datetime(queued) >= since) and not own.other(doctype, row)
     return counted, counted or doctype == ENTRY and masters.voiding_here(row, key)
+
+
+def _left_in(doctype, row, own) -> bool:
+    """不算没写进账本的那几种单，流水在上次对齐之后才记的：它还挂在 ERP 结存里没有人清掉。没排过写账的、接上以前的是这样；写成过的（账本里有）、
+    要写进别的那本的（排上时已经去掉，:func:`booked`）不是。"""
+    if not row.get("ledger_state"):   # 收银小票自己没有这一栏
+        return True
+    return not contracts.landed(row.get("ledger_state"), row.get("ledger_reason"), row.get("ledger_docnum")) and not own.other(doctype, row)
 
 
 def _governed(company, rows, own) -> tuple:
@@ -135,7 +145,7 @@ def booked(doctype, name, values, new=False):
     own = _own(company) if company else None
     if own is None or not own.key:
         return contextlib.nullcontext()
-    row = frappe.db.get_value(doctype, name, ["ledger_book", own_book.DATES[doctype]], as_dict=True) or {}
+    row = frappe.db.get_value(doctype, name, ["ledger_book", "ledger_book_from", own_book.DATES[doctype]], as_dict=True) or {}
     was, now = not new and own.other(doctype, row), own.other(doctype, {**row, **values})
     return kept(doctype, name, booking=True, new=new) if was != now else contextlib.nullcontext()
 
@@ -164,7 +174,7 @@ def kept(doctype, name, voided=False, booking=False, new=False):
         return
     after, key = _state(doctype, name), masters.voiding_book(company, book_switch.last_landed(company))
     was_void = before.get("status") == "void" and not voided and _voided_since(name, since)
-    synced = frappe.utils.get_datetime(frappe.db.get_value(masters.COMPANY, company, "express_synced_at"))
+    synced = frappe.utils.get_datetime(book_switch.stock_landed_at(company) or frappe.db.get_value(masters.COMPANY, company, "express_synced_at"))
     own = _own(company)
     rows, home = _governed(company, _moves(doctype, name), own)
     changes, elsewhere = {}, False
@@ -174,12 +184,16 @@ def kept(doctype, name, voided=False, booking=False, new=False):
             changes[product, place] = changes.get((product, place), Decimal(0)) + times * contracts.d(qty)
 
     for row in rows:
-        (had, had_void), (has, has_void) = (_counted(doctype, state, row.creation, since, key, own) for state in (before, after))
-        if new:   # 流水这一刻才记的：之前没有它
+        fresh = frappe.utils.get_datetime(row.creation) > synced   # 上次对齐之后才记的流水
+        # 刚从别种账本换回 Express、还没落过：接上以后写成的就在要落的那本里，更早的不在现在的结存里
+        here = "" if key == book_switch.UNKNOWN and frappe.utils.get_datetime(row.creation) >= since else key
+        (had, had_void), (has, has_void) = (_counted(doctype, state, row.creation, since, here, own) for state in (before, after))
+        if new:   # 刚排上：之前不算
             had = had_void = False
         owed = has - had + (-has_void if voided else had_void - has_void if was_void else 0)   # 没写进账本的变动 Δ
-        moved, place = -1 if voided else 1 if new else 0, home[row.product]                                  # 流水动的 M
-        if place == row.product or frappe.utils.get_datetime(row.creation) > synced:   # 还没对齐过的，变动与流水都还在它自己身上
+        place = home[row.product]
+        moved = -1 if voided and (had or not fresh or not _left_in(doctype, before, own)) else 1 if new and fresh else 0   # 流水动的 M；一直挂着没清掉的，冲销正好把它去掉
+        if place == row.product or fresh:   # 还没对齐过的，变动与流水都还在它自己身上
             change(row.product, row.warehouse, owed - moved, row.qty_base)
         else:   # 上次对齐已把它清成 0、变动记在同码的那一条上
             change(row.product, row.warehouse, -moved, row.qty_base)
@@ -218,7 +232,7 @@ def read_again(company) -> None:
     elif company:
         from pearnly_erp_portal.mrerp import masters as mrerp_masters
 
-        mrerp_masters.after_write(company)
+        mrerp_masters.after_write(company, inside=True)
 
 
 __all__ = ["booked", "kept", "read_again"]

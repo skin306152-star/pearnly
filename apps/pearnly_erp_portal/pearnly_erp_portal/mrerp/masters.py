@@ -23,6 +23,8 @@ import logging
 import frappe
 from frappe.utils import get_datetime, now_datetime
 
+from pearnly_core.transaction import conflicts
+
 from pearnly_erp_portal import mrerp
 from pearnly_erp_portal.express import masters as ledger_masters
 from pearnly_erp_portal.mrerp import connection as connections
@@ -72,9 +74,10 @@ def queue(company, notify=None, manual=False, warm=False):
     return True
 
 
-def after_write(company):
+def after_write(company, inside=False):
     """写账一侧把一张单写进 MR.ERP 之后调：排一次整读（推送里自建的客户 / 供应商 / 物料落回 ERP、结存跟上）。
-    刚读过（:data:`AFTER_WRITE_GAP` 内）不排；出错只记日志，不影响写账结果。"""
+    刚读过（:data:`AFTER_WRITE_GAP` 内）不排；出错只记日志，不影响写账结果。``inside``：在单据自己的事务里叫的（作废、人答结果，`express.stock_keep`）——
+    撞上冲突照旧抛出：死锁时库已回滚了整笔，吞掉的话单据会报作废成功、其实什么都没存。"""
     try:
         row = frappe.db.get_value(COMPANY, company, ["mrerp_enabled", "express_synced_at", "express_sync_state"],
                                   as_dict=True) if company else None
@@ -85,7 +88,9 @@ def after_write(company):
         if row.express_synced_at and get_datetime(row.express_synced_at) > now_datetime() - AFTER_WRITE_GAP:
             return False
         return queue(company, warm=True)  # 写单后顺手那次不是人点的：只用热会话、不登录
-    except Exception:  # noqa: BLE001 — 顺手排的读取，出错不挡写账
+    except Exception as error:  # noqa: BLE001 — 顺手排的读取，出错不挡写账
+        if inside and conflicts.is_conflict(error):
+            raise
         frappe.log_error(title="ERP MR.ERP master read after write not queued")
         return False
 

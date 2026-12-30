@@ -154,6 +154,7 @@ class Doc(dict):
         STATE.db.clock += 1
         self["creation"] = self.get("creation") or datetime(2026, 10, 23, 0, 0, STATE.db.clock % 60,
                                                             STATE.db.clock)
+        self["name"] = self.get("name") or f"{self.doctype}-{STATE.db.clock}"   # 没有命名规则的（框架自己的表）由框架发随机名
         STATE.db.table(self.doctype)[self["name"]] = dict(self)
         self._new = False
         return self

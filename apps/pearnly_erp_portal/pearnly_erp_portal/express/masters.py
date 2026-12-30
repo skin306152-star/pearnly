@@ -734,6 +734,7 @@ def apply(company, book, data, stale=False, company_name="", ledger=EXPRESS, boo
     # 仓库码可能刚补上（Express 建了同名仓、这次认领）：停在「仓库在 Express 里没有对应的仓库」的单重新排队
     counts["requeued"] = push.requeue_unmapped(company)
     differences = stock_differences(data.get("products"), data.get("stock"))
+    aligned_at = now_datetime()
     counts["stock"] = STALE if stale else _stock(company, warehouses, data.get("stock"), differences, _left_places(company, warehouses, landing), landing)
     values = {"express_book": book[:140], "express_synced_at": now_datetime(),
               "express_stock_diffs": _differences_json(data.get("products"), differences)}
@@ -748,6 +749,8 @@ def apply(company, book, data, stale=False, company_name="", ledger=EXPRESS, boo
         frappe.db.set_value(COMPANY, {"name": company, "express_linked_at": ["is", "not set"]},
                             {"express_linked_at": now_datetime(), "express_pos_from": nowdate()}, update_modified=False)
     frappe.db.set_value(COMPANY, company, values, update_modified=False)
+    if not stale:
+        book_switch.note_stock_landed(company, aligned_at)
     if before and book_key:
         book_switch.note_landed(company, landing, stale)
     elif ledger != EXPRESS:
@@ -1575,7 +1578,7 @@ def _pending(company, products, warehouses, others=None, book_key="", stock_book
     def unwritten(doctype):
         """还没写成的单 → （接上之后排的, 其余）：其余的（断开前写失败的）按流水的时刻，早于接上时刻的不叠加（12-30）。"""
         rows = frappe.get_all(doctype, filters={**mine[doctype], "ledger_state": ["in", contracts.PENDING_STATES]},
-                              fields=["name", push.QUEUED_AT, "ledger_state", "ledger_reason", "ledger_docnum", "ledger_book", own_book.DATES[doctype]], limit_page_length=0)  # bounded: 还没写成的单
+                              fields=["name", push.QUEUED_AT, "ledger_state", "ledger_reason", "ledger_docnum", "ledger_book", "ledger_book_from", own_book.DATES[doctype]], limit_page_length=0)  # bounded: 还没写成的单
         rows = [row for row in rows if unwritten_state(row) and not own.other(doctype, row)]
         late = [row.name for row in rows if row.get(push.QUEUED_AT) and frappe.utils.get_datetime(row[push.QUEUED_AT]) >= since]
         return late, [row.name for row in rows if row.name not in set(late)]
@@ -1589,7 +1592,7 @@ def _pending(company, products, warehouses, others=None, book_key="", stock_book
                                  pluck="name", limit_page_length=0) if counts else []
         overlay(COUNT_REF, entries, ever)
     # 收银小票（B3a / B3b）：接上之后卖的、不在写成的日汇总 / 退货单里的
-    receipts = frappe.db.sql(f"""SELECT m.ref_id, m.product, m.warehouse, SUM(m.qty_base) AS qty, MAX(s.sold_at) AS sold_at, MAX(d.day) AS day, MAX(d.ledger_book) AS ledger_book FROM `tab{stock.MOVEMENT}` m
+    receipts = frappe.db.sql(f"""SELECT m.ref_id, m.product, m.warehouse, SUM(m.qty_base) AS qty, MAX(s.sold_at) AS sold_at, MAX(d.day) AS day, MAX(d.ledger_book) AS ledger_book, MAX(d.ledger_book_from) AS ledger_book_from FROM `tab{stock.MOVEMENT}` m
             JOIN `tabERP Sale` s ON s.name = m.ref_id LEFT JOIN `tabERP POS Day Summary` d ON d.name = s.express_summary
             WHERE m.ref_type IN %(sales)s AND s.sold_at >= %(since)s AND m.creation >= %(since)s
             AND COALESCE(d.ledger_state, '') NOT IN %(written)s

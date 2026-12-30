@@ -399,22 +399,24 @@ class Switch(base.MasterSync):
 
     def test_going_through_mrerp_and_back_to_the_same_book_is_a_switch(self):
         """审查：Express 换到 MR.ERP、再换回同一本：MR.ERP 的 PN00500 与 Express 的是两件，不改写它。"""
+        def landed():
+            return [row["defvalue"] for row in fake.STATE.db.table("DefaultValue").values() if row["defkey"].startswith("erp_express_landed:")]
         self.old, = self.computer([book()])
         before = self.first()
         mrerp = {**facts.load(self.old), "products": [item("PN00500", WRENCH)]}
         with mock.patch.object(facts, "load", lambda key: mrerp):
             self.land("", "MR.ERP", ledger="mrerp")
-        self.assertEqual([row["defvalue"] for row in fake.STATE.db.table("DefaultValue").values()], ["-"])
+        self.assertEqual(landed(), ["-"])
         self.read(self.old, [item("PN00090", FILE), item("PN00091", SAW), item("PN00500", "ของ Express")])
         self.land(self.old)
         now = self.by_name()
         self.assertEqual([(now[name]["express_code"], now[name]["is_active"]) for name in (WRENCH, "ของ Express", FILE)], [(None, 0), ("PN00500", 1), ("PN00090", 1)])
         self.assertEqual(now[FILE]["name"], before[FILE]["name"])
-        self.assertEqual([row["defvalue"] for row in fake.STATE.db.table("DefaultValue").values()], [self.old])
+        self.assertEqual(landed(), [self.old])
         fake.STATE.db.table("DefaultValue").clear()
         with mock.patch.object(facts, "load", lambda key: mrerp):
             self.land("", "MR.ERP", ledger="mrerp")
-        self.assertEqual(fake.STATE.db.table("DefaultValue"), {})   # 从没落过 Express 的不记
+        self.assertEqual(landed(), [])   # 从没落过 Express 的不记
 
     def test_a_book_that_only_changed_its_own_name_left_nothing_behind(self):
         """审查：同一本改了账套名，停用过的仓库、部门又启用并换了名称，启用中的也换了名称：都还是原来那条。"""
