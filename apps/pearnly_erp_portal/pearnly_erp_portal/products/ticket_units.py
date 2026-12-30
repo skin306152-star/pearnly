@@ -168,37 +168,58 @@ def answer_of(company, product, unit, base, day=None, session_id="") -> str:
 
 
 def _answer_in(company, product, unit, base, book) -> str:
-    from pearnly_erp_portal.express import choices
-
-    return choices.chosen(company, KIND, subject(product, unit, base), book) or choices.chosen(company, KIND, _new_subject_of(product, unit, base), book) \
-        or _new_ledger_answer(company, product, unit, book) or _namesake_answer(company, product, unit, base, book) or _ledger_answer(company, product, unit, base, book)
+    want = (product, unit, base)
+    return _answers_in(company, [want], book).get(want, "")
 
 
-def _new_ledger_answer(company, product, unit, book) -> str:
-    """提交前弹窗、写账那一步对「同名两行、单位不同的新物料」问的那一题（`choices._other_units`，键里是品名）：网页提交时同一个答案照用。"""
+def _items(products, fields) -> dict:
+    names = list(dict.fromkeys(products))
+    rows = frappe.get_all(PRODUCT, filters={"name": ["in", names]}, fields=["name", *fields], order_by=None, limit_page_length=len(names)) if names else []
+    return {row["name"]: row for row in rows}
+
+
+def _answers_in(company, wants, book) -> dict:
+    """``{(物料, 票面单位, 基本单位): 答过的}``，没答过的不在里面。一张单几百行一起找，查库的次数不随行数变（12-31）。先后：
+
+    1. 这件物料自己名下的（:func:`subject`）、建出来以前按品名答的（:func:`new_subject`）：什么答案都算；以下只取填的换算；
+    2. 提交前弹窗、写账那一步对「同名两行、单位不同的新物料」问的那一题（`choices._other_units`，键里是品名）；
+    3. 换现用账套时另建、停用过的同名的那几条（同一件货、同一个库存单位），在这一本里答过的；
+    4. 写账那一步对账本里同一件答过的（:func:`_ledger_answers`）。"""
+    from pearnly_core.desk import equal_rows
     from pearnly_core.express_rules.push import line_basis
     from pearnly_core.express_rules.push.choices import item_norm
     from pearnly_erp_portal.express import choices
-
-    norm = item_norm(str(frappe.db.get_value(PRODUCT, product, "product_name") or "")[:50]) if book else ""
-    keys = ["|".join((book, unit_rules.unit_subject(direction, {"key": line_basis.NEW_ITEM + norm, "name": norm, "unit": unit}))) for direction in ("purchase", "sales")] if norm else []
-    found = choices.chosen_many(company, KIND, keys, book) if keys else {}
-    return next((found[key] for key in keys if unit_rules.told_factor(found.get(key))), "")
-
-
-def _namesake_answer(company, product, unit, base, book) -> str:
-    """换现用账套时另建、停用过的同名的那几条（同一件货、同一个库存单位），在这一本里答过的换算：照用，不再问。只取填的换算。"""
-    from pearnly_core.desk import equal_rows
-    from pearnly_erp_portal.express import choices
     from pearnly_erp_portal.masters import access as master_access
 
-    row = frappe.db.get_value(PRODUCT, product, ["product_name", master_access.OWNER], as_dict=True) if book else None
-    if not row or not row.get(master_access.OWNER):
-        return ""
-    names = [found["name"] for found in equal_rows.rows(PRODUCT, "product_name", row.get("product_name"), {master_access.OWNER: company}, ["name"]) if found["name"] != product]
-    keys = [subject(name, unit, base) for name in names]
-    found = choices.chosen_many(company, KIND, keys, book) if keys else {}
-    return next((found[key] for key in keys if unit_rules.told_factor(found.get(key))), "")
+    found, wants = {}, list(dict.fromkeys(wants))
+
+    def left() -> list:
+        return [want for want in wants if want not in found]
+
+    def take(keys, any_value=False) -> None:
+        """``keys``：``{(物料, 票面单位, 基本单位): [归类键, …]}``，前面的优先。"""
+        told = choices.chosen_each(company, KIND, [key for mine in keys.values() for key in mine], book)
+        for want, mine in keys.items():
+            value = next((told[key] for key in mine if told.get(key) and (any_value or unit_rules.told_factor(told[key]))), "")
+            if value:
+                found[want] = value
+
+    take({want: [subject(*want)] for want in wants}, any_value=True)
+    if not left():
+        return found
+    items = _items([want[0] for want in left()], ["product_name", "express_code", master_access.OWNER])
+    name_of = lambda product: str((items.get(product) or {}).get("product_name") or "")  # noqa: E731
+    take({(product, unit, base): [new_subject(name_of(product), unit, base)] for product, unit, base in left()}, any_value=True)
+    if not book:
+        return found
+    norms = {want: item_norm(name_of(want[0])[:50]) for want in left()}
+    take({want: ["|".join((book, unit_rules.unit_subject(direction, {"key": line_basis.NEW_ITEM + norm, "name": norm, "unit": want[1]}))) for direction in ("purchase", "sales")]
+          for want, norm in norms.items() if norm})
+    owned = [want for want in left() if (items.get(want[0]) or {}).get(master_access.OWNER)]
+    alike = equal_rows.many(PRODUCT, "product_name", [name_of(want[0]) for want in owned], {master_access.OWNER: company})
+    take({(product, unit, base): [subject(row["name"], unit, base) for row in alike.get(name_of(product), ()) if row["name"] != product] for product, unit, base in owned})
+    _ledger_answers(company, left(), items, book, found, take)
+    return found
 
 
 def own_pack(row, unit, data) -> str:
@@ -213,31 +234,31 @@ def own_pack(row, unit, data) -> str:
     return ""
 
 
-def _ledger_answer(company, product, unit, base, book) -> str:
+def _ledger_answers(company, wants, items, book, found, take) -> None:
     """写账那一步对同一件答过的换算（`line_basis`：「账套 × 方向 × 编码 × 票面单位」）：网页没认出叫法、写账时才答是哪一件的，答的就是账本里那件，
-    下一张不再问。那本里的库存单位与 ERP 这件相同才能照用；只取填的换算，「按某个单位记」存的是账本的单位码，不照用。"""
+    下一张不再问。那本里的库存单位与 ERP 这件相同才能照用；只取填的换算，「按某个单位记」存的是账本的单位码，不照用。
+    ``found``、``take``：:func:`_answers_in` 的，找到的记进 ``found``。"""
+    from pearnly_core.mrerp import item_units
     from pearnly_erp_portal.express import book_codes, choices, facts, item_codes
 
-    if not book:
-        return ""
-    code = choices.chosen(company, "item", item_codes.subject(product), book) or frappe.db.get_value(PRODUCT, product, "express_code") or ""
-    if not code:
-        return ""
-    from pearnly_core.mrerp import item_units
-
-    mrerp = choices.chosen(company, KIND, item_units.subject(code, unit, item_units.uniform(base)), book)   # 账本是 MR.ERP 的：同一题在那边的键
-    if unit_rules.told_factor(mrerp):
-        return mrerp
-    data = facts.load(book)
-    row = book_codes.stock_rows(data).get(code) if data else None
-    if not row or not book_codes.same_base(base, row, data):
-        return ""
-    known = own_pack(row, unit, data)   # 那本里这件自己的包装
-    if known:
-        return f"factor:{known}"
-    wanted = ["|".join((book, unit_rules.unit_subject(direction, {"key": code, "name": "", "unit": unit}))) for direction in ("purchase", "sales")]
-    found = choices.chosen_many(company, KIND, wanted, book)
-    return next((found[key] for key in wanted if unit_rules.told_factor(found.get(key))), "")
+    told = choices.chosen_each(company, "item", [item_codes.subject(want[0]) for want in wants], book)
+    codes = {want: code for want in wants if (code := told.get(item_codes.subject(want[0])) or (items.get(want[0]) or {}).get("express_code"))}
+    take({want: [item_units.subject(code, want[1], item_units.uniform(want[2]))] for want, code in codes.items()})   # 账本是 MR.ERP 的：同一题在那边的键
+    open_ = {want: code for want, code in codes.items() if want not in found}
+    data = facts.load(book) if open_ else None
+    if not data:
+        return
+    rows, keys = book_codes.stock_rows(data), {}
+    for want, code in open_.items():
+        row = rows.get(code)
+        if not row or not book_codes.same_base(want[2], row, data):
+            continue
+        known = own_pack(row, want[1], data)   # 那本里这件自己的包装
+        if known:
+            found[want] = f"factor:{known}"
+        else:
+            keys[want] = ["|".join((book, unit_rules.unit_subject(direction, {"key": code, "name": "", "unit": want[1]}))) for direction in ("purchase", "sales")]
+    take(keys)
 
 
 def factor_of(company, product, unit, base, day=None):
@@ -247,9 +268,17 @@ def factor_of(company, product, unit, base, day=None):
     return _told(company, product, unit, base, answer_of(company, product, unit, base, day))
 
 
-def factor_in(company, product, unit, base, book):
-    """同 :func:`factor_of`，已经知道写进哪一本的（写账准备）。"""
-    return _told(company, product, unit, base, _answer_in(company, product, unit, base, book))
+def factors_in(company, wants, book) -> dict:
+    """``{(物料, 票面单位, 基本单位): 换算}``：同 :func:`factor_of`，已经知道写进哪一本的（写账准备），一张单的几行一起；没填过的不在里面。"""
+    from pearnly_erp_portal.express import choices
+
+    answers = _answers_in(company, wants, book)
+    open_ = [want for want in wants if want not in answers]
+    items = _items([want[0] for want in open_], ["product_name"])
+    keys = {(product, unit, base): (subject(product, unit, base), new_subject((items.get(product) or {}).get("product_name"), unit, base)) for product, unit, base in open_}
+    given = choices.given_anywhere_many(company, KIND, [key for pair in keys.values() for key in pair])
+    answers.update({want: value for want, pair in keys.items() if (value := next((one for key in pair for one in given[key] if unit_rules.told_factor(one)), ""))})
+    return {want: unit_rules.as_decimal(told) for want, answer in answers.items() if (told := unit_rules.told_factor(answer))}
 
 
 def _told(company, product, unit, base, answer):

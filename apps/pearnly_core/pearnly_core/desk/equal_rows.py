@@ -22,6 +22,26 @@ def rows(doctype, field, value, filters=None, fields=("name",), *, order_by=None
     return [row for row in found if text_search.same(row.get(field), value)]
 
 
+def many(doctype, field, values, filters=None, fields=("name",), *, limit=LIMIT) -> dict:
+    """``{值: 与它同一个字的行}``：一张单几百行一次取回，每个值的结果同 :func:`rows`（最近改过的在前、至多 ``limit`` 行）。
+    先后在这里排，不交给库：带上「按修改时间取前几条」，库会顺着全站的修改时间找，别的公司的数据越多越慢（12-31 实测）。"""
+    texts = list(dict.fromkeys(str(value) for value in values if str(value or "").strip()))
+    if not texts:
+        return {}
+    alike = {}
+    found = frappe.get_all(doctype, filters={**(filters or {}), field: ["in", texts]}, fields=list(dict.fromkeys([*fields, field, "modified"])),
+                           order_by=None, limit_page_length=limit * len(texts))
+    for row in sorted(found, key=lambda one: str(one.get("modified") or ""), reverse=True):
+        alike.setdefault(_face(row.get(field)), []).append(row)
+    return {text: alike.get(_face(text), [])[:limit] for text in texts}
+
+
+def _face(value) -> tuple:
+    """按这个分到各个值名下。空格个数不同的，库里不算「等于」：一起取回来也不能因为同一张单上有另一种写法就算上。"""
+    text = str(value or "").rstrip()
+    return text_search.spelled(text), sum(map(str.isspace, text))
+
+
 def first(doctype, field, value, filters=None, *, order_by=None):
     """第一行的档名；没有回 None。"""
     found = rows(doctype, field, value, filters, order_by=order_by)
@@ -33,4 +53,4 @@ def sql(column) -> str:
     return f"({column} = %s AND {column} COLLATE {STRICT} = %s)"
 
 
-__all__ = ["LIMIT", "STRICT", "first", "rows", "sql"]
+__all__ = ["LIMIT", "STRICT", "first", "many", "rows", "sql"]

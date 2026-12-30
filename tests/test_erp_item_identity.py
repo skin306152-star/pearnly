@@ -123,6 +123,25 @@ class Lines(Books, base.Base):
         self.told(question["subject"], "factor:12", kind="unit")
         self.assertEqual(E.d(self.into(self.there, self.bill(line))["payload"]["items"][0]["factor"]), 12)
 
+    def test_a_long_document_reads_the_database_as_often_as_a_short_one(self):
+        """单位对不上的行原来一行查三十几次，200 行要 4.6 秒，别的公司数据多了再慢几倍（12-31 实测）。"""
+        from unittest import mock
+
+        from pearnly_erp_portal.express import facts as book_facts
+
+        def reads(count):
+            self.read(*(stock(f"PN{i:05d}", f"ของ {i}") for i in range(count)))
+            items = [{**self.line(f"PRD-{i}", f"ของ {i}", said=f"ของ {i}", unit="กล่อง"), "code": f"PN{i:05d}" if i % 2 else "", "posting_kind": "stock", "subtotal": "100.00"}
+                     for i in range(count)]
+            asked, real, one = [], item_codes.frappe.get_all, item_codes.frappe.db.get_value
+            with mock.patch.object(item_codes.frappe, "get_all", lambda *a, **k: asked.append(a) or real(*a, **k)), \
+                    mock.patch.object(item_codes.frappe.db, "get_value", lambda *a, **k: asked.append(a) or one(*a, **k)):
+                item_codes.settle(CO, self.there, book_facts.load(self.there), {"direction": "purchase", "seller_name": "ร้านลุงดำ", "seller_tax": "", "items": items}, {})
+            return len(asked)
+
+        few, many = reads(2), reads(60)
+        self.assertTrue(0 < few == many < 20, (few, many))
+
     def test_what_the_other_book_has_can_be_picked(self):
         """要写的不是现用那本：那本里有、ERP 没有在用档的列进物料题；现用那本的不列。"""
         fake.STATE.db.table("DefaultValue")["L"] = {"name": "L", "parent": "__global", "defkey": f"erp_express_landed:{CO}", "defvalue": self.here}

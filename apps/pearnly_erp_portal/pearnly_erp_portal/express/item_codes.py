@@ -55,16 +55,17 @@ def settle(company, book_key, data, fields, remembered) -> tuple:
     rows, direction = book_codes.stock_rows(data), fields["direction"]
     party, tax, _branch = choice_rules._party(fields, direction)
     told = dict(remembered.get("item") or {})
-    groups = {}
+    groups, lines = {}, []   # lines：各行与它定下的那一件，单位最后一起核（一张单只查固定几次库）
     for item in fields["items"]:
         if item["posting_kind"] != "stock":
             continue
         if item.get("code"):
-            _base(item, rows.get(item["code"]), data, company, book_key)  # loop-query: 只有单位对不上的那几行才查
+            lines.append((item, rows.get(item["code"])))
         elif item.get(PRODUCT):
             face = choice_rules.item_subject(direction, tax, party, str(item.get("name") or "").strip()[:50])
             groups.setdefault(face, []).append(item)
     if not groups:
+        _bases(lines, data, company, book_key)
         return remembered, [], {}
     owners = {}   # 编码 → 记在哪几件 ERP 物料名下
     for key, value in told.items():
@@ -86,12 +87,7 @@ def settle(company, book_key, data, fields, remembered) -> tuple:
     needed, keys, ticks = [], {}, dict(remembered.get(new_item_negallow.KIND) or {})
     for face, items in groups.items():
         found = {item[PRODUCT]: answer(item, face) for item in items}
-        for item in items:
-            row = rows.get(found[item[PRODUCT]]) or book_codes.only_named(data, item.get("name"))
-            _base(item, row, data, company, book_key)  # loop-query: 只有单位对不上的那几行才查
-            factor = item.get("factor") or item.get(book_codes.FACTOR)
-            if not row and factor and not pack_lines.of(item):   # 在这本里新建：按 ERP 的基本单位交（12-23 D-61）
-                item.update({**pack_lines.pack(item.get(book_codes.BASE), factor), "factor": factor})
+        lines += [(item, rows.get(found[item[PRODUCT]]) or book_codes.only_named(data, item.get("name"))) for item in items]
         if len(found) == 1:
             value = next(iter(found.values()))
             told.pop(face, None)
@@ -117,43 +113,60 @@ def settle(company, book_key, data, fields, remembered) -> tuple:
         told.pop(face, None)
         if fresh:
             told[face] = NEW
+    _bases(lines, data, company, book_key)
+    for item, row in lines:
+        factor = item.get("factor") or item.get(book_codes.FACTOR)
+        if not row and factor and not item.get("code") and not pack_lines.of(item):   # 在这本里新建：按 ERP 的基本单位交（12-23 D-61）
+            item.update({**pack_lines.pack(item.get(book_codes.BASE), factor), "factor": factor})
     return {**remembered, "item": told, new_item_negallow.KIND: {key: value for key, value in ticks.items() if value}}, list({one["subject"]: one for one in needed}.values()), keys
 
 
-def _base(item, row, data, company, book_key) -> None:
-    if not row:
-        return
-    if item.get(book_codes.BASE) and not book_codes.same_base(item[book_codes.BASE], row, data):
-        book_codes.as_printed(item)
-    if item.get("unit") and not item.get("factor") and not book_codes.unit_known({**item, "code": row["code"], line_basis.ASK: 1}, data):
-        factor = _known(company, book_key, str(row["code"]).strip(), item, row, data)
+def _bases(lines, data, company, book_key) -> None:
+    """``lines``：``[(行, 这本账套里的那一件)]``。库存单位不同的退回票面的数量、单位；账本不认那个单位的，照 ERP 里答过的换算。"""
+    open_ = []
+    for item, row in lines:
+        if not row:
+            continue
+        if item.get(book_codes.BASE) and not book_codes.same_base(item[book_codes.BASE], row, data):
+            book_codes.as_printed(item)
+        if item.get("unit") and not item.get("factor") and not book_codes.unit_known({**item, "code": row["code"], line_basis.ASK: 1}, data):
+            open_.append((item, row))
+    names = contracts.unit_names(data)
+    for (item, row), factor in zip(open_, _known(company, book_key, open_, data)):
         qty = book_questions.times(item.get("qty"), factor) if factor else 0
         if factor and book_questions.storable(contracts.d(factor)):
             item["factor"] = format(contracts.d(factor), "f")
         elif qty and book_questions.storable(qty):   # 换算率 4 位小数放不下（1 个 = 1/24 箱）：换成库存单位的数量交（同 `push._lines`）
-            names = contracts.unit_names(data)
             item.update(qty=format(qty, "f"), unit=names.get(str(row.get("unit") or "").strip()) or str(row.get("unit") or ""), converted=True,
                         price=format((contracts.d(item["subtotal"]) / qty).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP), "f"))
 
 
-def _known(company, book_key, code, item, row, data):
-    """账本里这件不认票面单位，而 ERP 里代表它的那条（同一个库存单位）认得、或人答过换算：照用，不再问。"""
+def _known(company, book_key, lines, data) -> list:
+    """账本里这件不认票面单位，而 ERP 里代表它的那条（同一个库存单位）认得、或人答过换算：照用，不再问。回各行的换算，没有的是 None。"""
     from pearnly_erp_portal.masters import access as master_access
     from pearnly_erp_portal.products import ticket_units
 
+    if not lines:
+        return []
     # 换本时停用的也看：在这一本里收过的票答的换算记在它名下
-    face, mine = ["name", "product_name", "barcode", "base_unit"], {master_access.OWNER: company}
-    own = {"name": ["in", [item[PRODUCT]]]} if item.get(PRODUCT) else None   # 行上挂的那件：按它自己的名称建进账本的，名称可以不同
-    rows = [*(frappe.get_all("ERP Product", filters=own, fields=face, limit_page_length=1) if own else ()), *equal_rows.rows("ERP Product", "express_code", code, mine, face), *equal_rows.rows("ERP Product", "product_name", row.get("name"), mine, face)]
-    for found in {one["name"]: one for one in rows}.values():  # loop-query: 同一件的一两条
-        if found["name"] != item.get(PRODUCT) and not book_codes.same_item(found["product_name"], found["barcode"], row) or not book_codes.same_base(found["base_unit"], row, data):
-            continue
-        packs = frappe.get_all("ERP Product Unit", filters={"parenttype": "ERP Product", "parent": found["name"]}, fields=["unit_name", "factor_to_base"], limit_page_length=0)  # bounded: 一件物料的包装  # loop-query: 同上
-        factor = next((contracts.d(pack.factor_to_base) for pack in packs if book_questions.same_unit(pack.unit_name, item["unit"])), None) \
-            or ticket_units.factor_in(company, found["name"], item["unit"], found["base_unit"], book_key)  # loop-query: 同上
-        if factor and factor != 1:
-            return factor
-    return None
+    face, mine, code_of = ["name", "product_name", "barcode", "base_unit"], {master_access.OWNER: company}, lambda row: str(row["code"]).strip()
+    own = list(dict.fromkeys(item[PRODUCT] for item, _row in lines if item.get(PRODUCT)))   # 行上挂的那件：按它自己的名称建进账本的，名称可以不同
+    hung = {row["name"]: row for row in frappe.get_all("ERP Product", filters={"name": ["in", own]}, fields=face, order_by=None, limit_page_length=len(own))} if own else {}
+    coded = equal_rows.many("ERP Product", "express_code", [code_of(row) for _item, row in lines], mine, face)
+    named = equal_rows.many("ERP Product", "product_name", [row.get("name") for _item, row in lines], mine, face)
+    found = []   # 各行：代表它的那几条
+    for item, row in lines:
+        alike = [*([hung[item[PRODUCT]]] if item.get(PRODUCT) in hung else ()), *coded.get(code_of(row), ()), *named.get(str(row.get("name") or ""), ())]
+        found.append([one for one in {one["name"]: one for one in alike}.values()
+                      if (one["name"] == item.get(PRODUCT) or book_codes.same_item(one["product_name"], one["barcode"], row)) and book_codes.same_base(one["base_unit"], row, data)])
+    parents, packs = list({one["name"]: 1 for alike in found for one in alike}), {}
+    for pack in frappe.get_all("ERP Product Unit", filters={"parenttype": "ERP Product", "parent": ["in", parents]}, fields=["parent", "unit_name", "factor_to_base"],  # bounded: 这张单上几件物料的包装
+                               order_by="modified desc", limit_page_length=0) if parents else ():
+        packs.setdefault(pack.parent, []).append(pack)
+    pack_of = lambda one, unit: next((contracts.d(pack.factor_to_base) for pack in packs.get(one["name"], ()) if book_questions.same_unit(pack.unit_name, unit)), None)  # noqa: E731
+    want = lambda one, item: (one["name"], item["unit"], one["base_unit"])  # noqa: E731
+    told = ticket_units.factors_in(company, [want(one, item) for (item, _row), alike in zip(lines, found) for one in alike if not pack_of(one, item["unit"])], book_key)
+    return [next((factor for one in alike if (factor := pack_of(one, item["unit"]) or told.get(want(one, item))) and factor != 1), None) for (item, _row), alike in zip(lines, found)]
 
 
 def mark(needed, keys) -> list:

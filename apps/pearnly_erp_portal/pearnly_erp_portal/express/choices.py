@@ -147,12 +147,31 @@ def chosen(company, kind, subject, book=None) -> str:
     return assumed(company, kind, subject) or frappe.db.get_value(CHOICE, name, "value") or ""
 
 
+def chosen_each(company, kind, subjects, book) -> dict:
+    """``{subject: value}``：同 :func:`chosen`，几个归类键一次取回（按档名取，不随这家公司记过多少条变慢）；没选过的不在里面。"""
+    names = {_name(company, kind, str(subject), scope(kind, book)): str(subject) for subject in subjects or () if subject}
+    rows = frappe.get_all(CHOICE, filters={"name": ["in", list(names)]}, fields=["name", "value"], order_by=None, limit_page_length=len(names)) if names else []
+    found = {names[row.name]: row.value or "" for row in rows if row.name in names}
+    found.update({subject: value for subject in names.values() if (value := assumed(company, kind, subject))})
+    return {subject: value for subject, value in found.items() if value}
+
+
 def given_anywhere(company, kind, subject) -> list:
     """这家公司在各本账套里对这一项答过的值，新答的在前。只给与写进哪本无关的取数用（`products.ticket_units.factor_of`）；要人定的题、写进账本的
     编码与科目一律只认那一本的（:func:`chosen`）。"""
-    rows = frappe.get_all(CHOICE, filters={"company": company, "kind": kind, "subject": subject}, fields=["value"],
-                          order_by="modified desc, name desc", limit_page_length=20)
-    return [row.value or "" for row in rows]
+    return given_anywhere_many(company, kind, [subject]).get(str(subject), [])
+
+
+def given_anywhere_many(company, kind, subjects) -> dict:
+    """``{subject: [值, …]}``：同 :func:`given_anywhere`，几个归类键一次取回。归类键里有品名，按原字比：库里「等于」不论泰文声调，
+    会把「ตราเสื้อ」答过的换算给了「ตราเสือ」。"""
+    found = {str(subject): [] for subject in subjects or () if subject}
+    rows = frappe.get_all(CHOICE, filters={"company": company, "kind": kind, "subject": ["in", list(found)]}, fields=["name", "subject", "value", "modified"],  # bounded: 给定的几个键，每个键一本账套至多一条
+                          order_by=None, limit_page_length=0) if found else []
+    for row in sorted(rows, key=lambda one: (str(one.modified or ""), str(one.name)), reverse=True):
+        if row.subject in found:
+            found[row.subject].append(row.value or "")
+    return found
 
 
 def chosen_many(company, kind, subjects, book) -> dict:

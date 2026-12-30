@@ -91,6 +91,25 @@ class Names(Database):
             row, = codes.candidates(value, "CO")
             self.assertEqual((row["name"], row["matched_by"]), (name, kind))
 
+    def test_many_names_at_once_give_each_its_own_rows_whatever_else_is_on_the_document(self):
+        """一张单几百行一次取回：每个名称取到的与单独取的一样，不受同一张单上别的写法影响；最近改过的在前。"""
+        names = (TIGER, SHIRT, "สี ขาว", "สี  ขาว", "Bolt")
+        for index, title in enumerate((*names, TIGER, "BOLT")):
+            self.product(f"P-{index}", title, modified=f"2026-12-0{index + 1}")
+        found = equal_rows.many("ERP Product", "product_name", [*names, "", None, "ไม่มี"], {"express_company": "CO"})
+        self.assertEqual({name: [row["name"] for row in rows] for name, rows in found.items()},
+                         {TIGER: ["P-5", "P-0"], SHIRT: ["P-1"], "สี ขาว": ["P-2"], "สี  ขาว": ["P-3"], "Bolt": ["P-6", "P-4"], "ไม่มี": []})
+        self.assertEqual([row["name"] for row in equal_rows.many("ERP Product", "product_name", [TIGER], limit=1)[TIGER]], ["P-5"])
+
+    def test_a_conversion_filled_in_for_a_name_that_differs_by_a_tone_mark_is_not_used(self):
+        """换算按品名记的那一类：「เสื้อ」一包 = 12，不能拿去算「เสือ」。"""
+        from pearnly_erp_portal.express import choices
+        from pearnly_erp_portal.products import ticket_units
+
+        shirt, tiger = (ticket_units.new_subject(name, "แพ็ค", "ชิ้น") for name in (SHIRT, TIGER))
+        self.table[choices.CHOICE] = [{"name": "C", "company": "CO", "kind": ticket_units.KIND, "subject": shirt, "value": "factor:12", "modified": "2026-12-01"}]
+        self.assertEqual((choices.given_anywhere("CO", ticket_units.KIND, tiger), choices.given_anywhere("CO", ticket_units.KIND, shirt)), ([], ["factor:12"]))
+
     def test_an_empty_name_reads_nothing(self):
         with mock.patch.object(frappe, "get_all", side_effect=AssertionError):
             self.assertEqual(equal_rows.rows("ERP Product", "product_name", "  "), [])
