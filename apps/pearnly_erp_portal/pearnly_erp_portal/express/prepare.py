@@ -34,6 +34,14 @@ def book_facts(data) -> dict:
     return reuse.derived(data, "book_facts", lambda: book_questions.facts_of(data))
 
 
+def _with_written(data) -> dict:
+    """:func:`book_facts` 加上回执带回的新建物料（带着自己的单位，`facts.add_new_masters`）。"""
+    read = data.get("products") or []
+    codes = {str(row.get("code") or "").strip() for row in read if isinstance(row, dict)}
+    return book_questions.facts_of({**data, "products": [*read, *(row for row in facts.reported(data).get("reported_products") or []
+                                                                  if str(row.get("code") or "").strip() not in codes)]})
+
+
 def _config(book, data, company_name):
     reported = facts.reported(data)
     # 6 个默认科目：读回资料（ISINFO 一变盯守就重读）比账套行（CC 扫描名单，最长 24 小时重扫）新就用读回的，否则以账套行为准；
@@ -283,6 +291,8 @@ def prepare(doc, company_row, ensure_masters):
         return {"hold": contracts.CHOICE + ":" + ",".join(dict.fromkeys(item["kind"] for item in asked)), "book": book,
                 "needed": question_context.with_context(asked, pages[0]["fields"], doc["direction"])}
     pages = _current_codes(pages, config)
+    if any(item.get(line_basis.ASK) for item in pages[0]["fields"]["items"]):
+        config["book_facts"] = _with_written(data)   # 刚写成、还没重读回来的新建物料也要问得出单位（12-30 D-276）
     answers = choices.remembered(company_row["name"], book["key"])   # 只认在这一本里答过的（12-29）
     own = _own_accounts(pages, config)   # 销项的服务行同样按自己的收入科目记
     trace = {}
@@ -312,6 +322,8 @@ def prepare(doc, company_row, ensure_masters):
 
         # 主档读过、却没有对方资料：只有太旧的 CC 桌面版才这样（再读也不会有），请更新；主档还没读过照等主档（12-14 审查）
         return {"hold": contracts.MASTERS_UPDATE if data else book_match.masters_hold(book), "book": book}
+    if decision["applied"].get(line_basis.UNREAD):
+        return {"hold": contracts.MASTERS_UPDATE, "book": book}   # 单位表没读回（旧版 CC 桌面版）：出不了单位题，不照票面数量写
     if decision["needed"]:
         # 每题说清哪张票、哪一行、问什么、管多久（共用层一处算，提问重做 12-16）；ERP 的原件就在单据页上，不另给地址
         decision["needed"] = [{**item, "context": question_context.with_why(item["context"], "erp_item")}

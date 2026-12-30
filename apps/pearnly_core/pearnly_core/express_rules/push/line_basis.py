@@ -6,7 +6,8 @@
   不预选。按「账套 × 方向 × 物料 × 票面单位」记住。新物料的单位是另一题（`choices._new_item_units`）。
 - **出库成本**：销货行没有成本基础（新物料；结存 ≤ 0 又没有标准成本）→ 不结转 / 填单位成本。不预选，只管这一张（归类键带单据）。
   账套或物料不许负库存的不问：那张单本来就写不进。
-- **只在调用方说可以问时才问**（``asking``：CC 对话里开始前判定）；答过的写单时照用，没答的照旧写，不新增停下。
+- **只在调用方说可以问时才问**（``asking``：CC 对话里开始前判定）；答过的写单时照用，没答的照旧写，不新增停下。行上带
+  :data:`ASK` 的单位题除外：哪个入口都问，资料不够、出不了题的回 :data:`UNREAD`，由调用方停下（12-30 D-276）。
 - 存货题还没答的行：成本题带 ``when``（答「新建」才成立）；答成已有物料的，两题都带「答的就是这一件」，换选别的就不成立。
 """
 from __future__ import annotations
@@ -16,6 +17,8 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional
 from pearnly_core.express_rules.push import book_questions as rules, pack_lines
 
 UNIT, COST = rules.UNIT, rules.COST
+ASK = "ask_unit"  # 行上的记号：来源的换算作废了，单位认不出时电脑会照数写（2 打写成 2 个），所以不分入口都要问
+UNREAD = "unit_unread"
 COST_OFF, COST_ASK = "", "ask"  # 出库成本：不碰（代录、收银）/ 问（写单时用答过的）
 
 
@@ -95,7 +98,7 @@ def decide(rows: Iterable[tuple], *, facts: Optional[Mapping[str, Any]], directi
     units: Dict[str, str] = {}
     bases: Dict[str, str] = {}  # 填「1 库存单位 = 几票面单位」的行：换成哪个库存单位交
     costs: Dict[str, str] = {}
-    asked, done = set(item_asked), set()
+    asked, done, unread = set(item_asked), set(), False
     for line, kind in rows:
         label = str(line.get("name") or "").strip()[:50]
         norm, key = norm_of(label), subject_of(label)
@@ -108,22 +111,27 @@ def decide(rows: Iterable[tuple], *, facts: Optional[Mapping[str, Any]], directi
             product, sure = None, True
         else:
             product, sure = rules._found(facts, {"code": own or choice, "name": label})
+        text = unit_text(line)
+        if line.get(ASK) and text and not (waiting or choice == new or rules._has_factor(line)) and not (product and facts.get("units")):
+            unread = unread or not (product and rules.same_unit(text, product["unit"]))
         if not sure:
             continue  # 码不在这份资料里：交电脑照旧核
         when = {"when": {"kind": "item", "subject": key, "value": choice or new}} if choice or waiting else {}
-        text, at = unit_text(line), line_key(own or (choice if choice != new else ""), norm)
+        at = line_key(own or (choice if choice != new else ""), norm)
         if product and text and facts.get("units") and not rules._has_factor(line):
             options = _unit_options(facts, product, text)
             code = rules.resolve_unit(facts, text)
             subject = "|".join(part for part in (book, rules.unit_subject(direction, {"key": product["code"], "name": label, "unit": text})) if part)
-            if code not in {row["code"] for row in options}:
+            # 包装单位没填倍数（0 / 1）的，电脑不当它是包装、照数写：带记号的行照样问
+            known = {row["code"] for row in rules.item_units(product) if not line.get(ASK) or row["role"] == "stock" or row["factor"] not in ("0", "1")}
+            if code not in known:
                 value = chosen(UNIT, subject)
                 if value and not rules.answer_problem({"options": options}, value):
                     units[unit_key(at, text)] = value  # 同一件的每一行都记上，只是不重复出题
                     if value.startswith((rules.PER + ":", rules.FACTOR_PREFIX)):
                         bases[unit_key(at, text)] = product["unit"]
                     used(UNIT, subject)
-                elif asking and (UNIT, subject) not in done:
+                elif (asking or line.get(ASK)) and (UNIT, subject) not in done:
                     done.add((UNIT, subject))
                     needed.append({"kind": UNIT, "subject": subject, "label": label, "current": "", "options": options, "existing": True, **when})
         if direction != "sales" or cost == COST_OFF:
@@ -142,7 +150,8 @@ def decide(rows: Iterable[tuple], *, facts: Optional[Mapping[str, Any]], directi
         elif asking and cost == COST_ASK and (COST, subject) not in done:
             done.add((COST, subject))
             needed.append({"kind": COST, "subject": subject, "label": label, "current": "", "options": options, **when})
-    return {**({"line_units": units} if units else {}), **({"unit_bases": bases} if bases else {}), **({"costs": costs} if costs else {})}
+    return {**({"line_units": units} if units else {}), **({"unit_bases": bases} if bases else {}), **({"costs": costs} if costs else {}),
+            **({UNREAD: True} if unread else {})}
 
 
 def apply(items: Iterable[Dict[str, Any]], applied: Mapping[str, Any], norm_of: Callable, stock_modes: Iterable[str]) -> None:
@@ -173,4 +182,4 @@ def apply(items: Iterable[Dict[str, Any]], applied: Mapping[str, Any], norm_of: 
             item.update({"cost_choice": code, **({"cost": number} if code == rules.COST_GIVEN else {})})
 
 
-__all__ = ["COST", "COST_ASK", "COST_OFF", "QuantityUnfit", "UNIT", "apply", "cost_prefix", "decide", "line_key", "unit_answer", "unit_key", "unit_text"]
+__all__ = ["ASK", "COST", "COST_ASK", "COST_OFF", "QuantityUnfit", "UNIT", "UNREAD", "apply", "cost_prefix", "decide", "line_key", "unit_answer", "unit_key", "unit_text"]

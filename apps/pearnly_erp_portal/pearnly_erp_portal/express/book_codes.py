@@ -22,7 +22,7 @@ import frappe
 
 from pearnly_core.cc_desktop import books
 from pearnly_core.express_rules.push import choices as choice_rules
-from pearnly_core.express_rules.push import book_questions, common, pack_lines, question_context, reuse
+from pearnly_core.express_rules.push import book_questions, common, line_basis, pack_lines, question_context, reuse
 
 from pearnly_erp_portal.express import choices, contracts, facts
 from pearnly_erp_portal.masters import access as master_access
@@ -142,7 +142,9 @@ def settle(company_row, book, data, pages, doc) -> tuple:
 
 
 def as_printed(item) -> None:
-    """换算是按 ERP 那件物料（来自别的一本）做的，这本里单位不同：退回行上原来的数量、单位，由写账规则按这本的单位核。"""
+    """换算是按 ERP 那件物料（来自别的一本）做的，这本里单位不同：退回行上原来的数量、单位，由写账规则按这本的单位核。
+    单位认不出的哪个入口都要问（`line_basis.ASK`，12-30 D-276）；行上没有单位的不问。"""
+    item[line_basis.ASK] = 1
     for key in ("factor", "converted", pack_lines.KEY):
         item.pop(key, None)
     qty = contracts.d(item.get(QTY))
@@ -231,11 +233,28 @@ def _same_base(base, row, units) -> bool:
 
 
 def unit_known(line, data) -> bool:
-    """行上的单位是这本里这件物料自己的单位（库存单位或包装）。电脑写库存单时认不出单位会按库存单位照数写，所以先在这里核。"""
+    """行上的单位是这本里这件物料自己的单位（库存单位或包装）。电脑写库存单时认不出单位会按库存单位照数写，所以先在这里核。
+    去掉过 ERP 换算的行（`line_basis.ASK`）从严：包装没填倍数、同名几件里有一件对不上的，都不算。"""
+    if line.get(line_basis.ASK):
+        return _unit_sure(line, data)
     row, units = _rows(data, "products").get(str(line.get("code") or "").strip()) or {}, contracts.unit_names(data)
     unit = str(line.get("unit") or "").strip()
     mine = {str(row.get(key) or "").strip() for key in ("unit", "sale_unit", "purchase_unit")} - {""}
     return not unit or not mine or any(book_questions.same_unit(unit, name) for code in mine for name in (code, units.get(code) or code))
+
+
+def _unit_sure(line, data) -> bool:
+    rows, units, unit = _rows(data, "products"), contracts.unit_names(data), str(line.get("unit") or "").strip()
+    code = str(line.get("code") or "").strip()
+    found = [rows.get(one) or {} for one in ([code] if code else _names(rows, True).get(item_key(line.get("name"))) or [""])]
+
+    def own(row) -> set:
+        packs = {row.get(role + "_unit") for role in ("sale", "purchase", "count") if contracts.d(row.get(role + "_factor")) not in (0, 1)}
+        return {str(one or "").strip() for one in (row.get("unit"), *packs)} - {""}
+
+    # 主档没报这件按什么单位记的（老资料）照旧放行
+    return not unit or all(row and (not row.get("unit") or any(book_questions.same_unit(unit, name) for one in own(row) for name in (one, units.get(one) or one)))
+                           for row in found)
 
 
 def _stock(line) -> bool:

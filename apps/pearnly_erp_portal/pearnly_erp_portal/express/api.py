@@ -11,8 +11,8 @@ from frappe import _
 
 from pearnly_core.cc_desktop import jobs
 from pearnly_core.cc_desktop.wire import ack_rules, unknown_rules
-from pearnly_core.express_rules.push import choices as choice_rules, new_item_negallow, reuse, written_notes
-from pearnly_core.write_precheck import choice_pages, remembered
+from pearnly_core.express_rules.push import book_questions, choices as choice_rules, new_item_negallow, reuse, written_notes
+from pearnly_core.write_precheck import choice_pages, contracts as card, remembered
 
 from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.express import book_choice, choices, contracts, conversation, facts, masters, pending, pos_day, prepare, push, target, waiting, withdraw as withdrawing
@@ -587,7 +587,10 @@ def _record(doctype, name, answers) -> bool | None:
             frappe.throw(_("Invalid request"))
         item = needed.get((given.get("kind"), given.get("subject")))
         value = str(given.get("value") or "").strip()
-        options = {option["code"]: option["name"] for option in _options(item, data)} if item else {}
+        offered = _options(item, data) if item else []
+        options = {option["code"]: option["name"] for option in offered if not option.get("entry")}
+        if value and card.entry_answer(offered, value) == value:   # 已有物料的单位题能填换算「码:数」（12-30 D-276），同卡片一样核
+            options = {**options, value: book_questions.answer_name(offered, value)}
         if not item or value not in options:
             frappe.throw(_("Invalid request"))
         if item["kind"] == pos_day.VAT_REGISTERED:

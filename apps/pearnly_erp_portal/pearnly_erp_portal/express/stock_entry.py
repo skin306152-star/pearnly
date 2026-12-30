@@ -29,7 +29,7 @@ from collections import Counter
 import frappe
 
 from pearnly_core.express_rules.push.account_rules import wire_account_set
-from pearnly_core.express_rules.push import book_questions, desktop_units, new_item_negallow, pack_lines, reuse
+from pearnly_core.express_rules.push import book_questions, desktop_units, line_basis, new_item_negallow, pack_lines, reuse
 from pearnly_core.express_rules.push.choices import DEPARTMENT_NONE, NEW, UNIT, item_norm
 from pearnly_core.express_rules.push.common import FACTOR_PAYLOAD_VERSION, REMARKS_PAYLOAD_VERSION
 from pearnly_core.express_rules.targets import stock_groups
@@ -405,6 +405,7 @@ def _own_codes(company_row, book, data, body) -> dict:
         line["code"] = settled.get("code") or ""
         if id(settled) in off:
             line.pop("factor", None)   # 换算率是按别的那本的库存单位定的
+            line[line_basis.ASK] = 1   # 单位从严核（`book_codes.unit_known`）
         if line.get("loccod"):
             line["loccod"] = moved.get(line["loccod"], line["loccod"])
     for key in ("loccod", "to_loccod"):
@@ -415,7 +416,7 @@ def _own_codes(company_row, book, data, body) -> dict:
 
 def _items(lines) -> list:
     """载荷的明细：去掉只在服务端用的 ERP 商品与包装换算。"""
-    return [{key: value for key, value in line.items() if key not in ("product", pack_lines.KEY)} for line in lines]
+    return [{key: value for key, value in line.items() if key not in ("product", pack_lines.KEY, line_basis.ASK)} for line in lines]
 
 
 def _version(base, lines) -> int:
@@ -459,7 +460,8 @@ def prepare(body, company_row, ensure_masters) -> dict:
     if stopped:
         return stopped
     items = _item_choices(body, data, company_row["name"], book["key"])
-    if book_codes.several(company_row) and any(line.get("code") and not line.get("factor") and not book_codes.unit_known(line, data) for line in body["lines"]):
+    if book_codes.several(company_row) and any((line.get("code") or line.get(line_basis.ASK) and not items and not line.get("new_ok"))
+                                              and not line.get("factor") and not book_codes.unit_known(line, data) for line in body["lines"]):
         return {"failed": UNIT_NOT_IN_BOOK, "book": book}   # 行上的单位不是这本里这件物料的：电脑会按库存单位照数写，不交
     if items is None and body.get("unmapped_items"):
         # 盘点当场新建的商品、这份账套的存货表还没读到：定不了同名，停下交人（同盘点评估第 7 条）

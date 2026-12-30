@@ -339,6 +339,175 @@ class RealDocuments(Books, base.PushModule):
                 self.assertEqual(prepare.book_codes.code_in(COMPANY["name"], "2026-10-20", {**product, "product_name": name}), code)
 
 
+class Units(Books, base.PushModule):
+    """甲本按打记、乙本按个记，乙本里没有「打」（12-30 D-276）：按 ERP 那件的换算退回票面 2 打以后，电脑认不出单位会按 1 写成 2 个。
+    走真的写账准备，再用 CC 桌面版真的 `stock_units.resolve` 折算到写进账本的库存单位数量。"""
+
+    TABLE = [{"code": "กล", "name": "กล่อง"}, {"code": "หล", "name": "โหล"}, {"code": "ชน", "name": "ชิ้น"}]
+    UNIT = E.CHOICE + ":unit"
+
+    def setUp(self):
+        super().setUp()
+        pruned = mock.patch.object(choices, "_prune_per_document", lambda *a, **k: None)
+        pruned.start()
+        self.addCleanup(pruned.stop)
+        self.two_books()
+        self.read()
+
+    def read(self, unit="ชน", table=TABLE, **pack):
+        """乙本：TK01 按 ``unit`` 记，``pack`` 是它的包装单位。"""
+        self.there_rows = [{"code": "PN00090", "name": WRENCH, "kind": "stock", "unit": "กล"}, {"code": "PN00091", "name": FILE, "kind": "stock", "unit": unit, **pack}]
+        self.masters(self.here, **{**HERE, "units": self.TABLE, "products": [{"code": "PN00090", "name": FILE, "kind": "stock", "unit": "หล"}]})
+        self.masters(self.there, **{**THERE, "units": table, "products": self.there_rows})
+
+    def dozen(self, direction="purchase", **line):
+        """票面 2 打；ERP 那件按打记，换算率是 1。"""
+        return self.ticket(direction, **{**dict(unit="โหล", qty="2", code_base="โหล", code_qty="2", code_unit="โหล"), **line})
+
+    def pieces(self, payload):
+        """这张载荷各行写进乙本的库存单位数量。"""
+        import pathlib
+        import sys
+        import types
+
+        with mock.patch.dict(sys.modules, {"dbf": mock.MagicMock(), "companion.dbf_schema": types.SimpleNamespace(unit_to_tqucod=lambda text: "")}), \
+                mock.patch.object(sys, "path", [str(pathlib.Path(base.ROOT) / "companion/src"), *sys.path]):
+            from companion import stock_units, unit_code
+
+            table = [(row["code"], "", row["name"]) for row in self.TABLE]
+            fields = {"QUCOD": "unit", "SQUCOD": "sale_unit", "SFACTOR": "sale_factor", "PQUCOD": "purchase_unit", "PFACTOR": "purchase_factor"}
+
+            def master(_dir, code):
+                row = next(row for row in self.there_rows if row["code"] == code)
+                return {name: row.get(key) for name, key in fields.items()}
+
+            with mock.patch.object(unit_code, "_unit_rows", lambda _dir: table), mock.patch.object(unit_code, "_accept", lambda _dir, code: code), \
+                    mock.patch.object(stock_units, "_master", master), mock.patch.object(stock_units, "_typable", lambda *a: True):
+                return [stock_units.resolve("", row["code"], row.get("unit_code") or row.get("unit"), row["qty"], row.get("factor"), printed=True).base_qty
+                        for row in payload["items"]]
+
+    def answer(self, asked, value):
+        question, = asked["needed"]
+        choices.remember(COMPANY["name"], question["kind"], question["subject"], value, "", book=self.there)
+
+    def test_a_dozen_never_becomes_two_pieces_and_the_answer_makes_it_twenty_four(self):
+        """不在 CC 对话里（网页、LINE、再写一次、每分钟巡检都是这一条）：停下出单位题；答过的按这本账套记住，下一张不再问，金额不变。"""
+        from pearnly_erp_portal.products import ticket_units
+
+        for direction in ("purchase", "sales"):
+            for value, wanted in (("factor:12", 24), ("per:0.5", 4), ("ชน", 2)):
+                with self.subTest(direction=direction, value=value):
+                    fake.STATE.db.table(choices.CHOICE).clear()
+                    asked = self.into(self.there, self.dozen(direction))
+                    self.assertNotEqual(self.pieces(asked["payload"]) if "payload" in asked else None, [E.d(2)])   # 绝不写成 2 个
+                    self.assertEqual(asked.get("hold"), self.UNIT)
+                    question, = asked["needed"]
+                    self.assertEqual([row["code"] for row in question["options"]], ["ชน", "per", "factor"])
+                    self.assertEqual((question["context"]["why"], question["context"]["scope"]), ("choice.why.unit_existing", "book"))
+                    self.answer(asked, value)
+                    for _again in range(2):
+                        payload = self.into(self.there, self.dozen(direction))["payload"]
+                        self.assertEqual(self.pieces(payload), [E.d(wanted)])
+                        item = payload["items"][0]
+                        self.assertEqual((item["amount"], E.d(item["qty"]) * E.d(item["unit_price"])), ("200.00", E.d(200)))
+                        self.assertFalse({"ask_unit", "code_base"} & set(item))
+                        # 交单前那一步（`push._send`）不再按 ERP 那件记过的换算改一遍：那是甲本的「几打」
+                        self.assertEqual(self.pieces(ticket_units.in_base_units(payload, {0: ("โหล", E.d(3))} if item.get("factor") else {})), [E.d(wanted)])
+                    self.assertIn("payload", self.into(self.here, self.dozen(direction)))   # 甲本就按打记：不问
+
+    def test_the_operator_and_the_receipts_of_a_day_are_asked_too(self):
+        with mock.patch.object(prepare.conversation, "operating", lambda: True):
+            self.assertEqual(self.into(self.there, self.dozen("sales"))["hold"], self.UNIT)
+        # 收银日汇总的行不带换算前的数量、单位（`pos_day`）：行上的就是小票的
+        self.assertEqual(self.into(self.there, self.dozen("sales", code_qty="", code_unit=""))["hold"], self.UNIT)
+        # 票面没写、ERP 补成自己那件的单位（还没挂编码的物料）：交出去的是「2 打」，同样不能照数写
+        self.assertEqual(self.into(self.there, self.dozen(code="", code_unit=""))["hold"], self.UNIT)
+
+    def test_what_the_book_knows_is_not_asked(self):
+        """票面没写单位、就是库存单位、是主档填了倍数的包装：不问。"""
+        for case, pack, line, wanted in (("no unit", {}, {"unit": "", "code_unit": ""}, 2), ("stock unit", {}, {"unit": "ชิ้น", "code_unit": "ชิ้น"}, 2),
+                                         ("pack", {"sale_unit": "หล", "sale_factor": "12"}, {}, 24)):
+            with self.subTest(case=case):
+                self.read(**pack)
+                self.assertEqual(self.pieces(self.into(self.there, self.dozen("sales", **line))["payload"]), [E.d(wanted)])
+
+    def test_a_pack_without_a_number_in_it_is_asked(self):
+        """主档填了包装单位、倍数却是 0 或 1：电脑不当它是包装、按 1 写，所以要问。"""
+        for factor in ("0", "1"):
+            with self.subTest(factor=factor):
+                fake.STATE.db.table(choices.CHOICE).clear()
+                self.read(sale_unit="หล", sale_factor=factor)
+                asked = self.into(self.there, self.dozen("sales"))
+                self.assertEqual(asked["hold"], self.UNIT)
+                self.answer(asked, "factor:12")
+                self.assertEqual(self.pieces(self.into(self.there, self.dozen("sales"))["payload"]), [E.d(24)])
+
+    def test_a_unit_table_that_was_not_read_stops_the_document(self):
+        """旧版 CC 桌面版没报单位表：出不了题，停下请更新，不照数写。"""
+        for table in (None, []):
+            with self.subTest(table=table):
+                self.read(table=table)
+                self.assertEqual(self.into(self.there, self.dozen())["hold"], E.MASTERS_UPDATE)
+
+    def test_an_item_made_in_the_book_since_the_last_read_is_asked_about_too(self):
+        self.there_rows = [{"code": "PN00090", "name": WRENCH, "kind": "stock", "unit": "กล"}]
+        self.masters(self.there, **{**THERE, "units": self.TABLE, "products": self.there_rows})
+        facts.add_new_masters(self.there, {"products": [{"code": "PN00099", "name": FILE, "kind": "stock", "unit": "ชน"}]})
+        self.assertEqual(self.into(self.there, self.dozen())["hold"], self.UNIT)
+
+    def test_the_item_is_picked_first_and_its_unit_is_asked_next(self):
+        """这本里没有那件：先出「选择物料」，选了哪件再按那件问单位。"""
+        self.read()
+        body = self.dozen(name="ไม่มีในเล่มนี้", said="file TK")
+        asked = self.into(self.there, body)
+        self.assertEqual(asked["hold"], ASK)
+        self.answer(asked, "PN00091")
+        asked = self.into(self.there, body)
+        self.assertEqual(asked["hold"], self.UNIT)
+        self.answer(asked, "factor:12")
+        self.assertEqual(self.pieces(self.into(self.there, body)["payload"]), [E.d(24)])
+
+    def test_nothing_changes_where_the_printed_quantity_was_not_put_back(self):
+        """只有一本账套的公司、两本单位相同的：照旧，不多停一次。"""
+        self.masters(self.there, **{**THERE, "units": self.TABLE, "products": [{"code": "PN00091", "name": FILE, "kind": "stock", "unit": "หล"}]})
+        self.assertIn("payload", self.into(self.there, self.dozen(unit="ลัง", code_unit="ลัง")))
+        self.there, = self.computer([book(path=OTHER, uid="vsn:9/9")])
+        self.read()
+        self.assertIn("payload", self.prepare(self.dozen(code="PN00091")))
+
+    def test_the_card_asks_it_with_nobody_in_a_conversation_and_keeps_the_answer(self):
+        """提交前弹窗、LINE 出题、开始前卡、代录预检都走 `precheck.collect` / `save`：不在 CC 对话里也出这一题，填的数记在这一本。"""
+        base.ExpressWaiting.api(self)
+        from pearnly_erp_portal.express import precheck
+
+        def judged(given=None):
+            return precheck.collect(self.push.PURCHASE, COMPANY["name"], lambda: {**self.dozen(), E.CONVERSATION_BOOK: self.there}, given)
+
+        asked, = judged()["items"]
+        self.assertEqual((asked["kind"], asked["value"], [row["code"] for row in asked["options"] if row.get("entry")]), ("unit", "", ["per", "factor"]))
+        answers = [{"kind": "unit", "subject": asked["subject"], "value": "factor:12"}]
+        self.assertEqual(precheck.save(COMPANY["name"], judged(precheck.given_of(answers)), answers), 1)
+        self.assertEqual(judged()["items"], [])
+        self.assertEqual(self.pieces(self.into(self.there, self.dozen())["payload"]), [E.d(24)])
+
+    def test_the_question_on_the_document_takes_a_number(self):
+        """单据页、待处理的「选一次」：填换算交「factor:12」，记在这一本名下；没填数的不收。"""
+        api = base.ExpressWaiting.api(self)
+        asked = self.into(self.there, self.dozen())
+        question, = asked["needed"]
+        row = base.Row({"name": "PUR-1", "company": COMPANY["name"], "ledger_state": "held", "ledger_job": None, "ledger_book": self.there, "ledger_docnum": "",
+                        "ledger_reason": asked["hold"], "ledger_needed": __import__("json").dumps(asked["needed"]), "ledger_target": "express", "status": "submitted"})
+        with mock.patch.object(api, "_document", lambda d, n, write=False: row), mock.patch.object(api.push, "enabled", lambda company: True), \
+                mock.patch.object(api, "_party_blocked", lambda *a: []), mock.patch.object(api.push, "requeue_answered", lambda *a: True), \
+                mock.patch.object(frappe.db, "commit", lambda: None, create=True):
+            for value in ("factor", "factor:0", "XX", "ชน:3"):
+                with self.subTest(value=value), self.assertRaises(frappe.ValidationError):
+                    api._record("Purchase Document", "PUR-1", [{"kind": "unit", "subject": question["subject"], "value": value}])
+            self.assertTrue(api._record("Purchase Document", "PUR-1", [{"kind": "unit", "subject": question["subject"], "value": "factor:12"}]))
+        self.assertEqual(choices.labels_of(COMPANY["name"], "unit", [question["subject"]], self.there), {("unit", question["subject"]): "1 โหล = 12 ชิ้น"})
+        self.assertEqual(self.pieces(self.into(self.there, self.dozen())["payload"]), [E.d(24)])
+
+
 class Stock(Books, base.StockEntries):
     locals().update({name: None for name in dir(base.StockEntries) if name.startswith("test_")})   # 只借它的备料，不再跑一遍它的用例
 
@@ -396,6 +565,23 @@ class Stock(Books, base.StockEntries):
             self.assertEqual(self.stock.prepare(body, COMPANY, lambda *a: None)["payload"]["items"][0]["code"], "PN00090")
         choices.remember(COMPANY["name"], "item", subject, "PN00090", WRENCH, book=self.there)   # 在这本选的
         self.assertEqual(self.stock.prepare(body, COMPANY, lambda *a: None)["payload"]["items"][0]["code"], "PN00090")
+
+    def test_a_quantity_the_book_cannot_place_is_not_written_as_it_stands(self):
+        """甲本按打、乙本按个，ERP 的换算不用（D-276）：乙本的包装没填倍数、同名几件认不准，都停下，不写成 2 个。"""
+        fake.STATE.db.table("ERP Product")["PRD-1"]["base_unit"] = "กล่อง"
+        table = [{"code": "หล", "name": "โหล"}, {"code": "ชน", "name": "ชิ้น"}]
+        item = {"code": "PN00091", "name": FILE, "kind": "stock", "unit": "ชน"}
+        for case, rows in (("no number", [{**item, "sale_unit": "หล", "sale_factor": "0"}]), ("two of the name", [item, {**item, "code": "PN00092"}])):
+            for unit, stops in (("โหล", True), ("ชิ้น", False)):
+                with self.subTest(case=case, unit=unit):
+                    self.masters(self.there, **{**THERE, "units": table, "products": rows})
+                    body = {"ref": "SE-1@1", "direction": "stock", "doctype": "OU", "date": "2026-10-20", "number": "IS-1", "remark": "", "loccod": "01",
+                            "lines": [{"code": "PN00090", "name": FILE, "qty": "2", "unit": unit, "loccod": "01", "product": "PRD-1", "factor": "12"}],
+                            E.CONVERSATION_BOOK: self.there}
+                    result = self.stock.prepare(body, COMPANY, lambda *a: None)
+                    self.assertEqual(result.get("failed"), "UNIT_CODE_NOT_FOUND" if stops else None, result)
+                    if not stops:
+                        self.assertNotIn("ask_unit", result["payload"]["items"][0])
 
 
 if __name__ == "__main__":
