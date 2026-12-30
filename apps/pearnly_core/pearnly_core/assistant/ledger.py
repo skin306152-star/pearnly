@@ -314,13 +314,14 @@ def announce(row, ledger) -> None:
                     scope=row.get("project_scope") or "", ledger=ledger)
 
 
-# 谁设的本对话账套：右栏选择器（只有它交产品记住）/ 引导卡上的账套题 / CC 工具（:func:`choose`）
+# 谁设的本对话账套：页面（交产品记住；此刻没有入口用它，右栏下拉走 `sessions.move`、只改本对话）/ 引导卡上的账套题 / CC 工具（:func:`choose`）
 PICKER, GUIDE = "page", "guide"
 
 
 def choose(session_id, ledger_id, by=PICKER) -> dict:
     """把这段对话的账套设成 ``ledger_id``（要在这家这个月可选的里）。``by="cc"``：CC 工具设的，只认用户在本对话最近一张提问卡上
-    选的那本（编号或名称，`ask.names_one_of`）。``by="page"``：人在右栏账套选择器里选的，另交产品记住（:func:`_remember`）；
+    选的那本（编号或名称，`ask.names_one_of`）。``by="page"``：另交产品记成公司现用账套（:func:`_remember`），
+    此刻没有入口用它——右栏下拉走 `sessions.move`，只改本对话、不改公司现用账套（用户 12-30：行为不动）；
     ``by="guide"``：引导卡上答的账套题，只设本对话、不交产品记（主会话 12-16：卡上选一次不悄悄改掉网页采购 / 销售与主档同步用的
     公司现用账套）。回 ``{"status": "set", "ledger", "label"}`` 或 ``{"status": "refused", "reason"}``。不改最后活动时间。"""
     try:
@@ -355,7 +356,7 @@ def choose(session_id, ledger_id, by=PICKER) -> dict:
 
 
 def _remember(row, ledger_id) -> None:
-    """人在选择器里选的交给产品记住（产品声明了 ``remember_ledger`` 才记；问一次记住，11-28 真机：选了 Z1 下次又回到默认）。"""
+    """``by="page"`` 选的交给产品记住（此刻没有入口用它，见 :func:`choose`；产品声明了 ``remember_ledger`` 才记；问一次记住，11-28 真机：选了 Z1 下次又回到默认）。"""
     found = _provider()
     keep = getattr(found, "remember_ledger", None) if found else None
     if not callable(keep):
