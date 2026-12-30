@@ -24,8 +24,9 @@ class LinkNow(unittest.TestCase):
 
     def test_it_is_written_once_and_only_for_a_company_that_takes_express(self):
         first = get_datetime("2026-10-21 09:00:00")
-        push.link_now(CO, first)
-        push.link_now(CO, get_datetime("2026-10-22 09:00:00"))
+        for now in (first, get_datetime("2026-10-22 09:00:00")):
+            with mock.patch.object(frappe.utils, "now_datetime", return_value=now):
+                push.link_now(CO)
         self.assertEqual((get_datetime(self.linked()[0]), str(self.linked()[1])), (first, "2026-10-21"))
         self.queue.assert_called_once_with(CO)
         self.assertEqual([push.counts_from(CO, first + timedelta(seconds=step)) for step in (-1, 0)], [False, True])
