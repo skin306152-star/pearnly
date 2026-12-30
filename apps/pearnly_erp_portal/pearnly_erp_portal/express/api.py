@@ -617,7 +617,7 @@ def _record(doctype, name, answers) -> bool | None:
         # overwrite-ok: 人答的，几个人答同一题以后到的为准（D-169）
         choices.remember(row.company, item["kind"], item.get("record_subject") or item["subject"], value,
                          options[value] or value or item.get("label") or "", book=row.ledger_book or "")
-        item_codes.keep(row.company, item, value, options[value] or "", row.ledger_book or "")  # overwrite-ok: 同上，人刚答的值
+        item_codes.keep(row.company, item, value, options[value] or "", row.ledger_book or "")  # overwrite-ok: 同上，人刚答的值  # loop-query: 一张单上人答的几题
     for subject, value, label in ticks:
         choices.remember(row.company, new_item_negallow.KIND, subject, value, label, book=row.ledger_book or "")  # loop-query: 一张单几件新建物料
     if blocked:

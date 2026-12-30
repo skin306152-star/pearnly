@@ -458,7 +458,7 @@ def _asks_more(doctype, name, document) -> bool:
         return False
     values = _stopped(prepared)
     with stock_keep.booked(doctype, name, values):
-        _set(doctype, name, values)
+        _set(doctype, name, values)  # overwrite-ok: 上面已加锁重读，仍在排队、没人动过才停在下一题
     frappe.db.commit()
     return True
 

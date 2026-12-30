@@ -60,7 +60,7 @@ def settle(company, book_key, data, fields, remembered) -> tuple:
         if item["posting_kind"] != "stock":
             continue
         if item.get("code"):
-            _base(item, rows.get(item["code"]), data, company, book_key)
+            _base(item, rows.get(item["code"]), data, company, book_key)  # loop-query: 只有单位对不上的那几行才查
         elif item.get(PRODUCT):
             face = choice_rules.item_subject(direction, tax, party, str(item.get("name") or "").strip()[:50])
             groups.setdefault(face, []).append(item)
@@ -88,7 +88,7 @@ def settle(company, book_key, data, fields, remembered) -> tuple:
         found = {item[PRODUCT]: answer(item, face) for item in items}
         for item in items:
             row = rows.get(found[item[PRODUCT]]) or book_codes.only_named(data, item.get("name"))
-            _base(item, row, data, company, book_key)
+            _base(item, row, data, company, book_key)  # loop-query: 只有单位对不上的那几行才查
             factor = item.get("factor") or item.get(book_codes.FACTOR)
             if not row and factor and not pack_lines.of(item):   # 在这本里新建：按 ERP 的基本单位交（12-23 D-61）
                 item.update({**pack_lines.pack(item.get(book_codes.BASE), factor), "factor": factor})

@@ -54,7 +54,7 @@ def settle(company, book_key, body, observed) -> tuple:
         own, face = keys[id(item)]
         value = told.get(own) or told.get(face)
         if value and value != NEW:
-            codes = codes or {row.express_code: row.product_name for row in _rows(company)}
+            codes = codes or {row.express_code: row.product_name for row in _rows(company)}  # loop-query: 第一次用到时取一次
             value = value if value in codes else ""
         if value == NEW:
             continue

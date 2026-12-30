@@ -129,7 +129,7 @@ class Receipt:
                      and row["express_code"] and self._book_of(row) != self.book and self._same(row)]
             return next((row for row in here if self._copy(row)), None) or (named[0] if len(named) == 1 and self.several else None)
         others = [row for row in self.rows.values() if row["name"] != self.product["name"] and row[master_access.OWNER] == self.company and (row["express_code"] or row[CLAIMED_FROM])]
-        told = [row for row in others if row["name"] in self.told and not rewritten.suspects([(self.row.get("name"), row["name"])])]   # 早被旧版改写成另一件的不算
+        told = [row for row in others if row["name"] in self.told and not rewritten.suspects([(self.row.get("name"), row["name"])])]   # 早被旧版改写成另一件的不算  # loop-query: 同一件的一两条
         marked = [row for row in others if row["is_active"] and row[CLAIMED_FROM] == book_switch.with_code(self.book, self.code)]
         named = [row for row in others if row["is_active"] and self._it(row)]
         found = [*here, *told, *marked, *(named if len(named) == 1 else ())]
@@ -154,7 +154,7 @@ class Receipt:
         if self.created:
             if keeper and (keeper.get("book") != self.book or fixed(keeper["name"]) or used(keeper["name"]) and not used(self.product["name"], self.document)) and self.local() and not fixed(self.product["name"]):
                 return MERGE, keeper
-            if any(row["is_active"] and row["book"] != self.book or fixed(row["name"]) for row in self.holders):
+            if any(row["is_active"] and row["book"] != self.book or fixed(row["name"]) for row in self.holders):  # loop-query: 挂着同一个编码的一两条
                 return (APART if self.book else LEAVE), None
             return LINK, None
         if keeper:

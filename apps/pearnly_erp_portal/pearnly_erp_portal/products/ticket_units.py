@@ -257,7 +257,7 @@ def _told(company, product, unit, base, answer):
         from pearnly_erp_portal.express import choices
 
         answer = next((value for key in (subject(product, unit, base), _new_subject_of(product, unit, base))  # loop-query: 固定两个键
-                       for value in choices.given_anywhere(company, KIND, key) if unit_rules.told_factor(value)), "")
+                       for value in choices.given_anywhere(company, KIND, key) if unit_rules.told_factor(value)), "")  # loop-query: 固定两个键
     told = unit_rules.told_factor(answer)
     return unit_rules.as_decimal(told) if told else None
 

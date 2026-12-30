@@ -266,7 +266,7 @@ def shelf(company, book, text="", limit=20) -> list:
         return []
     found = [row for code, row in book_codes.stock_rows(data_of(book) or {}).items() if not text or text_search.matches([code, row.get("name") or ""], text)][:limit * 5]
     names = [str(row.get("name") or "") for row in found]
-    used = {book_codes.item_key(row.product_name) for row in frappe.get_all("ERP Product", filters={master_access.OWNER: company, "is_active": 1, "product_name": ["in", names]},
+    used = {book_codes.item_key(row.product_name) for row in frappe.get_all("ERP Product", filters={master_access.OWNER: company, "is_active": 1, "product_name": ["in", names]},  # bounded: 只查上面取出的那几件（最多 100 个名称）
                                                                              fields=["product_name"], limit_page_length=0)} if names else set()  # bounded: 上面那几件
     return [{"code": f"{SHELF}{row['code']}", "ref": "", "name": f"{row['code']} {row.get('name') or ''}".strip()} for row in found if book_codes.item_key(row.get("name")) not in used][:limit]
 
