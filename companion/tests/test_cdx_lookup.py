@@ -474,3 +474,14 @@ def test_the_bundled_program_matches_its_source_and_notes():
     current = (native / "README.md").read_text(encoding="utf-8").split("- 当前随包 exe", 1)[1].split("\n- ", 1)[0]
     for name in ("cdx_reindex_runner.prg", "cdx_reindex_runner.exe"):
         assert hashlib.sha256((native / name).read_bytes()).hexdigest()[:16] in current, name
+
+
+def test_taking_thousands_of_rows_by_number_does_not_scan_what_was_taken(acct):  # noqa: F811
+    """``dbf`` 库取满 1,024 行以后每取一行都把取过的扫一遍（平方级，34 万行的账套里一件 1.5 万行的货要几分钟）：按行号取行时关掉，取到的行不变。"""
+    table = S.Table(str(acct / "ARTRN.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    table.open(dbf.READ_ONLY)
+    try:
+        rows = cdx_lookup.records(table, [2, 1, 1])
+        assert [dbf.recno(row) + 1 for row in rows] == [1, 2] and table._table._dead_check > 10 ** 9
+    finally:
+        table.close()

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 import tempfile
 import threading
 from pathlib import Path
@@ -42,8 +43,6 @@ _WHOLE_LOCK = threading.Lock()
 
 
 def _whole(table: str, field: str, account_dir=None) -> None:
-    import sys
-
     if account_dir is not None:   # 小表（配置表这类）整读只是几次往返，不算违规（同 dbf_schema.SMALL_TABLE_BYTES）
         try:
             if os.path.getsize(Path(account_dir) / f"{table}.DBF") <= S.SMALL_TABLE_BYTES:
@@ -341,6 +340,11 @@ def records(table, recnos: Iterable[int], *, live: bool = True) -> list:
     """按行号从已打开的 ``dbf`` 表取记录（只读这几行），升序；``live``：跳过软删行（同 ``dbf_schema.live_rows``）。"""
     out = []
     numbers = [n for n in sorted(set(recnos)) if 1 <= n <= len(table)]
+    held = getattr(table, "_table", None)
+    if hasattr(held, "_dead_check"):
+        # ``dbf`` 库取满 1,024 行以后，每取一行都把取过的全部扫一遍找没人用的（计数不归零）。这里取出来的都还拿着，扫了也清不掉：
+        # 一件货 1.5 万行时光扫就 10 秒（12-31，34 万行的账套），关掉
+        held._dead_check = sys.maxsize
     for cluster in _clusters(table, numbers):
         if len(cluster) > 1:
             # 命中多行时一段一次读进内存（12-10：库存链按物料读几百行，以前一行一次网络往返；小表整张一次读完）
