@@ -202,8 +202,12 @@ def _recorded(card: Card, method: str, price: Decimal = Decimal(0)) -> stock_cha
                                     own=card.move.head, qty=card.move.qty, method=method, price=price)
 
 
-def _short(card: Card, lot: str = "") -> bool:
+def _short(card: Card, lot: str = "", gone: str = "") -> bool:
     """先进先出：这张出库取的比当前批剩的多，或写的时候已经没货（批号带负标记）——往回找欠货从哪张起。"""
+    if gone:   # 取的是要拿掉的那一批或排在它后面的批：这张比那一批早，就是等货补上的，刚好够、还有剩也算
+        head = stock_chain.unmark(str(card.raw.get("MLOTNUM") or ""))[0]
+        if head not in ("", stock_chain.EMPTY_HEAD) and head >= gone:
+            return True
     if lot:   # 写这一行时正在出的那一批比补录的这一批还晚：补录的排到它前面，这一行要重取
         head = stock_chain.unmark(str(card.raw.get("MLOTNUM") or ""))[0]
         if head not in ("", stock_chain.EMPTY_HEAD) and head > lot:
@@ -446,7 +450,8 @@ def replay_without(account_dir, cards: stock_chain.Cards, slot, gone: set, since
         return None
     window = [card for card in window if card.move.head >= lost[0].move.head]
     if method == stock_chain.FIFO and any(card.move.qty > 0 for card in lost):   # 拿掉的这一批补过前面卖超的出库：那几张也要退回
-        window = [*_owed_from(account_dir, cards, slot, lost[0].raw["DOCDAT"], lost[0].move.head, method=method, digits=digits), *window]
+        window = [*_owed_from(account_dir, cards, slot, lost[0].raw["DOCDAT"], lost[0].move.head, method=method, digits=digits,
+                               gone=min(card.move.head for card in lost if card.move.qty > 0)), *window]
     kept = [card for card in window if card.number not in gone]
     if not kept:
         _found({}, values)
@@ -584,7 +589,8 @@ def _no_circle(hops: List[Tuple[Any, str, str]]) -> None:
                     ahead += ways.get(place, ())
 
 
-def _owed_from(account_dir, cards, slot, docdat, first_own: str, *, method: str, digits: int, lot: str = "") -> List[Card]:
+def _owed_from(account_dir, cards, slot, docdat, first_own: str, *, method: str, digits: int, lot: str = "",
+               gone: str = "") -> List[Card]:
     """先进先出：从此刻往回，连着欠货的那几张出库（最早的一张在前）。往回按月取，取到不欠货的一行为止。"""
     out: List[Card] = []
     upto = docdat + _dt.timedelta(days=1)   # 单据当天排在本单之前的也看
@@ -593,7 +599,7 @@ def _owed_from(account_dir, cards, slot, docdat, first_own: str, *, method: str,
         rows = [card for card in read_cards(account_dir, cards, slot, since, method=method, digits=digits, before=upto)
                 if card.move.head < first_own]
         for card in reversed(rows):
-            if not _short(card, lot):
+            if not _short(card, lot, gone):
                 return out
             out.insert(0, card)
             if len(out) > BACK_LIMIT:
