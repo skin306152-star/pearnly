@@ -24,7 +24,7 @@ jobs:
   companion-tests:
     # 仓库变量 COMPANION_RUNS_ON 指向测试机的 runner 标签时在测试机上跑；删掉变量回到 GitHub 的机器
     runs-on: ${{ vars.COMPANION_RUNS_ON || 'windows-latest' }}
-    timeout-minutes: 40
+    timeout-minutes: 75   # 12-31：用例在 GitHub 的 Windows 机器上约 37 分钟，再打两个包约 9 分钟，40 分钟会在打包时被掐掉
     defaults:
       run:
         working-directory: companion

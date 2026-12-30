@@ -33,7 +33,7 @@ concurrency:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 75   # 12-31：用例在 GitHub 的 Windows 机器上约 37 分钟，再打两个包约 9 分钟，40 分钟会在打包时被掐掉
     outputs:
       version: ${{ steps.identity.outputs.version }}
     defaults:

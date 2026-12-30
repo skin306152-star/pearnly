@@ -507,7 +507,7 @@
         }
       ],
       "remedy": "推分支（改到 companion/ 时自动跑 Companion checks），或 gh workflow run companion.yml --ref <分支>",
-      "duration": "GitHub Windows 约 20 分钟",
+      "duration": "GitHub Windows 约 47 分钟",
       "needs": "GitHub 托管 Windows 机器"
     },
     "companion-cloud-package": {
