@@ -5,6 +5,7 @@
 import contextlib
 from decimal import Decimal as D
 import importlib
+import itertools
 import json
 import sqlite3
 import sys
@@ -25,7 +26,7 @@ class Sim(base.PushModule):
     """一家公司、两件货、两个仓；每格重来只清表，不重新导入。"""
 
     def setUp(self):
-        for name in ("masters", "stock_keep", "api"):
+        for name in ("masters", "stock_keep", "api", "own_book"):
             sys.modules.pop("pearnly_erp_portal.express." + name, None)
             self.addCleanup(sys.modules.pop, "pearnly_erp_portal.express." + name, None)
         for name in ("push", "masters"):
@@ -38,8 +39,8 @@ class Sim(base.PushModule):
         utils.get_datetime = lambda value: value
         utils.now_datetime = lambda: T.T2
         self.patch(frappe, "utils", utils)
-        from pearnly_erp_portal.express import masters, stock_keep
-        self.masters, self.keep = masters, stock_keep
+        from pearnly_erp_portal.express import masters, own_book, stock_keep
+        self.masters, self.keep, self.own_book = masters, stock_keep, own_book
         self.reads = []
         self.patch(frappe, "get_all", self.get_all)
         self.patch(frappe.db, "sql", self.sql)
@@ -51,10 +52,7 @@ class Sim(base.PushModule):
         self.logged = []
         self.patch(frappe, "log_error", lambda **k: self.logged.append(k["title"]))
         self.patch(frappe, "cache", mock.Mock())
-        from pearnly_core.cc_desktop import books
-        from pearnly_erp_portal.mrerp import catalog
-        self.patch(books, "find", lambda key: {"key": key, "period_start": "2026-01-01", "period_end": "2026-12-31", "next_end": "2027-12-31"})
-        self.patch(catalog, "books_of", lambda company: [{"key": T.BOOK, "period_start": "2026-01-01", "period_end": "2026-12-31", "next_end": None}, {"key": T.OTHER_BOOK, "period_start": "2025-01-01", "period_end": "2025-12-31"}])
+        self.patch(frappe, "generate_hash", lambda length=10, count=itertools.count(): f"h{next(count)}")
         self.patch(self.push, "ref", lambda name, creation: name)
         self.patch(self.push, "_follow_up", lambda *a: None)
 
@@ -132,7 +130,6 @@ class Sim(base.PushModule):
         fake.STATE.db.tables.clear()
         self.reads.clear()
         self.led = led
-        self.table("DefaultValue")["M"] = {"name": "M", "parent": "__global", "defkey": f"erp_mrerp_landed:{CO}", "defvalue": T.BOOK if led != "Express" else ""}
         express = led == "Express"
         self.table("ERP Company")[CO] = {"name": CO, "express_enabled": int(express), "express_linked_at": T.SINCE if express and linked else None,
                                          "mrerp_enabled": int(not express), "mrerp_linked_at": T.SINCE if not express and linked else None,
@@ -146,6 +143,12 @@ class Sim(base.PushModule):
         for product in CODES:
             for place in PLACES:
                 self.move("express_sync", None, product, place, OPEN, T.T0)
+
+        self.aligned()
+
+    def aligned(self, at=T.T1, book=T.BOOK, led=None, skipped=(), left=()):
+        """上次对齐记下的（`own_book.note`）。"""
+        self.own_book.note(CO, self.own_book.OwnBook(book, (led or self.led) == "Express", "2026-01-01"), at, skipped, left)
 
     def put(self, name, state, time="接上后", void=False):
         """摆一张单；回它的流水。"""
@@ -188,8 +191,8 @@ class Sim(base.PushModule):
         for product, place, qty in lines:
             ledger[product, place] += qty * copies
         before = len(self.adjustments())
-        self.table("DefaultValue")["S"] = {"name": "S", "parent": "__global", "defkey": f"erp_stock_landed:{CO}", "defvalue": T.T2 + "x"}   # 之后（T3）的流水还没对齐过
-        landing = mock.Mock(book_key=T.BOOK if self.led == "Express" else "", stock_book=T.BOOK, still=still)
+        self.aligned(T.T2 + "x")   # 比 T2 晚一点
+        landing = mock.Mock(book_key=T.BOOK if self.led == "Express" else "", own=self.own_book.OwnBook(T.BOOK, self.led == "Express", "2026-01-01"), still=still)
         with mock.patch.object(self.masters, "now_datetime", lambda: mock.Mock(strftime=lambda _f: f"run{len(self.table(MOVEMENT))}")):
             self.masters._stock(CO, {code: place for place, code in PLACES.items()},
                                 [{"code": CODES[product], "loccod": PLACES[place], "qty": str(qty)} for (product, place), qty in ledger.items()], landing=landing)
@@ -379,7 +382,7 @@ class TheMoment(Sim):
             self.table("ERP Company")[CO].update(values)
         for change, moved in ((lambda: product(express_stock=0), {"Q"}), (lambda: product(express_code=None), {"Q"}), (lambda: product(express_company="CO-2"), {"Q"}),
                               (lambda: self.table("ERP Warehouse")["W"].update(express_code=None), {"Q"}), (lambda: self.table("ERP Warehouse")["W"].update(is_active=0), {"Q"}),
-                              (lambda: company(express_stock_diffs=json.dumps([{"code": "C"}])), {"Q"}), (lambda: company(express_synced_at=None), set())):
+                              (lambda: self.aligned(T.T2 + "x", skipped=["C"]), {"Q"}), (lambda: (self.table("DefaultValue").pop(next(key for key, row in self.table("DefaultValue").items() if "aligned" in row["defkey"])), company(express_stock_diffs=json.dumps([{"code": "C"}]))), {"Q"}), (lambda: company(express_synced_at=None), set())):
             self.fresh()
             source, lines = self.put("采购", T.BY_KEY["已写入"])
             self.align(lines, 1)
@@ -449,7 +452,7 @@ class TheMoment(Sim):
             with self.subTest(name=name, state=state):
                 self.fresh()
                 self.align(T.TWO, 0)
-                self.table("DefaultValue")["S"]["defvalue"] = T.JUST[:10]   # 对齐在它之前，接上又在它之后
+                self.aligned(T.JUST[:10])   # 对齐在它之前，接上又在它之后
                 source, lines = self.put(name, T.BY_KEY[state], "接上那一刻" if state != T.NONE else "接上后")
                 self.table(T.SHAPES[name][0])[source].update(change)
                 if name == "收银小票":
@@ -472,7 +475,7 @@ class TheMoment(Sim):
         """库存没套用的那一轮也会记「已同步」：看的是上次真的对齐结存的时刻，停用那条身上的单作废不去减用着的那条。"""
         self.fresh()
         self.table("ERP Product")["P2"] = {"name": "P2", "express_code": "C", "express_company": CO, "express_stock": 1, "is_active": 0}
-        self.table("DefaultValue")["S"] = {"name": "S", "parent": "__global", "defkey": f"erp_stock_landed:{CO}", "defvalue": T.T1}
+        self.aligned(T.T1)
         source, _lines = self.put("采购", T.BY_KEY["排队"])
         for row in self.table(MOVEMENT).values():
             row.update(product="P2" if row["ref_id"] == "A" and row["product"] == "P" else row["product"])
@@ -484,6 +487,7 @@ class TheMoment(Sim):
         """刚换回 Express、还没落过：接上以后写成的出入库单作废，当场扣掉。"""
         self.fresh()
         self.table("DefaultValue")["L"]["defvalue"] = "-"
+        self.aligned(led="MR.ERP")
         source, lines = self.put("入库单", T.BY_KEY["已写入"])
         self.void("入库单", source, lines)
         self.assertEqual((self.table(T.ENTRY)["A"]["ledger_void_state"], self.copies(lines)), ("queued", 0))
@@ -531,7 +535,6 @@ class TheMoment(Sim):
                         mine = [("P2" if product == "P" else product, place, qty) for product, place, qty in T.TWO]
                         still = lambda *a: counted   # noqa: E731
                         if not since_landing:   # 单在上次对齐之前：它身上的已清成 0
-                            self.table("ERP Company")[CO]["express_synced_at"] = T.T2 + "x"
                             self.align(T.TWO, 0, still)
                             self.assertEqual((self.balance()["P2", "W"], self.balance()["P", "W"]), (0, OPEN + (22 if counted and state == "排队" else 0)))
                         elif state != "排队":   # 对齐以后才有的单：不算进现用账套的那几种，流水还挂着
@@ -539,6 +542,21 @@ class TheMoment(Sim):
                         self.void("采购", source, mine)
                         self.assertEqual((self.balance()["P2", "W"], self.balance()["P", "W"], self.balance()["Q", "X"]), (0, OPEN, OPEN))
                         self.assertEqual(self.align(T.TWO, 0, still), 0)
+
+    def test_the_other_item_of_a_code_the_ledger_cannot_agree_on(self):
+        """让出编码的那条身上的单，编码是账本自己对不上的：用着的那条对齐从来不动，这里也不动。"""
+        from pearnly_erp_portal.express import facts
+        self.fresh()
+        self.table("ERP Product")["P2"] = {"name": "P2", "product_name": "soap", "barcode": "", "base_unit": "", "express_code": None, "express_company": CO, "express_stock": 1, "is_active": 0,
+                                           "express_claimed_from": f"away:{T.BOOK}|C"}
+        source, _lines = self.put("采购", T.BY_KEY["排队"])
+        for row in self.table(MOVEMENT).values():
+            row.update(product="P2" if row["ref_id"] == "A" and row["product"] == "P" else row["product"])
+        self.move("express_sync", None, "P2", "W", -22, T.T2)
+        self.aligned(T.T2 + "x", skipped=["C"])
+        with mock.patch.object(facts, "load", lambda key: {"products": [{"code": "C", "name": "soap", "unit": "", "kind": "stock"}]}):
+            self.void("采购", source, [("P2" if product == "P" else product, place, qty) for product, place, qty in T.TWO])
+        self.assertEqual((self.balance()["P2", "W"], self.balance()["P", "W"], self.balance()["Q", "X"]), (0, OPEN, OPEN))
 
     def test_the_other_item_without_what_was_read(self):
         """存着的读回资料不在：它自己身上的当场平，另一条等读账本。"""
@@ -548,7 +566,6 @@ class TheMoment(Sim):
         source, _lines = self.put("采购", T.BY_KEY["排队"])
         for row in self.table(MOVEMENT).values():
             row.update(product="P2" if row["ref_id"] == "A" and row["product"] == "P" else row["product"])
-        self.table("ERP Company")[CO]["express_synced_at"] = T.T2 + "x"
         self.align(T.TWO, 0)
         with mock.patch.object(facts, "load", lambda key: None):
             self.void("采购", source, [("P2" if product == "P" else product, place, qty) for product, place, qty in T.TWO])
@@ -656,6 +673,33 @@ class WhichBook(Sim):
             self.table(T.PURCHASE)["A"].update(values)
         self.assertEqual((self.copies(lines), self.align(lines, 0)), (0, 0))
 
+    def test_an_older_ticket_handed_in_for_the_book_in_use(self):
+        """同上，写进现用这本：对齐时已清掉的当场加回来；写成前作废，当场去掉。"""
+        self.fresh()
+        source, lines = self.put("采购", T.BY_KEY[T.NONE])
+        self.align(lines, 0)
+        self.assertEqual(self.copies(lines), 0)
+        values = {"ledger_state": "queued", "ledger_book": None, "ledger_queued_at": T.T2 + "y"}
+        with self.keep.booked(T.PURCHASE, "A", values, new=True):
+            self.table(T.PURCHASE)["A"].update(values)
+        self.assertEqual((self.copies(lines), self.align(lines, 0)), (1, 0))
+        self.void("采购", source, lines)
+        self.assertEqual((self.copies(lines), self.align(lines, 0)), (0, 0))
+
+    def test_a_place_the_other_book_left_behind(self):
+        """换本时停用、清成 0 的仓上没写进去的单作废：那个仓还是 0；对齐以后才记的，冲销正好去掉。"""
+        for late in (False, True):
+            self.fresh()
+            source, lines = self.put("采购", T.BY_KEY["停下待处理"])
+            self.table("ERP Warehouse")["X"].update(is_active=0, express_code=None)
+            if late:
+                self.aligned(left=["X"])
+            else:
+                self.aligned(T.T2 + "x", left=["X"])
+                self.move("express_sync", None, "Q", "X", -24, T.T2)   # 那次对齐清成 0（开账那 100 不动，好比）
+            self.void("采购", source, lines)
+            self.assertEqual((self.balance()["Q", "X"], self.balance()["P", "W"]), (OPEN, OPEN))
+
     def test_a_date_after_the_book_in_use_still_counts(self):
         """新年度的账套还没建：过了现用这本的期末的单照旧算上（MR.ERP 没有次年段）。"""
         for led in T.LEDGERS:
@@ -665,25 +709,25 @@ class WhichBook(Sim):
             self.align(lines, 0)
             self.assertEqual(self.copies(lines), 1)
 
-    def test_the_book_on_record_is_no_longer_listed(self):
-        """记的那本已不在名单里（换了电脑，编号变了）：不是对话里定的，看日期；对话里定的不会改写到现用这本，不算。"""
-        from pearnly_core.cc_desktop import books
-        listed = books.find(T.BOOK)
-        for origin, day, want in ((None, "2026-12-28", 1), (None, "2025-12-30", 0), ("conversation", "2026-12-28", 0)):
-            with self.subTest(origin=origin, day=day), mock.patch.object(books, "find", lambda key: listed if key == T.BOOK else None):
-                self.fresh()
-                source, lines = self.put("采购", T.BY_KEY["停下待处理" + T.OTHER])
-                self.table(T.PURCHASE)["A"].update(ledger_book_from=origin, doc_date=day)
-                self.align(lines, 0)
-                self.assertEqual(self.copies(lines), want)
-                self.void("采购", source, lines)
-                self.assertEqual((self.copies(lines), self.align(lines, 0)), (0, 0))
+    def test_a_book_that_moved_to_another_computer(self):
+        """账套换了电脑、编号变了：停在旧编号上、没排写账件的单，再写时按日期挑到的就是正在落的这本，改记成它；对话里定的、已排了件的、挑到别的那本的、还列着的那本的不动。"""
+        from pearnly_erp_portal.express import target
+        self.fresh()
+        cases = {"moved": {}, "chat": {"ledger_book_from": "conversation"}, "queued": {"ledger_job": "J"}, "older": {"doc_date": "2025-12-30"}, "listed": {"ledger_book": "BK-LISTED"}, "written": {"ledger_state": "written"}}
+        for name, more in cases.items():
+            self.table(T.PURCHASE)[name] = {"name": name, "company": CO, "ledger_state": "held", "ledger_book": "BK-GONE", "ledger_book_from": None, "ledger_job": None, "doc_date": "2026-12-28", **more}
+        picked = lambda row, day, wanted=None: {"book": {"key": T.BOOK if day >= "2026" else T.OTHER_BOOK}}   # noqa: E731
+        with mock.patch.object(target, "books_of", lambda row: [{"key": T.BOOK}, {"key": "BK-LISTED"}]), mock.patch.object(target, "pick", picked):
+            self.assertEqual(self.own_book.follow_moved({"name": CO}, T.BOOK, {T.PURCHASE: {"company": CO}}), 1)
+            self.assertEqual({name: row["ledger_book"] for name, row in self.table(T.PURCHASE).items()},
+                             {"moved": T.BOOK, "chat": "BK-GONE", "queued": "BK-GONE", "older": "BK-GONE", "listed": "BK-LISTED", "written": "BK-GONE"})
+            self.assertEqual(self.own_book.follow_moved({"name": CO}, "BK-NOT-LISTED", {T.PURCHASE: {"company": CO}}), 0)
 
     def test_no_book_on_record_changes_nothing(self):
         """没落过哪本、上次落的是另一种账本：分不出，照旧都算。"""
-        for landed in ("", "-"):
+        for led in ("", "MR.ERP"):
             self.fresh()
-            self.table("DefaultValue")["L"]["defvalue"] = landed
+            self.aligned(led=led, book=T.BOOK if led else "")
             _source, lines = self.put("采购", T.BY_KEY["排队"])
             with self.keep.booked(T.PURCHASE, "A", {"ledger_book": T.OTHER_BOOK}):
                 self.table(T.PURCHASE)["A"]["ledger_book"] = T.OTHER_BOOK
@@ -827,8 +871,23 @@ class HalfWritten(Sim):
                 raise Stale("modified")
         from pearnly_core.transaction import conflicts
         with mock.patch.object(self.masters.stock, "apply_movement", torn), mock.patch.object(conflicts, "is_conflict", lambda error: isinstance(error, Stale)):
+            self.assertEqual(self.align(lines, 0), 2)   # 撞上的那一笔退回后当场再记一次
+        self.assertEqual((self.copies(lines), self.logged, frappe.cache.set_value.called), (0, ["ERP Express stock sync failed"], False))
+
+    def test_one_that_never_gets_through_is_read_again(self):
+        self.fresh()
+        _source, lines = self.put("采购", T.BY_KEY["已写入"])
+        self.align(lines, 1)
+        real = self.apply
+
+        def torn(**kw):
+            real(**kw)
+            if kw["product"] == "P":
+                raise Stale("modified")
+        from pearnly_core.transaction import conflicts
+        with mock.patch.object(self.masters.stock, "apply_movement", torn), mock.patch.object(conflicts, "is_conflict", lambda error: isinstance(error, Stale)):
             self.assertEqual(self.align(lines, 0), 1)   # Q 那一笔照记
-        self.assertEqual((self.balance()["P", "W"], self.balance()["Q", "X"], self.logged), (OPEN + 22, OPEN, ["ERP Express stock sync failed"]))
+        self.assertEqual((self.balance()["P", "W"], self.balance()["Q", "X"], len(self.logged)), (OPEN + 22, OPEN, self.masters.STOCK_ROUNDS))
         self.assertEqual(frappe.cache.set_value.call_args.args[:2], (self.masters.DIRTY_KEY + CO, 1))   # 落完再读一轮
         self.align(lines, 0)
         self.assertEqual(self.copies(lines), 0)

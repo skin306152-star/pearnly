@@ -868,6 +868,8 @@ def resolve_unknown(doctype, name, entered, docnum="") -> bool:
     """Express 结果不明的单，人核对后记下（单据弹窗、CC 卡与对话同一条）：转给写账件（`jobs.resolve`，单据由 :func:`job_changed` 跟着改），
     谁何时判了什么记在单据评论里（同 `mrerp.push.resolve_unknown`）。已经不是结果不明的回假、不改。权限由调用方核；调用方提交。"""
     before = frappe.db.get_value(doctype, name, ["ledger_job", "ledger_reason"], as_dict=True) or {}
+    if before.get("ledger_job"):
+        frappe.db.get_value(jobs.JOB, before["ledger_job"], "name", for_update=True)   # 先锁写账件、再锁单据，和回执同一个次序
     with stock_keep.kept(doctype, name):
         if not before.get("ledger_job") or jobs.resolve(before["ledger_job"], entered, docnum) is None:
             return False

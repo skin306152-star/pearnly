@@ -12,7 +12,6 @@ import argparse
 import os
 import random
 import threading
-import time
 import traceback
 from contextlib import contextmanager
 from unittest import mock
@@ -46,7 +45,7 @@ class Lab:
 
         self.led, self.tag, self.tax = led, frappe.generate_hash(length=6), tax()
         year = int(frappe.utils.nowdate()[:4])
-        self.year, self.landed = year, 0
+        self.year = year
         self.keys = {one: (one.lower() + frappe.generate_hash(length=40))[:40] if led != "Express" else frappe.generate_hash(length=40) for one in "ABZ"}
         if led == "Express":
             import hashlib
@@ -63,6 +62,7 @@ class Lab:
             from pearnly_core.mrerp import catalog as core_catalog
             from pearnly_erp_portal.mrerp import catalog
 
+            frappe.db.set_value("ERP MRERP Connection", {"system_url": ["like", "https://lab-%"]}, "enabled", 0)   # 前几次留下的：一个站点只看最早的 20 条连接
             rows = [{"comidyear": self.tag + one, "seldb": "db" + self.tag + one, "name": self.tag + one, "company": self.tag, "company_name": "LAB " + self.tag, "tax_id": self.tax,
                      "period_start": f"{at}-01-01", "period_end": f"{at}-12-31"} for one, at in (("A", year), ("Z", year - 1))]
             conn = frappe.get_doc({"doctype": "ERP MRERP Connection", "system_url": f"https://lab-{self.tag}.mrerp.test", "enabled": 1,
@@ -96,9 +96,6 @@ class Lab:
         from pearnly_erp_portal.express import facts, masters
 
         data = data or self.data()
-        while self.landed == int(time.time()):   # 对齐流水的幂等键到秒：同一秒再落一次会被当成同一笔（实际两次读取之间至少几秒）
-            time.sleep(0.05)
-        self.landed = int(time.time())
         if self.led == "Express":
             facts.save(self.keys[book], data)
         counts = masters.apply(self.company, f"LAB {self.tag} {book}", data, ledger="express" if self.led == "Express" else "mrerp", book_key=self.keys[book], **more)
@@ -398,7 +395,7 @@ def 没排过写账的作废():
 
 @case
 def 收银():
-    from pearnly_erp_portal.cashier import sales, shifts, terminals
+    from pearnly_erp_portal.cashier import api, sales, shifts, terminals
     from pearnly_erp_portal.express import pos_day
 
     lab = Lab()
@@ -411,12 +408,12 @@ def 收银():
     moved = {("C", "01"): -4}
     receipt = sell()
     lab.check("今天的小票", moved, 1)
-    sales.void_sale(receipt, reason="lab")
+    api.api_void_sale(name=receipt, reason="lab")
     lab.check("今天的小票作废", moved, 0)
     receipt = sell(sold_at=f"{lab.year - 1}-12-30 10:00:00")   # 补记的旧小票：卖在接上以前
     lab.land()
     lab.check("补记的旧小票", moved, 0)
-    sales.void_sale(receipt, reason="lab")
+    api.api_void_sale(name=receipt, reason="lab")
     lab.check("补记的旧小票作废", moved, 0)
     sell()
     day = pos_day.summarize(lab.company, frappe.utils.nowdate())
@@ -464,6 +461,96 @@ def 对齐时别处同时改同一件货():
     lab.stock()   # 结存 = 流水合计
     lab.land()
     assert lab.stock()["C", "01"] == OPEN + 20 - 3 and lab.land() == 0, lab.stock()
+
+
+@case
+def 两路同时准备同一张单():
+    """后到的那路要看到前一路改完的样子：结存只去掉一次、不撞唯一键。"""
+    from pearnly_erp_portal.express import push
+
+    lab = Lab()
+    doctype, name, moved = lab.purchase()
+    frappe.db.commit()
+    results, gate = [], threading.Barrier(2)
+
+    def one():
+        connect()
+        try:
+            frappe.db.get_value(doctype, name, "ledger_book")   # 等锁之前先读过：读视图是旧的
+            gate.wait(30)
+            results.append(push.send(doctype, name)["status"])
+        except Exception:  # noqa: BLE001 — 报给主线程
+            results.append(traceback.format_exc())
+        finally:
+            frappe.destroy()
+    with mock.patch.object(push, "_prepare_body", lambda *a: ({"hold": "choice_needed:item", "book": {"key": lab.keys["B"]}}, None, None)):
+        threads = [threading.Thread(target=one) for _ in range(2)]
+        [thread.start() for thread in threads]
+        [thread.join(60) for thread in threads]
+    assert results == ["held", "held"], results
+    frappe.db.commit()
+    lab.check("两路都准备完", moved, 0)
+
+
+@case
+def 旧账套留下的仓():
+    """换到的那本里没有 02 仓：停用、清成 0；停在那个仓上没写的单作废，那个仓还是 0。"""
+    from pearnly_erp_portal.inventory import documents
+
+    lab = Lab()
+    name = documents.create_entry(direction="in", posting_date=frappe.utils.nowdate(), warehouse=lab.place["02"], submit=True, lines=[{"product": lab.item["C"], "qty": 10, "unit": "PCS"}])["name"]
+    from pearnly_erp_portal.express import push
+
+    push._set("ERP Stock Entry", name, {"ledger_book": lab.keys["A"], "ledger_state": "held", "ledger_reason": "choice_needed:item"})
+    frappe.db.commit()
+    data = lab.data()
+    data["warehouses"], data["stock"] = data["warehouses"][:1], [row for row in data["stock"] if row["loccod"] == "01"]
+    lab.land("B", data)
+    held = lambda: float(frappe.db.get_value("ERP Stock Balance", {"product": lab.item["C"], "warehouse": lab.place["02"]}, "qty_on_hand") or 0)  # noqa: E731
+    assert not frappe.db.get_value("ERP Warehouse", lab.place["02"], "is_active") and held() == 0, (held(), frappe.db.get_value("ERP Warehouse", lab.place["02"], ["is_active", "express_book"]))
+    lab.void("ERP Stock Entry", name)
+    assert held() == 0 and lab.land("B", data) == 0, held()
+
+
+@case
+def 第一次落库就没套用库存():
+    """接上以前的入库单还挂在结存里，第一次落库没套用库存；这时作废它，冲销正好去掉。"""
+    from pearnly_erp_portal.express import push
+
+    lab = Lab()
+    frappe.db.delete("DefaultValue", {"defkey": ["like", f"erp_%:{lab.company}"]})
+    frappe.db.set_value("ERP Company", lab.company, {"express_synced_at": None, "express_linked_at": None})
+    with mock.patch.object(push, "_eligible", lambda *a: False):
+        doctype, name, moved = lab.entry("in")
+    lab.land(stale=True)
+    assert lab.stock()["C", "01"] == OPEN + 10, lab.stock()
+    lab.void(doctype, name)
+    assert lab.stock()["C", "01"] == OPEN, lab.stock()
+    lab.check("作废后", moved, 0)
+
+
+@case
+def 账套换了电脑():
+    """今年这本换了电脑、编号变了：停着没写的单跟到新编号上，还算在结存里。"""
+    from pearnly_core.cc_desktop import documents
+    from pearnly_erp_portal.express import push
+
+    lab = Lab()
+    doctype, name, moved = lab.purchase()
+    push._set(doctype, name, {"ledger_state": "held", "ledger_reason": "choice_needed:item", "ledger_book": lab.keys["A"]})
+    frappe.db.commit()
+    lab.check("还是旧编号", moved, 1)
+    old, new = lab.keys["A"], lab.keys["A"][::-1]
+    frappe.db.set_value(documents.BOOK, {"book_key": old}, "book_key", new)
+    frappe.db.sql("UPDATE `tabERP Choice` SET value = %s WHERE value = %s", (new, old)) if frappe.db.table_exists("ERP Choice") else None
+    from pearnly_erp_portal.express import choices
+
+    choices.remember(lab.company, choices.ACCOUNT_SET, f"year:{lab.year}-01-01", new, "A")
+    frappe.db.commit()
+    lab.keys["A"] = new
+    lab.land()
+    assert frappe.db.get_value(doctype, name, "ledger_book") == new
+    lab.check("跟到新编号", moved, 1)
 
 
 def main():

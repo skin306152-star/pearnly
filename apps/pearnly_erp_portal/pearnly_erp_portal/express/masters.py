@@ -68,6 +68,7 @@ COMMIT_EVERY = 500  # 落库每改这么多条提交一次（任务中途出错�
 # 新建仓、库存对齐流水都要从全站共用的编号计数器取号（`format:XXX-{#####}` 共用 `tabSeries` 里 '' 那一行，`bulk.SERIES_KEY`），
 # 这一行的锁到提交才放。以前一路到 `apply()` 末尾才提交，大账套首次同步时全站建单等满 50 秒报 1205（12-02 生产 CO-198854 引导调拨；
 # 评估 docs/work/2026-12-02-series-lock-评估.md）。现在按段提交（`pearnly_core.transaction.segments`：满条数或拿锁满 0.5 秒先到为准）
+STOCK_ROUNDS = 3  # 一笔调整撞上别处同时改这件货，最多记几次
 STOCK_COMMIT_EVERY = 200  # 库存对齐一段最多这么多笔（同评估第 16.2 节）
 POLL_EVERY = 8
 EVENT = "pearnly_erp_express_sync"  # 手动同步做完推给发起人：{company, state, note}
@@ -713,10 +714,9 @@ def apply(company, book, data, stale=False, company_name="", ledger=EXPRESS, boo
     frappe.flags.express_sync_written = 0
     frappe.flags.express_sync_segments = None
     counts = {}
-    before = frappe.db.get_value(COMPANY, company, ["tax_id", "branch", "express_book"], as_dict=True) if ledger == EXPRESS else None
+    before = frappe.db.get_value(COMPANY, company, ["tax_id", "branch", "express_book", "express_synced_at"], as_dict=True) if ledger == EXPRESS else None
     last_key = book_switch.last_landed(company)
     landing = book_switch.Landing(before, book, book_key, data, last_key if before and book_key else "", company)   # 现用账套换了以后，同一个编码可以是另一件（D-260）
-    landing.stock_book = stock_book
     if landing.changed or ledger != EXPRESS:
         book_records.before_leaving(company, last_key)
     counts["customers"] = _parties(CUSTOMER, company, book, data.get("customers"), _customer_fields, ledger, book_key, landing)
@@ -734,8 +734,17 @@ def apply(company, book, data, stale=False, company_name="", ledger=EXPRESS, boo
     # 仓库码可能刚补上（Express 建了同名仓、这次认领）：停在「仓库在 Express 里没有对应的仓库」的单重新排队
     counts["requeued"] = push.requeue_unmapped(company)
     differences = stock_differences(data.get("products"), data.get("stock"))
-    aligned_at = now_datetime()
-    counts["stock"] = STALE if stale else _stock(company, warehouses, data.get("stock"), differences, _left_places(company, warehouses, landing), landing)
+    left = ()
+    if not stale:
+        if before and book_key:
+            kinds = [doctype for doctype in own_book.DATES if doctype != own_book.SALE]
+            own_book.follow_moved({"name": company, **before}, book_key, {doctype: of_company(doctype, company) for doctype in kinds})  # loop-query: 固定五种单
+        landing.own, left = own_book.aligning(company, stock_book, ledger == EXPRESS), _left_places(company, warehouses, landing)
+        own_book.note(company, landing.own, now_datetime(), differences, left)
+        frappe.db.commit()   # 先让别处看到「从这一刻起算」，再开新的读视图算差：前面可能已过了几秒，这中间提交、作废的单都要看得到
+    elif not own_book.noted(company) and not (before or {}).get("express_synced_at"):
+        own_book.note(company, own_book.OwnBook(""), own_book.NEVER)   # 第一次就没套用库存：从没对齐过
+    counts["stock"] = STALE if stale else _stock(company, warehouses, data.get("stock"), differences, left, landing)
     values = {"express_book": book[:140], "express_synced_at": now_datetime(),
               "express_stock_diffs": _differences_json(data.get("products"), differences)}
     if data.get("mark"):  # 旧版 CC 桌面版读的没有标记：不清掉原来的（清掉了下一轮看标记必不同，又整套读一遍）
@@ -749,12 +758,10 @@ def apply(company, book, data, stale=False, company_name="", ledger=EXPRESS, boo
         frappe.db.set_value(COMPANY, {"name": company, "express_linked_at": ["is", "not set"]},
                             {"express_linked_at": now_datetime(), "express_pos_from": nowdate()}, update_modified=False)
     frappe.db.set_value(COMPANY, company, values, update_modified=False)
-    if not stale:
-        book_switch.note_stock_landed(company, aligned_at)
     if before and book_key:
         book_switch.note_landed(company, landing, stale)
     elif ledger != EXPRESS:
-        book_switch.note_other_ledger(company, stock_book)
+        book_switch.note_other_ledger(company)
         book_records.other_ledger_landed(company)
     frappe.db.commit()
     if before and (landing.active or book_records.exists(company, book_key)):   # 提交以后再存：没落成的不记
@@ -1523,7 +1530,14 @@ def voiding_here(row, book_key) -> bool:
         and (not book_key or (row.get("ledger_book") or book_key) == book_key)
 
 
-def _pending(company, products, warehouses, others=None, book_key="", stock_book=""):
+def of_company(doctype, company) -> dict:
+    """这家公司的这种单怎么筛：出入库单、盘点按公司的全部仓，其余单上记着公司。"""
+    if doctype in (STOCK_ENTRY, STOCK_COUNT):
+        return {"warehouse": ["in", frappe.get_all(WAREHOUSE, filters={"company": company}, pluck="name", limit_page_length=0) or [""]]}  # bounded: 一家公司的仓
+    return {"company": company}
+
+
+def _pending(company, products, warehouses, others=None, book_key="", own=None):
     """还没进 Express 的 ERP 库存变动：``{(存货码, 仓库码): 带符号基本单位数量}``（出入库第一期 10-25；口径主会话 11-01 统一）。
 
     只叠加开始时刻不早于这家公司「接上时刻」（`push.linked_at`）、还没写成的单；更早开始的一律不叠加，接上后 ERP 结存以 Express
@@ -1534,11 +1548,11 @@ def _pending(company, products, warehouses, others=None, book_key="", stock_book
     - 作废冲销：原单叠加了的照算（正好抵消），没叠加的不算。单上有写成过的记录的，原单和冲销都不算：接上后结存以账本为准，账本里还有它就
       跟着有（主会话 12-30，D-270 / D-272 / D-273）。唯一例外是系统正在现用这本里排队作废的出入库单（:func:`voiding_here`），冲销照算；作废没做成的
       （MR.ERP 没有自动作废，都停在这里）跟着账本，等人在账本里作废；
-    - 写进别的那本账套的单（``stock_book`` 是现用这本；`own_book.OwnBook`）不管写没写成都不叠加，连同它的冲销：结存只反映现用账套（用户 12-30，D-277）；
+    - 写进别的那本账套的单（``own`` 是现用这本，`own_book.OwnBook`；没给的不分）不管写没写成都不叠加，连同它的冲销：结存只反映现用账套（用户 12-30，D-277）；
     - 其余来源（手工调整等，从不写进 Express）：接上之后的照算；同步调整本身、期初不算。
     没接上（没有接上时刻）的公司不叠加。原来出入库 / 盘点 / 小票接上前的单也永久叠加、采购 / 销售 / 期初却被覆盖，口径不一。"""
     since = since_of(company)
-    own = own_book.OwnBook(company, stock_book or book_key, express=push.linked_at(company) is not None)
+    own = own or own_book.OwnBook("")
     book_key = voiding_book(company, book_key)
     code_of = {**(others or {}), **{name: code for code, name in products.items()}}   # ``others``：同码的另外几条 ``{档名: 编码}``，它们身上没写的单也算在这个编码上
     loc_of = {name: code for code, name in warehouses.items()}
@@ -1565,8 +1579,7 @@ def _pending(company, products, warehouses, others=None, book_key="", stock_book
                               group_by="ref_id, product, warehouse", order_by="", limit_page_length=0)
 
     # 出入库单 / 盘点按这家公司的全部仓找：单头的仓没有编码、行上的仓有编码的也要算（流水再按有编码的仓取）
-    here = {"warehouse": ["in", frappe.get_all(WAREHOUSE, filters={"company": company}, pluck="name", limit_page_length=0) or [""]]}  # bounded: 一家公司的仓
-    mine = {"Purchase Document": {"company": company}, "ERP Sales Document": {"company": company}, STOCK_ENTRY: here, STOCK_COUNT: here}
+    mine = {doctype: of_company(doctype, company) for doctype in (*WRITTEN_SOURCES.values(), STOCK_COUNT)}  # loop-query: 固定四种单
     counted = set()   # 原单已叠加的：它们的冲销才跟着算
 
     def overlay(ref_type, names, ever):
@@ -1578,7 +1591,7 @@ def _pending(company, products, warehouses, others=None, book_key="", stock_book
     def unwritten(doctype):
         """还没写成的单 → （接上之后排的, 其余）：其余的（断开前写失败的）按流水的时刻，早于接上时刻的不叠加（12-30）。"""
         rows = frappe.get_all(doctype, filters={**mine[doctype], "ledger_state": ["in", contracts.PENDING_STATES]},
-                              fields=["name", push.QUEUED_AT, "ledger_state", "ledger_reason", "ledger_docnum", "ledger_book", "ledger_book_from", own_book.DATES[doctype]], limit_page_length=0)  # bounded: 还没写成的单
+                              fields=["name", push.QUEUED_AT, "ledger_state", "ledger_reason", "ledger_docnum", "ledger_book", own_book.DATES[doctype]], limit_page_length=0)  # bounded: 还没写成的单
         rows = [row for row in rows if unwritten_state(row) and not own.other(doctype, row)]
         late = [row.name for row in rows if row.get(push.QUEUED_AT) and frappe.utils.get_datetime(row[push.QUEUED_AT]) >= since]
         return late, [row.name for row in rows if row.name not in set(late)]
@@ -1592,7 +1605,7 @@ def _pending(company, products, warehouses, others=None, book_key="", stock_book
                                  pluck="name", limit_page_length=0) if counts else []
         overlay(COUNT_REF, entries, ever)
     # 收银小票（B3a / B3b）：接上之后卖的、不在写成的日汇总 / 退货单里的
-    receipts = frappe.db.sql(f"""SELECT m.ref_id, m.product, m.warehouse, SUM(m.qty_base) AS qty, MAX(s.sold_at) AS sold_at, MAX(d.day) AS day, MAX(d.ledger_book) AS ledger_book, MAX(d.ledger_book_from) AS ledger_book_from FROM `tab{stock.MOVEMENT}` m
+    receipts = frappe.db.sql(f"""SELECT m.ref_id, m.product, m.warehouse, SUM(m.qty_base) AS qty, MAX(s.sold_at) AS sold_at, MAX(d.day) AS day, MAX(d.ledger_book) AS ledger_book FROM `tab{stock.MOVEMENT}` m
             JOIN `tabERP Sale` s ON s.name = m.ref_id LEFT JOIN `tabERP POS Day Summary` d ON d.name = s.express_summary
             WHERE m.ref_type IN %(sales)s AND s.sold_at >= %(since)s AND m.creation >= %(since)s
             AND COALESCE(d.ledger_state, '') NOT IN %(written)s
@@ -1712,7 +1725,7 @@ def _stock(company, warehouses, stock_rows, differences=None, left=(), landing=N
         if landing and landing.book_key and there == landing.book_key and code in products and \
                 landing.still(code, row.get("product_name"), row.get("barcode"), row.get("base_unit")):  # loop-query: 不查库，看的是已读回的资料
             others[row.name] = code
-    targets = contracts.stock_targets(stock_rows, _pending(company, products, warehouses, others, landing.book_key if landing else "", landing.stock_book if landing else ""))
+    targets = contracts.stock_targets(stock_rows, _pending(company, products, warehouses, others, landing.book_key if landing else "", landing.own if landing else None))
     current = {}
     for row in frappe.get_all(stock.BALANCE, filters={"warehouse": ["in", [*warehouses.values(), *left]]},
                               fields=["product", "warehouse", "qty_on_hand"], limit_page_length=0):
@@ -1730,26 +1743,29 @@ def _stock(company, warehouses, stock_rows, differences=None, left=(), landing=N
     from pearnly_core.transaction import conflicts
     from pearnly_core.transaction.segments import Segments
 
-    stamp = now_datetime().strftime("%Y%m%d%H%M%S")
+    stamp = now_datetime().strftime("%Y%m%d%H%M%S%f")   # 到微秒：同一秒里落两次，后一次不会被当成同一笔
     moved = 0
     # 一笔流水一个号 + 一行结存锁：分段提交（满 STOCK_COMMIT_EVERY 笔或拿锁满 0.5 秒）。可重入：按「目标 − 当前结存」算差，中途失败
     # 已对齐的段留着，下一次同步只补剩下的（`client_uuid` 带本次时刻，不靠它防重）
     segment = Segments(rows=STOCK_COMMIT_EVERY)
 
-    def missed(error):
-        """别处刚改过这件货的结存，这一笔没记：落完再读一轮，下一轮按新的结存补（Express；MR.ERP 等每小时那次）。"""
-        if conflicts.is_conflict(error):
-            frappe.cache.set_value(DIRTY_KEY + company, 1, expires_in_sec=JOB_WAIT + LAND_LIMIT)
-
-    for (product, warehouse), qty in wanted.items():
-        delta = qty - current.get((product, warehouse), Decimal(0))
-        if abs(delta) <= TOL:
-            continue
-        done = []
-        with _whole("ERP Express stock sync failed", missed):
-            adjust(company, product, warehouse, delta, f"{SYNC_REASON}:{stamp}:{product}:{warehouse}")
-            done.append(1)
-        if done:
-            moved += 1
-            segment.advance()   # 提交放在回滚点之外
+    wanted = {key: qty - current.get(key, Decimal(0)) for key, qty in wanted.items()}
+    wanted = {key: delta for key, delta in wanted.items() if abs(delta) > TOL}
+    for _round in range(STOCK_ROUNDS):   # 撞上别处刚改过这件货结存的那几笔（整条退回了），提交后再记一次：要补的差不随别处的改动变
+        again, broken = {}, []
+        for (product, warehouse), delta in wanted.items():
+            broken.clear()
+            with _whole("ERP Express stock sync failed", broken.append):
+                adjust(company, product, warehouse, delta, f"{SYNC_REASON}:{stamp}:{product}:{warehouse}")
+            if not broken:
+                moved += 1
+                segment.advance()   # 提交放在回滚点之外
+            elif conflicts.is_conflict(broken[0]):
+                again[product, warehouse] = delta
+        if not again:
+            break
+        wanted = again
+        frappe.db.commit()
+    else:   # 一直抢不到：落完再读一轮（Express；MR.ERP 等每小时那次）
+        frappe.cache.set_value(DIRTY_KEY + company, 1, expires_in_sec=JOB_WAIT + LAND_LIMIT)
     return moved

@@ -2,6 +2,8 @@
 
 import frappe
 
+from pearnly_core.transaction import conflicts
+
 from pearnly_erp_portal.cashier import counter, sales, shifts, terminals
 
 
@@ -148,7 +150,8 @@ def api_refund_sale(**kwargs):
 @frappe.whitelist(methods=["POST"])
 def api_void_sale(**kwargs):
     kwargs = _clean(kwargs)
-    return sales.void_sale(kwargs.pop("name", None), **kwargs)
+    frappe.db.commit()  # 只读过：结束读视图，撞上同步的锁整笔重来（同出入库作废）
+    return conflicts.attempt(sales.void_sale, kwargs.pop("name", None), **kwargs)
 
 
 @frappe.whitelist()

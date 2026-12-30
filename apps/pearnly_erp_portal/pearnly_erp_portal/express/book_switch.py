@@ -110,8 +110,8 @@ def note_renames(old, new) -> None:
             new.pop(key, None)
 
 
-def _landed_row(company, ledger="express") -> dict:
-    return {"parent": "__global", "defkey": f"erp_{ledger}_landed:{company}"}
+def _landed_row(company) -> dict:
+    return {"parent": "__global", "defkey": f"erp_express_landed:{company}"}
 
 
 def last_landed(company) -> str:
@@ -120,23 +120,9 @@ def last_landed(company) -> str:
     return str(frappe.db.get_value("DefaultValue", _landed_row(company), "defvalue") or "")
 
 
-def mrerp_landed(company) -> str:
-    """接 MR.ERP 的公司上次对齐结存的是哪一个年度账套（`own_book`）；没记过回空。"""
-    return str(frappe.db.get_value("DefaultValue", _landed_row(company, "mrerp"), "defvalue") or "")
-
-
-def stock_landed_at(company) -> str:
-    """上次真的对齐结存是什么时候（开始算差的那一刻）；没记过回空。公司上的 ``express_synced_at`` 在库存没套用的那一轮（``stale``）也会记。"""
-    return str(frappe.db.get_value("DefaultValue", _landed_row(company, "stock"), "defvalue") or "")
-
-
-def note_stock_landed(company, at) -> None:
-    _note(company, str(at), "stock")
-
-
-def _note(company, key, ledger="express") -> None:
+def _note(company, key) -> None:
     """和公司那几栏同一次提交。不走 ``set_global``：它每次清掉整个站点的缓存。"""
-    row = _landed_row(company, ledger)
+    row = _landed_row(company)
     if frappe.db.get_value("DefaultValue", row, "name"):
         frappe.db.set_value("DefaultValue", row, "defvalue", key, update_modified=False)
     else:
@@ -150,10 +136,8 @@ def note_landed(company, landing, stale=False) -> None:
         _note(company, key)
 
 
-def note_other_ledger(company, book_key="") -> None:
-    """落了别种账本（MR.ERP）的主档：之后换回 Express，哪怕还是原来那本，也当换过。没记过的不用记，比账套名就认得出。``book_key``：落的是哪一个年度账套。"""
-    if book_key and mrerp_landed(company) != book_key:
-        _note(company, book_key, "mrerp")
+def note_other_ledger(company) -> None:
+    """落了别种账本（MR.ERP）的主档：之后换回 Express，哪怕还是原来那本，也当换过。没记过的不用记，比账套名就认得出。"""
     if last_landed(company) not in ("", UNKNOWN):
         _note(company, UNKNOWN)
 
@@ -169,7 +153,7 @@ class Landing:
         self.changed = bool(company_row) and (last_key != book_key if last_key and book_key else bool(last) and last != self.label)
         self.active = self.changed or bool(company_row) and book_codes.several(company_row)
         self.renamed_from = last if last_key and last_key == book_key and last != self.label else ""   # 同一本改了账套名
-        self.stock_book = book_key   # 结存按哪一本算（`own_book`）；MR.ERP 的认档不分本，只有这个
+        self.own = None   # 结存按哪一本算（`own_book.OwnBook`，对齐前给）
         self.company, self._others, self._maps, self._records = company, None, {}, None
 
     def another(self, table, code, name, raw, barcode="", claimed_from="", unit="") -> bool:
@@ -334,4 +318,4 @@ class Pool:
         return not one or not other or book_questions.same_unit(one, other)
 
 
-__all__ = ["AWAY", "GONE", "GONE_CODES", "KEPT", "LAST", "Landing", "Pool", "UNKNOWN", "WAS", "gave_away", "last_landed", "left_with", "mrerp_landed", "note_stock_landed", "stock_landed_at", "note_landed", "note_other_ledger", "note_renames", "with_code"]
+__all__ = ["AWAY", "GONE", "GONE_CODES", "KEPT", "LAST", "Landing", "Pool", "UNKNOWN", "WAS", "gave_away", "last_landed", "left_with", "note_landed", "note_other_ledger", "note_renames", "with_code"]
