@@ -519,7 +519,9 @@ def 第一次落库就没套用库存():
     from pearnly_erp_portal.express import push
 
     lab = Lab()
-    frappe.db.delete("DefaultValue", {"defkey": ["like", f"erp_%:{lab.company}"]})
+    for name in frappe.get_all("DefaultValue", filters={"defkey": ["like", f"erp_%:{lab.company}"]}, pluck="name"):
+        frappe.db.delete("DefaultValue", {"name": name})
+    frappe.db.commit()   # 不留着锁：别的用例在并行
     frappe.db.set_value("ERP Company", lab.company, {"express_synced_at": None, "express_linked_at": None})
     with mock.patch.object(push, "_eligible", lambda *a: False):
         doctype, name, moved = lab.entry("in")
@@ -531,8 +533,36 @@ def 第一次落库就没套用库存():
 
 
 @case
+def 对不上的编码很多():
+    """几千个对不上的编码、里面有像标签的字：整份记下、读回一样；两家公司同时对齐不互相锁死。"""
+    from pearnly_erp_portal.express import own_book
+
+    labs, results, gate = [Lab(), Lab()], [], threading.Barrier(2)
+    many = {lab.company: sorted(f"A<b>{n:06d}</b>รหัส" for n in range(5000 + index)) for index, lab in enumerate(labs)}
+
+    def one(company):
+        connect()
+        try:
+            for turn in range(6):
+                gate.wait(30)
+                own_book.note(company, own_book.OwnBook("K", True, "2026-01-01", ["OLD"]), frappe.utils.now_datetime(), many[company] if turn % 2 else ())
+                frappe.db.commit()
+            found = own_book.noted(company)
+            results.append((found["skipped"] == many[company], found["gone"]))
+        except Exception:  # noqa: BLE001 — 报给主线程
+            results.append(traceback.format_exc())
+            gate.abort()
+        finally:
+            frappe.destroy()
+    threads = [threading.Thread(target=one, args=(lab.company,)) for lab in labs]
+    [thread.start() for thread in threads]
+    [thread.join(90) for thread in threads]
+    assert results == [(True, ["OLD"])] * 2, results
+
+
+@case
 def 账套换了电脑():
-    """今年这本换了电脑、键变了：停在旧键上没写的单不算（不猜两个键是不是同一本），再写一次当场算回来，作废当场就对。"""
+    """今年这本换了电脑、键变了：停在旧键上没写的单（对话里定的、排着写账件的也一样）还算在结存里，再写一次记成新键也不变，作废当场就对。"""
     from pearnly_core.cc_desktop import documents
     from pearnly_erp_portal.express import push
 
@@ -549,9 +579,10 @@ def 账套换了电脑():
     frappe.db.commit()
     lab.keys["A"] = new
     lab.land()
-    lab.check("换了键", moved, 0)
-    with mock.patch.object(push, "_prepare_body", lambda *a: ({"hold": "choice_needed:item", "book": {"key": new}}, None, None)):
-        assert push.send(doctype, name)["status"] == "held"
+    lab.check("换了键", moved, 1)
+    with mock.patch.object(push, "_prepare_body", lambda *a: ({"failed": "choice_needed:item", "book": {"key": new}}, None, None)):
+        assert push.send(doctype, name)["status"] == "failed"
+    assert frappe.db.get_value(doctype, name, "ledger_book") == new
     lab.check("换了键，再写一次", moved, 1)
     lab.void(doctype, name)
     lab.check("换了键，作废", moved, 0)

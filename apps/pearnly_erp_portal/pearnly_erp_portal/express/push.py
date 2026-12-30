@@ -1140,8 +1140,7 @@ def _send(doctype, name, operator, poll=False):
             _set(doctype, name, values)
 
     if "failed" in result:
-        _set(doctype, name, {"ledger_state": contracts.FAILED, "ledger_reason": result["failed"][:500],
-                             "ledger_needed": None})
+        settle({"ledger_state": contracts.FAILED, "ledger_reason": result["failed"][:500], "ledger_needed": None, **({"ledger_book": book["key"]} if book.get("key") else {})})
     elif "hold" in result:
         settle({"ledger_state": contracts.HELD, "ledger_reason": result["hold"][:500], **kept,
                 "ledger_needed": json.dumps(result.get("needed") or [], ensure_ascii=False) or None})

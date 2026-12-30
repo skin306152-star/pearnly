@@ -36,3 +36,4 @@ apps/pearnly_erp_portal/pearnly_erp_portal/express/masters.py	apply	DefaultValue
 apps/pearnly_erp_portal/pearnly_erp_portal/express/masters.py	_apart_already	ERP Product	判断	写的是这次认领的账套键；同一编码的认领有 Redis 锁排队。同步恰好抢先把这件接回来的，多出的记号下一次落库就清掉，不影响编码与结存（D-260）
 apps/pearnly_erp_portal/pearnly_erp_portal/express/book_switch.py	_note	DefaultValue	判断	只看有没有这一行来定更新还是新增，写的是这一次落库的账套键，后落的为准是本意；同一事务里先更新了公司那一行，两路在那里排队（D-260）
 apps/pearnly_erp_portal/pearnly_erp_portal/express/masters.py	_claim_locked	ERP Product	跨函数	写的是这次认领的账套键与编码（来自要写的那一行），不是由读出的物料值算出来的；同一编码的认领有 Redis 锁排队（D-260）
+apps/pearnly_erp_portal/pearnly_erp_portal/express/own_book.py	note	DefaultValue	判断	写的是这一次对齐自己的样子（哪本、从哪一刻起），整份换掉，不是由读出的旧值算出来的；读旧行只为原地改、不删了重插；同一家公司的落库排队（12-30 D-277）

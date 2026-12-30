@@ -185,14 +185,15 @@ class Sim(base.PushModule):
         for product, place, qty in lines:
             self.move("void", source, product, place, -qty, at)
 
-    def align(self, lines, copies, still=lambda *a: True):
+    def align(self, lines, copies, still=lambda *a: True, own=None):
         """账本里有 ``copies`` 份这张单 → 真的对齐一次。回写了几笔调整。"""
         ledger = {(product, place): OPEN for product in CODES for place in PLACES}
         for product, place, qty in lines:
             ledger[product, place] += qty * copies
         before = len(self.adjustments())
-        self.aligned(T.T2 + "x")   # 比 T2 晚一点
-        landing = mock.Mock(book_key=T.BOOK if self.led == "Express" else "", own=self.own_book.OwnBook(T.BOOK, self.led == "Express", "2026-01-01"), still=still)
+        own = own or self.own_book.OwnBook(T.BOOK, self.led == "Express", "2026-01-01")
+        self.own_book.note(CO, own, T.T2 + "x")   # 比 T2 晚一点
+        landing = mock.Mock(book_key=T.BOOK if self.led == "Express" else "", own=own, still=still)
         with mock.patch.object(self.masters, "now_datetime", lambda: mock.Mock(strftime=lambda _f: f"run{len(self.table(MOVEMENT))}")):
             self.masters._stock(CO, {code: place for place, code in PLACES.items()},
                                 [{"code": CODES[product], "loccod": PLACES[place], "qty": str(qty)} for (product, place), qty in ledger.items()], landing=landing)
@@ -709,38 +710,55 @@ class WhichBook(Sim):
             self.align(lines, 0)
             self.assertEqual(self.copies(lines), 1)
 
-    def test_a_book_that_moved_to_another_computer(self):
-        """账套换了电脑、键变了：不猜两个键是不是同一本，停在旧键上没写的单不算；再写一次记成新键，当场算回来。"""
-        self.fresh()
-        _source, lines = self.put("采购", T.BY_KEY["停下待处理"])
-        self.table(T.PURCHASE)["A"]["ledger_book"] = "BK-BEFORE"
-        self.align(lines, 0)
-        self.assertEqual(self.copies(lines), 0)
-        with self.keep.booked(T.PURCHASE, "A", {"ledger_book": T.BOOK}):
-            self.table(T.PURCHASE)["A"]["ledger_book"] = T.BOOK
-        self.assertEqual((self.copies(lines), self.align(lines, 0)), (1, 0))
+    def books(self, listed):
+        """此刻的账套名单 ``{键: 期初}``。"""
+        from pearnly_erp_portal.express import target
+        from pearnly_erp_portal.mrerp import catalog
+        rows = [{"key": key, "period_start": start} for key, start in listed.items()]
+        self.patch(target, "books_of", lambda row: rows)
+        self.patch(catalog, "books_of", lambda company: rows)
+
+    def tables(self):
+        return {one: {"company": CO} for one in (T.PURCHASE, T.SALES)}
+
+    def test_the_book_on_a_ticket_is_no_longer_listed(self):
+        """单上记的那本已不在名单里（换了电脑键变了、撤掉了），对话里定的、排着写账件的也一样：写不进那本了，看日期。记下来的，当场与对齐同一个数；那本又列出来，下次对齐再当另一本。"""
+        for led in T.LEDGERS:
+            for day, want in (("2026-12-28", 1), ("2025-12-30", 0)):
+                for listed, copies in (({T.BOOK: "2026-01-01"}, want), ({T.BOOK: "2026-01-01", "BK-BEFORE": "2026-01-01"}, 0)):
+                    with self.subTest(led=led, day=day, listed=listed):
+                        self.fresh(led)
+                        source, lines = self.put("采购", T.BY_KEY["停下待处理"])
+                        self.table(T.PURCHASE)["A"].update(ledger_book="BK-BEFORE", ledger_book_from="conversation", ledger_job="J", doc_date=day)
+                        self.books(listed)
+                        own = self.own_book.aligning(CO, T.BOOK, led == "Express", self.tables())
+                        self.assertEqual(own.gone, set() if "BK-BEFORE" in listed else {"BK-BEFORE"})
+                        self.align(lines, 0, own=own)
+                        self.assertEqual(self.copies(lines), copies)
+                        self.void("采购", source, lines)
+                        self.assertEqual((self.copies(lines), self.align(lines, 0, own=own)), (0, 0))
 
     def test_the_book_cannot_be_found_for_a_moment(self):
-        """名单一时查不到正在落的这本：期初、目录名沿用上次记下的，去年的单不会忽然算进来。"""
-        from pearnly_core.cc_desktop import books
-        from pearnly_erp_portal.mrerp import catalog
-        self.patch(books, "find", lambda key: None)
-        self.patch(catalog, "books_of", lambda company: [])
+        """名单一时是空的（电脑还没报上来）：期初、不在名单里的键都沿用上次记下的，去年的单、别的那本的单不会忽然算进来。"""
         for led in T.LEDGERS:
             self.fresh(led)
-            own = self.own_book.aligning(CO, T.BOOK, led == "Express")
-            self.assertEqual((own.start, self.own_book.aligning(CO, "BK-NEW", led == "Express").start), ("2026-01-01", ""))
+            self.put("采购", T.BY_KEY["停下待处理" + T.OTHER])
+            self.own_book.note(CO, self.own_book.OwnBook(T.BOOK, led == "Express", "2026-01-01", ["BK-BEFORE"]), T.T1)
+            self.books({})
+            own = self.own_book.aligning(CO, T.BOOK, led == "Express", self.tables())
+            self.assertEqual((own.start, own.gone, self.own_book.aligning(CO, "BK-NEW", led == "Express", {}).start), ("2026-01-01", {"BK-BEFORE"}, ""))
 
     def test_a_very_long_list_of_codes_the_ledger_cannot_agree_on(self):
         """对不上的编码再多也整份记下（一行放不下接着存下一行），下次对齐整份换掉；不看此刻的资料另算。"""
         self.fresh()
         source, lines = self.put("采购", T.BY_KEY["已写入"])
-        many = [f"รหัส{n:09d}" for n in range(9000)] + ["C"]
+        many = [f"รหัส<b>{n:09d}" for n in range(9000)] + ["C"]
         self.aligned(T.T2 + "x", skipped=many)
         kept = [row for row in self.table("DefaultValue").values() if "aligned" in row["defkey"]]
         self.assertGreater(len(kept), 1)
         self.assertLess(max(len(row["defvalue"].encode()) for row in kept), 65535)
         self.assertEqual(self.own_book.noted(CO)["skipped"], sorted(many))
+        self.assertFalse([row for row in kept if "<" in row["defvalue"]])   # 框架会清洗像标签的文字
         self.void("采购", source, lines)
         self.assertEqual({row["product"] for row in self.adjustments()}, {"Q"})   # C 对齐从来不动，这里也不动
         self.aligned(T.T2 + "y")

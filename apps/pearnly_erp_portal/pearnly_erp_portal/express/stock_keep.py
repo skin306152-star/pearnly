@@ -106,7 +106,7 @@ class _Aligned:
         found, express = own_book.noted(company), push.linked_at(company) is not None
         row = frappe.db.get_value(masters.COMPANY, company, ["express_synced_at", "express_stock_diffs"], as_dict=True) or {}
         same = found.get("ledger") == (own_book.EXPRESS if express else own_book.MRERP)   # 换了一种账本、还没落过：分不出哪本
-        self.own = own_book.OwnBook(found.get("book") if same else "", express, found.get("start") if same else "")
+        self.own = own_book.OwnBook(found.get("book") if same else "", express, found.get("start") if same else "", found.get("gone") if same else ())
         self.at = frappe.utils.get_datetime(found.get("at") or row.get("express_synced_at"))
         self.skipped = set(found["skipped"]) if found else {item.get("code") for item in json.loads(row.get("express_stock_diffs") or "[]")}
         self.left = set(found.get("left") or ())
