@@ -253,6 +253,33 @@ def test_the_first_document_is_not_entered_when_told_so_while_express_opens(book
     assert (out["status"], books.docs(books.a)) == ("stopped" if action == "stop" else "skipped", [])
 
 
+@pytest.mark.parametrize("action", ["stop", "skip"])
+def test_a_document_handed_in_again_is_not_entered_when_told_so_while_express_opens(books, monkeypatch, action):
+    """独立审查：录到一半停过、点了继续的那张（状态是正在录），打开 Express 途中又点停止、跳过，也不录。"""
+    entered = Engine.run
+
+    def halted(self, _draft, **_more):
+        self.rec = {"outcome": "stopped", "reason": "stopped", "reports": [], "issues": [], "voided": [], "placeholders": []}
+        return self.rec
+
+    monkeypatch.setattr(Engine, "run", halted)
+    assert books.enter(books.a, "R1", 1)["status"] == "stopped"
+    monkeypatch.setattr(Engine, "run", entered)
+    opened = Runner._open
+    monkeypatch.setattr(Runner, "_open", lambda self: (opened(self), books.host.control("task-1", action, "R1")))
+    books.enter(books.a, "R1", 1, key="again")
+    assert books.docs(books.a) == []
+
+
+@pytest.mark.parametrize("action", ["stop", "skip"])
+def test_a_stop_just_before_the_first_cell_is_kept(books, monkeypatch, action):
+    """独立审查：读开录前的样子那一下点停止、跳过，还没标「正在录」：界面写已停止，单不能又录进去。"""
+    there = Runner._still_there
+    monkeypatch.setattr(Runner, "_still_there", lambda self, d, draft: (there(self, d, draft), books.host.control("task-1", action, d.doc_id))[0])
+    out = books.enter(books.a, "R1", 1)
+    assert (out["status"], books.docs(books.a)) == ("stopped" if action == "stop" else "skipped", [])
+
+
 def test_a_stop_pressed_at_any_moment_of_the_change_is_kept(books, monkeypatch):
     """合成审查 12-29：① 单已领到、还没开始换；② 已换过来、正建主档，录单台还没建。两种都没有录单台接停止，以前丢了、照录。"""
     from companion.express_operator import masters

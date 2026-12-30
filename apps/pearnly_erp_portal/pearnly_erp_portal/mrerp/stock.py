@@ -192,11 +192,11 @@ def negative_blocked(company, book=None) -> bool:
     return str(observed.get(NEGATIVE_FIELD) or "") == NOT_ALLOWED
 
 
-def _factor(product, unit, company) -> Decimal:
+def _factor(product, unit, company, day=None) -> Decimal:
     """行上单位 → 库存单位的换算率（同流水落账，`inventory.stock.resolve_factor`）。"""
     from pearnly_erp_portal.inventory import stock as ledger
 
-    return Decimal(str(ledger.resolve_factor(frappe.get_doc("ERP Product", product), unit, company)[1]))  # loop-query: 一张单的几行
+    return Decimal(str(ledger.resolve_factor(frappe.get_doc("ERP Product", product), unit, company, day=day)[1]))  # loop-query: 一张单的几行
 
 
 def check_negative(doc, company) -> None:

@@ -271,6 +271,44 @@ class WhichBookAnAnswerBelongsTo(Books, base.PushModule):
             self.assertEqual(book_match.answer_key(CO, "2026-10-20"), "12:2026:None")
 
 
+class TheBookOfTheOriginal(Books, base.PushModule):
+    """改对话里建的采购单出的新单沿用原单的账套：提交那一刻还没排上，答案也要记在那一本（12-30 审查：记到了按日期挑的另一本）。"""
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(mock.patch.object(choices, "_prune_per_document", lambda *a: None))
+        self.two_books()
+        choices.remember(CO, choices.ACCOUNT_SET, "year:2026-01-01", self.there, "")   # 这一年选的是乙
+        table = fake.STATE.db.table(self.push.PURCHASE)
+        table["PUR-1"] = {"name": "PUR-1", "company": CO, "ledger_book": self.here, "ledger_book_from": "conversation"}
+        table["PUR-2"] = {"name": "PUR-2", "company": CO, "corrected_from": "PUR-1"}
+
+    def test_the_picked_party_and_the_document_go_into_the_same_book(self):
+        with mock.patch.object(self.push, "_document", lambda *a: dict(self.ticket())), mock.patch.object(self.push, "enabled", lambda company: True):
+            self.assertEqual((self.push.noted_book(self.push.PURCHASE, "PUR-2"), self.push._face(self.push.PURCHASE, "PUR-2")[3],
+                              self.push.document(self.push.PURCHASE, "PUR-2")[E.CONVERSATION_BOOK]), (self.here,) * 3)
+
+    def test_the_questions_before_saving_are_asked_about_that_book(self):
+        sys.modules.pop("pearnly_erp_portal.express.precheck", None)
+        self.addCleanup(sys.modules.pop, "pearnly_erp_portal.express.precheck", None)
+        from pearnly_erp_portal.express import precheck
+
+        seen = []
+        with mock.patch.object(precheck.push, "form_document", lambda *a: {}), \
+                mock.patch.object(precheck, "collect", lambda doctype, company, body, given: seen.append(body().get(E.CONVERSATION_BOOK))):
+            precheck.collect_form(self.push.PURCHASE, {}, CO, None, self.here)
+            precheck.collect_form(self.push.PURCHASE, {}, CO)
+        self.assertEqual(seen, [self.here, None])
+
+
+class PatchOrder(unittest.TestCase):
+    def test_the_party_patch_runs_after_answers_have_their_book(self):
+        """v1_41 要看这一家以前答过什么：答案还没认到账套时看不到，旧单会被更早的答案改写到别的对方（12-30 审查）。"""
+        lines = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/patches.txt").read_text(encoding="utf-8").split()
+        at = [lines.index("pearnly_erp_portal.patches." + name) for name in ("v1_40_item_symbol_keys", "v1_42_choice_ledger", "v1_43_choice_book", "v1_41_keep_attached_party")]
+        self.assertEqual(at, sorted(at))
+
+
 class Migration(Books, base.PushModule):
     """补丁 v1_43：只连过一本的认那一本，分不清的留空不用；归类键里带着账套的照键上的。"""
 

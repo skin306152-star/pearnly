@@ -2339,8 +2339,13 @@ class LinkStates(PushModule):
                 with mock.patch.object(conversation, "began", lambda row, task=None: begun), mock.patch.object(masters, "queue", synced.append):  # noqa: B023
                     self.assertEqual(set(self.queued(created).values()), {wanted})
                     self.assertEqual(bool(self.push.owner("CO-1", created)), bool(wanted))
-                self.assertEqual((str(company["express_linked_at"] or "")[:19], company.get("express_pos_from")), (created, "2026-10-21") if wanted else ("", None))
+                self.assertEqual((str(company["express_linked_at"] or "")[:19], company.get("express_pos_from")), ("2026-10-24 10:00:00", "2026-10-24") if wanted else ("", None))   # 记的是此刻，不拨回到那张单：以前的小票不会跟着补写
                 self.assertEqual(synced, ["CO-1"] if wanted else [])
+        # 接上时刻已经有了、比单晚：同一段对话里开始的照写，先点后建的那张、重新选过一次账套都不影响先建的
+        with mock.patch.object(conversation, "began", lambda row, task=None: "2026-10-21 08:00:00"):
+            self.company(linked_at="2026-10-23 00:00:00")
+            self.assertEqual(set(self.queued(self.AFTER).values()), {"queued"})
+            self.assertEqual(set(self.queued(self.BEFORE).values()), {None})
         self.company(enabled=0, linked_at=None)   # 没勾「接 Express」：对话里也不写
         with mock.patch.object(conversation, "began", lambda row, task=None: "2026-10-01 00:00:00"):
             self.assertEqual(set(self.queued(self.AFTER).values()), {None})

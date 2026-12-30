@@ -172,12 +172,14 @@ class LedgersTests(_Books):
     def test_a_ledger_picked_once_becomes_the_default_when_no_book_covers_the_month(self):
         saved = {}
         with mock.patch.object(books, "for_company", lambda *a, **k: self._template_and_test()), \
+                mock.patch("pearnly_erp_portal.express.push.link_now") as linked, \
                 mock.patch.object(choices, "remember", lambda company, kind, subject, value, label="":
                                   saved.update({(kind, subject): value})), \
                 mock.patch.object(choices, "chosen", lambda company, kind, subject: saved.get((kind, subject), "")):
             self.projects.remember_ledger(COMPANY["name"], "2026-11", "k-dat")
             self.assertEqual(saved, {(choices.ACCOUNT_SET, self.projects.FALLBACK_SUBJECT): "k-dat"})
             self.assertEqual(self.ledgers("2026-11")["default"], "k-dat")   # 人选的就是它（问一次记住）
+            linked.assert_called_once_with(COMPANY["name"])   # 从此算接上（D-268）
             self.projects.remember_ledger(COMPANY["name"], "2026-11", "not-this-companys")
             self.assertEqual(self.ledgers("2026-11")["default"], "k-dat")
 

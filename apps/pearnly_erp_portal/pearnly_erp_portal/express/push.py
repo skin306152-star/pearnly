@@ -103,27 +103,29 @@ def started(doctype, name):
 
 
 def counts_from(company, at) -> bool:
-    """``at`` 开始的单这家公司写不写进 Express：勾着且接上了、开始时刻不早于接上时刻。还没有接上时刻（主档还没落过库）、但单是在已选好账套的
-    CC 对话 / 代录里开始的，也写（12-30 D-268：原来单建了、不排写账，代录只报失败，不说原因）。"""
-    since = linked_at(company)
-    if since is None:
-        begun = conversation.began(_company(company)) if at and enabled(company) else None
-        return bool(begun) and frappe.utils.get_datetime(at) >= frappe.utils.get_datetime(begun)
-    return bool(at) and frappe.utils.get_datetime(at) >= since
+    """``at`` 开始的单这家公司写不写进 Express：勾着且接上了、开始时刻不早于接上时刻。在此刻这段已选好账套的 CC 对话 / 代录里开始的单也写，
+    不看接上时刻（12-30 D-268：主档还没落过库就没有接上时刻，原来单建了、不排写账，代录只报失败，不说原因）。"""
+    if not at or not enabled(company):
+        return False
+    at, since = frappe.utils.get_datetime(at), linked_at(company)
+    if since is not None and at >= since:
+        return True
+    begun = conversation.began(_company(company))
+    return bool(begun) and at >= frappe.utils.get_datetime(begun)
 
 
-def link_now(company, at=None) -> None:
-    """人为这家公司选定了账套（公司页 `masters.choose_book`、LINE `book_choice.choose`、CC 对话 `cc_projects.remember_ledger`），或在选好账套的对话里建了单（:func:`queue`）：从这一刻
-    起算接上，不等主档第一次落库——那要等电脑读完、同期几本时还要先选现用的，这期间建的单永远不写（D-268）。已接上的、没勾「接 Express」的
-    不动。顺手排一次主档同步。和调用方同一次提交。"""
+def link_now(company) -> None:
+    """人为这家公司选定了账套（公司页 `masters.choose_book`、LINE `book_choice.choose`、CC 对话 `cc_projects.remember_ledger`），或在选好账套的对话里建了单（:func:`queue`）：从此刻
+    起算接上，不等主档第一次落库——那要等电脑读完、同期几本时还要先选现用的，这期间建的单永远不写（D-268）。记的总是此刻，不拨回到那张单
+    开始的时候：以前的收银小票会跟着补写进账本。已接上的、没勾「接 Express」的不动。顺手排一次主档同步。和调用方同一次提交。"""
     if not enabled(company) or linked_at(company) is not None:
         return
     from pearnly_erp_portal.express import masters
 
-    at = frappe.utils.get_datetime(at or frappe.utils.now_datetime())
+    now = frappe.utils.now_datetime()
     # overwrite-ok: 只在还没有接上时刻时写，别人（主档落库、另一张单）先写了的不动
     frappe.db.set_value(COMPANY, {"name": company, "express_enabled": 1, "express_linked_at": ["is", "not set"]},
-                        {"express_linked_at": at, "express_pos_from": str(at)[:10]}, update_modified=False)
+                        {"express_linked_at": now, "express_pos_from": str(now)[:10]}, update_modified=False)
     masters.queue(company)
 
 
@@ -317,6 +319,17 @@ def _eligible(doctype, doc) -> bool:
     return kind_ok and started_linked(doctype, doc.name, doc.get("company"))
 
 
+def noted_book(doctype, name) -> str:
+    """单上记着的本对话账套；网页「修改」对话里建的采购单出的新单（``corrected_from``，单据号不同、账本栏不随单复制）沿用原单记的。
+    排写账、出题、记答案都问这里：新单提交那一刻还没排上，只看它自己会按日期挑到另一本，答案记在那本、单却写原来那本（12-30）。"""
+    fields = ["ledger_book", "ledger_book_from"]
+    row = frappe.db.get_value(doctype, name, [*fields, *(["corrected_from"] if doctype == PURCHASE else [])], as_dict=True) if name else None
+    if not row:
+        return ""
+    return conversation.recorded(row) or (conversation.recorded(frappe.db.get_value(doctype, row.corrected_from, fields, as_dict=True))
+                                          if row.get("corrected_from") else "")
+
+
 def queue(doctype, name):
     """提交事务里调（`post` 的 ``finalize`` 之后、提交之前）：该写（:func:`_eligible`）就标「排队中」并排提交后的准备；不该写
     什么都不做。提交时 CC 桌面版正好没报账套也排上，停在「没有账套」等它回来（原来那一刻判没接上，这张单就永远不写）。"""
@@ -335,7 +348,7 @@ def queue(doctype, name):
         return
     if not doc or doc.ledger_state or not _eligible(doctype, doc):
         return
-    link_now(doc.company, started(doctype, name))
+    link_now(doc.company)
     values = {"ledger_state": contracts.QUEUED, "ledger_reason": "", "ledger_target": contracts.LEDGER_EXPRESS}
     pin = conversation.pinned(_company(doc.company)) if doc.company else None
     if pin and pin["status"] == "set" and pin["key"]:
@@ -344,10 +357,7 @@ def queue(doctype, name):
         # ``ledger_book_from`` 只在这里写
         values.update({"ledger_book": pin["key"], "ledger_book_from": conversation.FROM_CONVERSATION})
     elif doctype == PURCHASE:
-        # 网页「修改」对话里建的采购单出的新单（``corrected_from``，单据号不同、账本栏不随单复制）：沿用原单记的本对话账套
-        before = frappe.db.get_value(doctype, name, "corrected_from")
-        kept = conversation.recorded(frappe.db.get_value(doctype, before, ["ledger_book", "ledger_book_from"], as_dict=True)) \
-            if before else ""
+        kept = noted_book(doctype, name)
         if kept:
             values.update({"ledger_book": kept, "ledger_book_from": conversation.FROM_CONVERSATION})
     if conversation.handing_in() and conversation.task() and doctype in TASK_FIELD:
@@ -657,7 +667,8 @@ def document(doctype, name) -> dict:
     body = _document(doctype, name)
     row = frappe.db.get_value(doctype, name, ["ledger_book", "ledger_book_from", *TASK_FIELD.get(doctype, ())], as_dict=True)
     # 代录任务的单没记 ``ledger_book`` 时按任务那段对话的账套（`conversation.recorded_for`）
-    recorded = conversation.recorded_for(row, _company(company_of(doctype, name)) if row and row.get("ledger_task") else None)
+    recorded = conversation.recorded_for(row, _company(company_of(doctype, name)) if row and row.get("ledger_task") else None) or \
+        (noted_book(doctype, name) if doctype == PURCHASE else "")
     if recorded:
         body[contracts.CONVERSATION_BOOK] = recorded
     return body

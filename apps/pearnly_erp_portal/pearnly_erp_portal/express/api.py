@@ -512,15 +512,16 @@ def preflight(doctype, payload, answers=None, name=None, paged=0, picked=None):
         return {"needed": []}
     from pearnly_erp_portal.express import operator, precheck as write_precheck
 
+    noted = push.noted_book(doctype, name) if at and doctype == push.PURCHASE else ""
     answers = frappe.parse_json(answers) if isinstance(answers, str) else answers
     if answers:
         if not isinstance(answers, list):
             frappe.throw(_("Invalid request"))
         # 同一份判定（写账前置判定，一次收齐）：带着人选的值判，只认这一项能选的值，记在这家公司名下
-        found = write_precheck.collect_form(doctype, payload, company, write_precheck.given_of(answers))
+        found = write_precheck.collect_form(doctype, payload, company, write_precheck.given_of(answers), noted)
         write_precheck.save(company, found, answers)
         frappe.db.commit()
-    items = operator.legacy_needed(write_precheck.collect_form(doctype, payload, company, _picked(picked) if picked else None))
+    items = operator.legacy_needed(write_precheck.collect_form(doctype, payload, company, _picked(picked) if picked else None, noted))
     return {"needed": _paged(items, f"{doctype}|{name if isinstance(name, str) else ''}", paged)}
 
 
@@ -628,7 +629,11 @@ def remember_party_account(doctype, row, value) -> dict:
     if doctype != push.PURCHASE:  # 记住的对方科目只有进项的费用科目用（`choice_rules`：销项收入科目按任务默认 / 账套记一个）
         return {"status": "not_saved", "reason": "purchase_only: only a purchase document's party account is remembered"}
     company_row = frappe.db.get_value(push.COMPANY, row.company, ["name", "tax_id", "branch"], as_dict=True) or {}
-    book = target.pick(company_row, str(row.doc_date)).get("book")
+    from pearnly_erp_portal.express import conversation
+
+    # 这张单写进的那一本：CC 对话里是本对话账套，单上记过的照它，其余按单据日期（12-30：原来只按日期，记进了另一本）
+    noted = push.noted_book(doctype, getattr(row, "name", None))
+    book = target.pick(company_row, str(row.doc_date), conversation.wanted_for({**company_row, "name": row.company}, noted)).get("book")
     data = facts.load(book["key"]) if book else None
     if not book or data is None:
         return {"status": "not_saved", "reason": "account_set_not_read: the account set's chart of accounts is not read yet"}

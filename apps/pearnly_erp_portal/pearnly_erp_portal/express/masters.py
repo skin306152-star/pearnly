@@ -739,8 +739,9 @@ def apply(company, book, data, stale=False, company_name="", ledger=EXPRESS, boo
     if linked.get("express_enabled") and not linked.get("express_linked_at"):
         # 接上那一刻（第一次、或断开后重新接上的第一次落库；主会话 11-01）：之后开始的单才写进 Express，之前的不补写
         # （会计可能已手录过、期间可能已关账；验收 10-25）。收银日汇总只收这一刻之后卖的小票，起始日随它
-        values["express_linked_at"] = now_datetime()
-        values["express_pos_from"] = nowdate()
+        # overwrite-ok: 只在还没有时写，落库期间人刚选定账套记下的（`push.link_now`）不盖
+        frappe.db.set_value(COMPANY, {"name": company, "express_linked_at": ["is", "not set"]},
+                            {"express_linked_at": now_datetime(), "express_pos_from": nowdate()}, update_modified=False)
     frappe.db.set_value(COMPANY, company, values, update_modified=False)
     if before and book_key:
         book_switch.note_landed(company, landing, stale)
@@ -1503,11 +1504,12 @@ def _pending(company, products, warehouses, others=None):
 
     scope = [["warehouse", "in", list(loc_of)], ["product", "in", list(code_of)], ["creation", ">=", since]]
 
-    def moved(ref_type, names):
+    def moved(ref_type, names, ever=False):
+        """``ever``：不看流水的时刻——排着要写的单总会写进去，接上时刻可能就是它提交时记的、流水早一刹那（`push.link_now`，12-30）。"""
         if not names:
             return []
         return frappe.get_all(stock.MOVEMENT,  # bounded: 按品 × 仓分组求和
-                              filters=scope + [["ref_type", "in" if isinstance(ref_type, tuple) else "=", ref_type],
+                              filters=(scope[:2] if ever else scope) + [["ref_type", "in" if isinstance(ref_type, tuple) else "=", ref_type],
                                                ["ref_id", "in", names]],
                               fields=["product", "warehouse", {"SUM": "qty_base", "as": "qty"}],
                               group_by="product, warehouse", order_by="", limit_page_length=0)
@@ -1519,7 +1521,7 @@ def _pending(company, products, warehouses, others=None):
         open_docs = frappe.get_all(doctype, filters={**mine[doctype], "ledger_state": ["in", contracts.PENDING_STATES]},
                                    pluck="name", limit_page_length=0)  # bounded: 接上之后开始、还没写成的单
         counted.update(open_docs)
-        add(moved(ref_type, open_docs))
+        add(moved(ref_type, open_docs, ever=True))
     # 盘点生成的出入库单不逐张写，整份盘点轧差写一张 TK：盘点还没写成，它生成的单就都算（验收 10-25）
     counts = frappe.get_all(STOCK_COUNT, filters={**mine[STOCK_COUNT], "ledger_state": ["in", contracts.PENDING_STATES]},
                             pluck="name", limit_page_length=0)  # bounded: 还没写成的盘点

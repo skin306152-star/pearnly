@@ -241,12 +241,15 @@ def _unset(item) -> dict:
     return {**{key: value for key, value in item.items() if key != "value_label"}, "value": "", "source": ""}
 
 
-def collect_form(doctype, payload, company, given=None) -> dict:
-    """提交前表单此刻的内容（不存，`api.preflight`）：出入库单按库存单准备，其余按发票准备。"""
+def collect_form(doctype, payload, company, given=None, book="") -> dict:
+    """提交前表单此刻的内容（不存，`api.preflight`）：出入库单按库存单准备，其余按发票准备。``book``：改的那张单记着的本对话账套（`push.noted_book`），
+    提交出的新单沿用它，题也照它出。"""
     if doctype == push.STOCK:
         body = stock_entry.form_body(payload)
     else:
         body = push.form_document(doctype, payload, company)
+    if book:
+        body[contracts.CONVERSATION_BOOK] = book
     return collect(doctype, company, lambda: copy.deepcopy(body), given)
 
 
@@ -1104,7 +1107,7 @@ def save(company, found, answers, seen=None) -> int:
         key = (answer.get("kind"), answer.get("subject"))
         item = asked.get(key)
         # 同税号几个对方档：一题答完逐张记在每张票自己的键上（12-14 每批必选），一批里每张都要记，不按题去重
-        own = (key[0], item["record_subject"]) if item and item.get("record_subject") else key
+        own = ((key[0], item["record_subject"]) if item and item.get("record_subject") else key, where)   # 同一题、两张单分属两本的各记各的（12-30）
         if own in seen or answer.get("remember") is False:
             continue
         if item is None:

@@ -624,15 +624,6 @@ class Runner:
             return d
         if d.status == K.WAITING:
             return d
-        # 开 Express、探路那十几秒里点的停止、跳过：一格都还没录，这张不录（B6，12-29 真机）。点停止时没有单在录，这张可能已被标成跳过
-        if self._stop.is_set() and d.status in (K.PENDING, K.SKIPPED):
-            d.status, d.reason = K.SKIPPED, "stopped"
-            self._set(status=K.BATCH_STOPPED, reason="", current="")
-            return d
-        if doc_id in self._skip and d.status == K.PENDING:
-            d.status = K.SKIPPED
-            self._set()
-            return d
         if not self._one(d) and d.status == K.ENTERING:
             if s.reason in K.BATCH_STOPPERS:
                 raise NeedHuman(s.reason, "")  # 宿主记下原因与画面文字后同样 park
@@ -1097,6 +1088,13 @@ class Runner:
             elif self._stopped_before_entry(d):
                 return False
             self._set(current=d.doc_id)
+            # 开 Express、探路、读开录前行数这十几秒里点的停止、跳过：一格都还没录，这张不录（B6，12-29 真机）；停过又继续的那张也一样，再交来先读账套。
+            # 先标「正在录」再看：点停止那一头是先记停止再看有没有单在录（:meth:`stop_now`），两头总有一头看得见
+            stopped = self._stop.is_set()
+            if stopped or d.doc_id in self._skip:
+                d.status, d.reason, d.recheck = K.SKIPPED, STOPPED if stopped else "", True
+                self._set(current="", **({"status": K.BATCH_STOPPED, "reason": ""} if stopped else {}))
+                return not stopped
             try:
                 rec = self.engine.run(draft) if self.before else self.engine.run(draft, unpaid=unpaid, since=d.counts_before)
             except Stopped:
