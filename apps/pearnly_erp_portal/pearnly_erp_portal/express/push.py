@@ -1435,6 +1435,10 @@ def _void_changed(view):
         _set(doctype, name, values)
         stock_keep.read_again(company_of(doctype, name))   # 账本变了、还没读回：读回来再对齐
         return
+    if not frappe.db.get_value(doctype, name, "ledger_void_state"):
+        # 刚排上（`_void` 里 `jobs.enqueue` 当场回调到这里）：作废的结存由外层 :func:`void` / :func:`resolve_unknown` 一起算，这里再补就多扣一份
+        _set(doctype, name, values)
+        return
     with stock_keep.kept(doctype, name):   # 没做成、又排上去：账本没变，结存当场跟着账本 / 扣掉冲销
         _set(doctype, name, values)
 

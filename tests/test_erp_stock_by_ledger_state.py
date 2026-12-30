@@ -199,6 +199,11 @@ class Sim(base.PushModule):
         self.assertEqual(len(found), 1, self.balance())
         return int(found.pop())
 
+    def enqueue(self, *, source_doctype, source_name, request_key, **more):
+        """`jobs.enqueue` 的替身：和真的一样，建好件就在里面同步回调 `job_changed`（只回件号的空壳会漏掉当场多扣一份）。"""
+        self.push.job_changed({"source_doctype": source_doctype, "source_name": source_name, "request_key": request_key, "job": "V", "status": "queued"})
+        return {"job": "V"}
+
     @contextlib.contextmanager
     def job(self, status="", unknown=False, void_payload=True):
         """这张单的写账件：``status`` 空 = 没有件。"""
@@ -206,7 +211,7 @@ class Sim(base.PushModule):
         payload = {"payload": {"payload_version": 8}, "book": {"key": T.BOOK}} if void_payload else {"hold": "express.account_set_missing"}
         with mock.patch.object(push, "_cancel_unwritten", lambda *a: (set(), {"J"} if unknown else set())), \
                 mock.patch.object(push.jobs, "find_by_name", lambda name: {"job": name, "status": status} if status else None), \
-                mock.patch.object(push.jobs, "enqueue", lambda **k: {"job": "V"}), mock.patch.object(push.stock_entry, "void_payload", lambda *a: payload):
+                mock.patch.object(push.jobs, "enqueue", self.enqueue), mock.patch.object(push.stock_entry, "void_payload", lambda *a: payload):
             yield
 
     def void(self, name, source, lines, *, reverse_first=True, **job):
@@ -555,6 +560,26 @@ class TheReceipt(Sim):
                         self.assertEqual((self.copies(lines), self.asked()), (moment, True))
                         self.align(lines, ledger)
                         self.assertEqual(self.copies(lines), after)
+
+    def test_a_ticket_voided_while_its_result_was_open(self):
+        """作废时正在写（或结果不明），之后才知道写成了（回执到了 / 人答已入账）：系统接着排作废，当场只算一次冲销。"""
+        for name in ("入库单", "出库单", "调拨", "盘点生成的调整单"):
+            for answered, ledger in ((False, 0), (True, 1)):   # 回执到之前读的账本里没有它；人答之前读的有
+                with self.subTest(name=name, answered=answered):
+                    self.fresh(), self.queued.clear()
+                    _source, lines = self.put(name, T.BY_KEY["结果不明" if answered else "正在写"], void=True)
+                    row = self.table(T.ENTRY)["A"]
+                    row["ledger_job"] = "J"
+                    self.align(lines, ledger)
+                    count = len(self.adjustments())
+                    if answered:
+                        with mock.patch.object(self.push.jobs, "resolve", lambda *a: self.receipt(T.ENTRY) or {}), mock.patch.object(self.push, "answered", lambda *a: None):
+                            self.assertTrue(self.push.resolve_unknown(T.ENTRY, "A", True, "N1"))
+                    else:
+                        self.receipt(T.ENTRY)
+                    self.assertEqual((row["ledger_state"], row["ledger_void_state"], self.copies(lines), self.asked()), ("written", "queued", 0, True))
+                    self.assertEqual(len(self.adjustments()) - count, len({line[:2] for line in lines}) if answered else 0)
+                    self.assertEqual((self.align(lines, 1), self.copies(lines)), (0, 0))
 
     def test_a_late_write_asks_for_a_reading_too(self):
         """迟到写成（单据已改过、或 ERP 已作废）：原来不排读账本。"""
