@@ -26,11 +26,12 @@ def plan(acct: Path):
 
 
 def write(payload: dict, book: Path):
-    """作废后逐仓核：这张调拨行上记的货值，从调入仓退出来、还给调出仓，一分不差；后面还有进出的只核数量（那些行跟着重算）。"""
+    """作废后逐仓核：这张调拨行上记的货值，从调入仓退出来、还给调出仓，一分不差；后面还有进出的（那些行跟着重算），核数量，以及每个仓的货值与它的行仍对得上。"""
     c, mixed = _V.load("_stock_common"), _V.load("stock_transfer_mixed")
     code = payload["items"][0]["code"]
     rows = {c.text(r["LOCCOD"]): c.dec(r["XTRNVAL"]) for r in c.rows(book, "STCRD") if c.text(r["DOCNUM"]) == payload["docnum"] and c.text(r["STKCOD"]) == code}
     before, busy, qty = mixed.places(book, code), mixed.after_it(book, code, payload["docnum"]), c.dec(payload["items"][0]["qty"])
+    gap = mixed.gaps(book, code)
     result = _BASE.write(payload, book)
     if not result.ok:
         return result
@@ -38,6 +39,7 @@ def write(payload: dict, book: Path):
     sign = {place: 1 if place == source else -1 for place in rows}
     wrong = {place: (before[place], after[place]) for place, value in rows.items()
              if after[place][0] - before[place][0] != sign[place] * qty or not busy and abs(after[place][1] - before[place][1] - (abs(value) if place == source else -abs(value))) > Decimal("0.011")}
-    if len(rows) != 2 or wrong:
-        raise _V.Broken(f"voided mixed transfer: value {rows}, not put back {wrong}")
+    wrong_value = mixed.unsettled(gap, mixed.gaps(book, code))
+    if len(rows) != 2 or wrong or wrong_value:
+        raise _V.Broken(f"voided mixed transfer: value {rows}, not put back {wrong}, value differs from the rows {wrong_value}")
     return result

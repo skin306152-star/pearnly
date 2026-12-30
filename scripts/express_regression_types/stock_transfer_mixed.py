@@ -54,6 +54,26 @@ def places(book: Path, code: str) -> dict:
     return {c.text(r["LOCCOD"]): (c.dec(r["LOCBAL"]), c.dec(r["LOCVAL"])) for r in c.rows(book, "STLOC") if c.text(r["STKCOD"]) == code}
 
 
+def gaps(book: Path, code: str) -> dict:
+    """每个仓的货值，与「年初货值加当年各行货值」差多少。写单或作废以后要是 0，或者和之前差得一样多（账里原来就对不上的）：后面的行跟着重算，这个差也不变。"""
+    from companion import fiscal_period
+
+    c = _V.load("_stock_common")
+    since = fiscal_period.load(book).periods[0].beg
+    out = {c.text(r["LOCCOD"]): c.dec(r["LOCVAL"]) - c.dec(r["BEGVAL"]) for r in c.rows(book, "STLOC") if c.text(r["STKCOD"]) == code}
+    for r in c.rows(book, "STCRD"):
+        if c.text(r["STKCOD"]) == code and r.get("DOCDAT") and r["DOCDAT"] >= since:
+            kind, place = c.text(r["POSOPR"]), c.text(r["LOCCOD"])
+            less = c.dec(r["XTRNQTY"]) < 0 if kind in ("1", "8", ":", ";") else kind not in ("0", "2", "3")   # 调增、调减、盘点的数量自带正负
+            out[place] = out.get(place, Decimal(0)) - abs(c.dec(r["XTRNVAL"])) * (-1 if less else 1) - c.dec(r.get("VALCHG"))   # VALCHG：卖超以后补回来时改掉的货值
+    return out
+
+
+def unsettled(before: dict, after: dict) -> dict:
+    cent = Decimal("0.011")
+    return {place: (before.get(place), gap) for place, gap in after.items() if abs(gap) > cent and abs(gap - before.get(place, Decimal(0))) > cent}
+
+
 def after_it(book: Path, code: str, docnum: str) -> bool:
     """这张调拨后面还有没有这件货的进出：有的话那些行会跟着重算，仓货值的变化就不只是这张单的两行。"""
     c = _V.load("_stock_common")
@@ -63,13 +83,16 @@ def after_it(book: Path, code: str, docnum: str) -> bool:
 
 
 def write(payload: dict, book: Path):
-    """后面还有进出的，核数量一减一加、单据两行货值相等。没有的，写完逐仓核：调出仓少的货值 = 调入仓多的 = 单价 × 数量，单价 = 调出仓写前货值 / 结存（原生在没批号的仓也这样算）。只看合计看不出来。"""
+    """后面还有进出的，核数量一减一加、单据两行货值相等，每个仓的货值与它的行仍对得上（只看数量，D-262 那种「货值没动」会放过去）。没有的，写完逐仓核：调出仓少的货值 = 调入仓多的 = 单价 × 数量，单价 = 调出仓写前货值 / 结存（原生在没批号的仓也这样算）。只看合计看不出来。"""
     item = payload["items"][0]
-    before = places(book, item["code"])
+    before, gap = places(book, item["code"]), gaps(book, item["code"])
     result = _BASE.write(payload, book)
     if not result.ok:
         return result
     after, qty = places(book, item["code"]), Decimal(item["qty"])
+    wrong = unsettled(gap, gaps(book, item["code"]))
+    if wrong:
+        raise _V.Broken(f"mixed transfer {result.docnum}: value of a location differs from its rows {wrong}")
     source, target = payload["loccod"], payload["to_loccod"]
     out, into = before[source][1] - after[source][1], after[target][1] - before[target][1]
     c = _V.load("_stock_common")
