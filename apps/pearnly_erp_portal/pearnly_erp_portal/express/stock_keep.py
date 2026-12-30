@@ -90,8 +90,7 @@ def _governed(company, rows) -> list:
     products, places = {row.product for row in rows}, {row.warehouse for row in rows}
     diffs = frappe.db.get_value(masters.COMPANY, company, "express_stock_diffs")
     skipped = {row.get("code") for row in json.loads(diffs or "[]")}
-    mine = {"express_company": company, "express_code": ["is", "set"], "express_stock": 1}
-    linked = {row.name for filters in (mine, masters._given_way(company), masters._uncoded(company))
+    linked = {row.name for filters in (masters._kept_products(company), masters._given_way(company), masters._uncoded(company))
               for row in frappe.get_all(masters.PRODUCT, filters={**filters, "name": ["in", sorted(products)]}, fields=["name", "express_code"], limit_page_length=0)  # bounded: 一张单的货 # loop-query: 固定三种
               if not row.express_code or row.express_code not in skipped}
     here = {"company": company, "is_active": 1, "express_code": ["is", "set"], "name": ["in", sorted(places)]}

@@ -1614,6 +1614,11 @@ def stock_differences(products, stock_rows) -> dict:
     return out
 
 
+def _kept_products(company) -> dict:
+    """这家公司从账本同步来、账本管着结存的库存品（编码在公司内唯一）。"""
+    return {"express_company": company, "express_code": ["is", "set"], "express_stock": 1}
+
+
 def _given_way(company) -> dict:
     """换了现用账套、编码让给别的物料而停用的那几件（:func:`_products`，D-260）。"""
     from pearnly_erp_portal.masters import access as master_access
@@ -1647,7 +1652,7 @@ def _stock(company, warehouses, stock_rows, differences=None, left=(), landing=N
     不动 ERP 的数。"""
     if not warehouses:
         return 0
-    rows = frappe.get_all(PRODUCT, filters={"express_company": company, "express_code": ["is", "set"], "express_stock": 1},
+    rows = frappe.get_all(PRODUCT, filters=_kept_products(company),
                           fields=["name", "express_code", "is_active"], order_by="creation asc, name asc", limit_page_length=0)
     products = {}   # 同码几条的（退过旧版留下的，D-260）：结存记在用着的、先建的那条上，同落库认档（:func:`_mine`）；其余的清成 0
     for row in sorted(rows, key=lambda item: not item.is_active):
