@@ -19,6 +19,7 @@ from pearnly_erp_portal.masters import access as master_access
 
 FOLDER = "erp_express_records"
 BOOKS = 12
+COLUMNS = 5   # 每个编码记几栏（:func:`load`）
 # 表 → (档, 名称那一栏, 归属公司那一栏, 另取的几栏)
 TABLES = {"products": ("ERP Product", "product_name", master_access.OWNER, ("base_unit", "express_claimed_from")),
           "customers": ("ERP Customer", "customer_name", master_access.OWNER, ("tax_id", "express_claimed_from")),
@@ -50,7 +51,9 @@ def load(company, book_key) -> dict:
             found = json.loads(gzip.decompress(handle.read()))
     except (OSError, ValueError, EOFError):
         return {}
-    return found if isinstance(found, dict) else {}
+    # 栏数不对的（开发中的旧格式、写坏的）当没有：照记号认，不让落库因它失败，落完就换成现在的格式
+    return {table: {code: row for code, row in codes.items() if isinstance(row, list) and len(row) == COLUMNS}
+            for table, codes in (found if isinstance(found, dict) else {}).items() if isinstance(codes, dict)}
 
 
 def note(company, book_key) -> None:

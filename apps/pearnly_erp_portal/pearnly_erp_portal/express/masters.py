@@ -728,7 +728,7 @@ def apply(company, book, data, stale=False, company_name="", ledger=EXPRESS, boo
     # 仓库码可能刚补上（Express 建了同名仓、这次认领）：停在「仓库在 Express 里没有对应的仓库」的单重新排队
     counts["requeued"] = push.requeue_unmapped(company)
     differences = stock_differences(data.get("products"), data.get("stock"))
-    counts["stock"] = STALE if stale else _stock(company, warehouses, data.get("stock"), differences, _left_places(company, warehouses, landing))
+    counts["stock"] = STALE if stale else _stock(company, warehouses, data.get("stock"), differences, _left_places(company, warehouses, landing), book_key)
     values = {"express_book": book[:140], "express_synced_at": now_datetime(),
               "express_stock_diffs": _differences_json(data.get("products"), differences)}
     if data.get("mark"):  # 旧版 CC 桌面版读的没有标记：不清掉原来的（清掉了下一轮看标记必不同，又整套读一遍）
@@ -1240,7 +1240,7 @@ def _claim_locked(doctype, company, book, values, code):
         if doctype != PRODUCT:
             name, mark = _claimed(doctype, company, code, values, apart), ""
     if name and apart and doctype == PRODUCT and not _same_product(name, values):
-        # 这家公司的另一本里，这个编码是别的物料（D-257）：不拿那一件当它。编码留给那一件，这里建一条不带编码的，写账时按名称在这本里找
+        # 这家公司的另一本里，这个编码是别的物料，或同名、库存单位不同的（D-257、D-260）：不拿那一件当它。编码留给那一件，这里建一条不带编码的，写账时按名称在这本里找
         name, mark, values = _apart_already(company, book, values), "", {field: value for field, value in values.items() if field != "express_code"}
     if not name and doctype == PRODUCT:   # 上次为这本另建、换回这本时让出编码的那条：接着用
         name = _apart_already(company, book, values)
@@ -1276,9 +1276,8 @@ def _recorded_for(doctype, company, book, values, code) -> str | None:
     if doctype != PRODUCT or values.get("ledger") not in (None, "", EXPRESS):
         return None
     name, made = ((book_records.load(company, key).get("products") or {}).get(code) or ("", ""))[:2]
-    row = frappe.db.get_value(PRODUCT, name, ["creation", "base_unit", "express_code", "is_active", CLAIMED_FROM, master_access.OWNER], as_dict=True) if name else None
-    if not row or str(row.creation) != made or row.get(master_access.OWNER) != company or not _same_product(name, values) or \
-            not book_switch.Pool._same_unit(row.base_unit, values.get("base_unit")):
+    row = frappe.db.get_value(PRODUCT, name, ["creation", "express_code", "is_active", CLAIMED_FROM, master_access.OWNER], as_dict=True) if name else None
+    if not row or str(row.creation) != made or row.get(master_access.OWNER) != company or not _same_product(name, values):
         return None
     if row.express_code and row.express_code != code and any(str(raw["code"]).strip() == row.express_code for raw in contracts.rows((facts.load(key) or {}).get("products"))):
         return None   # 它现在挂着现用那本的编码，写账先按编码认：那个编码在这本里另有一件，会写成那一件
@@ -1305,8 +1304,10 @@ def _apart_already(company, book, values) -> str | None:
 
 
 def _same_product(name, values) -> bool:
-    row = frappe.db.get_value(PRODUCT, name, ["product_name", "barcode"], as_dict=True) or {}
-    return book_codes.same_item(row.get("product_name"), row.get("barcode"), {"name": values.get("product_name"), "barcode": values.get("barcode")})
+    """名称（条码）对得上、库存单位也一样：单位不同的接着用，落库时会把那件的单位改掉，结存、均价就都错了。"""
+    row = frappe.db.get_value(PRODUCT, name, ["product_name", "barcode", "base_unit"], as_dict=True) or {}
+    return book_codes.same_item(row.get("product_name"), row.get("barcode"), {"name": values.get("product_name"), "barcode": values.get("barcode")}) and \
+        book_switch.Pool._same_unit(row.get("base_unit"), values.get("base_unit"))
 
 
 def _claimed(doctype, company, code, values, apart=False):
@@ -1587,13 +1588,12 @@ def _given_way(company) -> dict:
 
 def _left_places(company, warehouses, landing) -> list:
     """换过现用账套：这本里没有、已停用的那几个账本仓库。里面从账本同步来的结存是上一本的，不清掉会和这本的重复计（D-260）。"""
-    if not landing.active:
-        return []
-    rows = frappe.get_all(WAREHOUSE, filters={"company": company, "is_active": 0, "express_book": ["is", "set"]}, pluck="name", limit_page_length=0)  # bounded: 一家公司的仓
-    return [name for name in rows if name not in set(warehouses.values())]
+    rows = frappe.get_all(WAREHOUSE, filters={"company": company, "is_active": 0, "express_book": ["is", "set"]}, fields=["name", "is_active", "express_book"], limit_page_length=0)  # bounded: 一家公司的仓
+    # 没算作换本的，也看停用着的仓是不是另一本留下的：换到一半（库存已记、还没记完）断了，名单又回到原来只有的那本
+    return [row.name for row in rows if row.name not in set(warehouses.values()) and (landing.active or landing.left_behind(row))]
 
 
-def _stock(company, warehouses, stock_rows, differences=None, left=()):
+def _stock(company, warehouses, stock_rows, differences=None, left=(), book_key=""):
     """ERP 结存对齐 Express：每个（Express 存货 × Express 仓库）差多少记一笔调整流水（库存只到仓库，11-19）。回调整的笔数。
     只认这家公司同步来的库存品（编码在公司内唯一）。``differences``（:func:`stock_differences`）里的存货 Express 自己对不上，
     不动 ERP 的数。"""
@@ -1605,7 +1605,13 @@ def _stock(company, warehouses, stock_rows, differences=None, left=()):
     for row in sorted(rows, key=lambda item: not item.is_active):
         products.setdefault(row.express_code, row.name)
     skipped = {row.name for row in rows if row.express_code in (differences or {})}
-    targets = contracts.stock_targets(stock_rows, _pending(company, products, warehouses, {row.name: row.express_code for row in rows}))
+    given_way = frappe.get_all(PRODUCT, filters=_given_way(company), fields=["name", CLAIMED_FROM], limit_page_length=0)  # bounded: 换账套让出编码的那几件
+    others = {row.name: row.express_code for row in rows}
+    for row in given_way:   # 写进这本时另建、现在停用的那件，记着它在这本里的编码：它身上没写进账本的单也算在这个编码上
+        there, code = book_switch.left_with(row.get(CLAIMED_FROM))
+        if book_key and there == book_key and code in products:
+            others[row.name] = code
+    targets = contracts.stock_targets(stock_rows, _pending(company, products, warehouses, others))
     current = {}
     for row in frappe.get_all(stock.BALANCE, filters={"warehouse": ["in", [*warehouses.values(), *left]]},
                               fields=["product", "warehouse", "qty_on_hand"], limit_page_length=0):
@@ -1615,7 +1621,7 @@ def _stock(company, warehouses, stock_rows, differences=None, left=()):
     for (code, loccod), qty in targets.items():
         if code in products and loccod in warehouses:
             wanted[(products[code], warehouses[loccod])] = qty
-    linked = {row.name for row in rows} | {row.name for row in frappe.get_all(PRODUCT, filters=_given_way(company), fields=["name"], limit_page_length=0)}  # bounded: 换账套让出编码的那几件
+    linked = {row.name for row in rows} | {row.name for row in given_way}
     for key in current:
         if key[0] in linked and key not in wanted:
             wanted[key] = Decimal(0)  # Express 里这个仓已经没有了

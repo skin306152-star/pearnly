@@ -162,7 +162,7 @@ class Settle(Base):
 
 class Claim(unittest.TestCase):
     def setUp(self):
-        self.enterContext(patch.object(frappe, "local", SimpleNamespace(site="t"), create=True))
+        self.enterContext(patch.object(frappe, "local", SimpleNamespace(site="t", site_path="/nonexistent"), create=True))   # 没有各本的对照（`book_records`）
         lock = MagicMock()
         self.enterContext(patch("pearnly_core.execution.state.store", return_value=lock))
 

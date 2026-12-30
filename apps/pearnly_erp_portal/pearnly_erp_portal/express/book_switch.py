@@ -166,7 +166,7 @@ class Landing:
         source = next((found for _key, found in self.others() if self._explains(found, table, code, name)), None)
         if source is not None:
             return not self._called(source, table, code, here)   # 那本里也叫过现在这个名称：两本里是同一件，各自改的名
-        return self.changed or away
+        return self.changed or away or self._called(self.data, table, code, name, GONE)   # 没换过本、没有记号的：这本把编码删了、又给了另一件
 
     @staticmethod
     def _away(claimed_from) -> bool:

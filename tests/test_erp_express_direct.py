@@ -5392,7 +5392,7 @@ class StockAlignment(MasterSync):
         def get_all(doctype, filters=None, fields=None, **kw):
             if doctype == sync.PRODUCT:
                 self.assertNotIn("default_location", fields)
-                return [types.SimpleNamespace(name="P1", express_code="ICE-01", is_active=1)]
+                return [] if filters.get("is_active") == 0 else [types.SimpleNamespace(name="P1", express_code="ICE-01", is_active=1)]
             self.assertNotIn("location", fields)
             return [types.SimpleNamespace(product="P1", warehouse="W1", qty_on_hand=2)]
 
