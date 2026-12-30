@@ -131,3 +131,9 @@ reason = "不是搜索框：按档名取框架修改记录（Version），再只
 places = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/products/rewritten.py::find",
 ]
+
+[[group]]
+reason = "不是搜索：按物料的档名（完整的 id）找有没有收进来、还没提交的收单已经认到它，用着就先不停用（12-30 D-274）"
+places = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/code_holders.py::awaited",
+]
