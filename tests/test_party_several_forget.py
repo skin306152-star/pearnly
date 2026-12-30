@@ -189,13 +189,14 @@ class ErpMemory(unittest.TestCase):
         frappe.deleted.clear()
         doc = C.party_document_subject({"buyer_name": "X", "buyer_tax": TAX, "invoice_number": "1"}, "sales")
         frappe.db.tables[choices.CHOICE] = [
-            {"name": "a", "company": "CO", "kind": "party", "subject": subject("sales", TAX)},
-            {"name": "b", "company": "CO", "kind": "party", "subject": doc},
-            {"name": "c", "company": "CO", "kind": "party", "subject": subject("sales", ONE)},
-            {"name": "d", "company": "OTHER", "kind": "party", "subject": subject("sales", TAX)}]
-        self.assertEqual(choices.forget_several("CO", CONFIG), 1)
+            {"name": "a", "company": "CO", "kind": "party", "book": "K1", "subject": subject("sales", TAX)},
+            {"name": "b", "company": "CO", "kind": "party", "book": "K1", "subject": doc},
+            {"name": "c", "company": "CO", "kind": "party", "book": "K1", "subject": subject("sales", ONE)},
+            {"name": "d", "company": "OTHER", "kind": "party", "book": "K1", "subject": subject("sales", TAX)},
+            {"name": "e", "company": "CO", "kind": "party", "book": "K2", "subject": subject("sales", TAX)}]   # 另一本里答的不动（12-30）
+        self.assertEqual(choices.forget_several("CO", CONFIG, "K1"), 1)
         self.assertEqual(frappe.deleted, [(choices.CHOICE, "a")])
-        self.assertEqual(choices.forget_several("CO", CONFIG), 0)
+        self.assertEqual(choices.forget_several("CO", CONFIG, "K1"), 0)
 
 
 # 采购方向（12-15 主会话：同税号多档的供应商一侧各入口要与销售一样有用例）：供应商同税号两档、客户只有一档
@@ -244,11 +245,11 @@ class PurchaseSide(unittest.TestCase):
         from pearnly_erp_portal.express import choices
         doc = C.party_document_subject({"seller_name": "X", "seller_tax": TAX, "invoice_number": "1"}, "purchase")
         frappe.db.tables[choices.CHOICE] = [
-            {"name": "a", "company": "CO", "kind": "party", "subject": subject("purchase", TAX)},
-            {"name": "b", "company": "CO", "kind": "party", "subject": doc},
-            {"name": "c", "company": "CO", "kind": "party", "subject": subject("sales", TAX)},
-            {"name": "d", "company": "CO", "kind": "party", "subject": subject("purchase", ONE)}]
-        self.assertEqual(choices.forget_several("CO", PURCHASE_CONFIG), 1)
+            {"name": "a", "company": "CO", "kind": "party", "book": "K1", "subject": subject("purchase", TAX)},
+            {"name": "b", "company": "CO", "kind": "party", "book": "K1", "subject": doc},
+            {"name": "c", "company": "CO", "kind": "party", "book": "K1", "subject": subject("sales", TAX)},
+            {"name": "d", "company": "CO", "kind": "party", "book": "K1", "subject": subject("purchase", ONE)}]
+        self.assertEqual(choices.forget_several("CO", PURCHASE_CONFIG, "K1"), 1)
         self.assertEqual(frappe.deleted, [(choices.CHOICE, "a")])
 
 

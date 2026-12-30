@@ -213,11 +213,11 @@ class NegativeStock(unittest.TestCase):
             {"15:1": {"fields": {"stock_negative": value}, "observed_at": "2026-11-19"}})
 
     def doc(self, qty, direction="out"):
-        return T.Row({"name": "", "direction": direction, "warehouse": "WH-1",
+        return T.Row({"name": "", "direction": direction, "warehouse": "WH-1", "posting_date": "2026-11-19",
                       "lines": [_Line({"product": "PRD-1", "qty": qty, "unit": "ชิ้น"})]})
 
     def check(self, doc):
-        with patch.object(stock, "_factor", lambda product, unit, company: Decimal("1")):
+        with patch.object(stock, "_factor", lambda product, unit, company, day: self.assertEqual(day, "2026-11-19") or Decimal("1")):
             stock.check_negative(doc, "CO-1")
 
     def test_not_allowed_blocks_more_than_all_warehouses_hold(self):

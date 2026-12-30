@@ -366,6 +366,7 @@ sys.modules["pearnly_core.exports.service"] = exports_service
 
 express_push = types.ModuleType("pearnly_erp_portal.express.push")
 express_push.linked = lambda company: company in ("CO-1", "CO-2")
+express_push.link_now = lambda company: None  # 选定账套就算接上（D-268），另在 test_erp_express_direct
 express_push.answered = lambda *a, **k: None  # 核对记录（单据评论），另在 test_erp_express_direct
 express_push.office_actor = lambda owner, company, book_key: "office@x"
 sys.modules["pearnly_erp_portal.express.push"] = express_push
