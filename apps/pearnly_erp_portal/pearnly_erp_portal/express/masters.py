@@ -1614,11 +1614,9 @@ def _stock(company, warehouses, stock_rows, differences=None, left=(), landing=N
     products = {}   # 同码几条的（退过旧版留下的，D-260）：结存记在用着的、先建的那条上，同落库认档（:func:`_mine`）；其余的清成 0
     for row in sorted(rows, key=lambda item: not item.is_active):
         products.setdefault(row.express_code, row.name)
-    for row in frappe.get_all(PRODUCT, filters=_uncoded(company), fields=["name"], limit_page_length=0):  # bounded: 撞了编码、又往另一本写过票的那几件
-        # 往另一本写票用到、在这本里没有编码的：这本里没有它，结存只剩没写进账本的单（各给一个只在这里用的编码），写进去就清成 0
-        row.express_code = "\0" + row.name
-        products[row.express_code] = row.name
-        rows.append(row)
+    # 往另一本写票用到、在这本里没有编码的：这本里没有它，结存只剩没写进账本的单（各给一个只在这里用的编码），写进去就清成 0
+    uncoded = {row.name for row in frappe.get_all(PRODUCT, filters=_uncoded(company), fields=["name"], limit_page_length=0)} - {row.name for row in rows}  # bounded: 撞了编码、又往另一本写过票的那几件
+    products.update({"\0" + name: name for name in uncoded})
     skipped = {row.name for row in rows if row.express_code in (differences or {})}
     given_way = frappe.get_all(PRODUCT, filters=_given_way(company), fields=["name", "product_name", "barcode", "base_unit", CLAIMED_FROM], limit_page_length=0)  # bounded: 换账套让出编码的那几件
     others = {row.name: row.express_code for row in rows}
@@ -1637,7 +1635,7 @@ def _stock(company, warehouses, stock_rows, differences=None, left=(), landing=N
     for (code, loccod), qty in targets.items():
         if code in products and loccod in warehouses:
             wanted[(products[code], warehouses[loccod])] = qty
-    linked = {row.name for row in rows} | {row.name for row in given_way}
+    linked = {row.name for row in rows} | {row.name for row in given_way} | uncoded
     for key in current:
         if key[0] in linked and key not in wanted:
             wanted[key] = Decimal(0)  # Express 里这个仓已经没有了
