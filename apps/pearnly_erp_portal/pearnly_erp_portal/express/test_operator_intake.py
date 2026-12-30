@@ -445,7 +445,7 @@ class Precheck(Base):
         with patch.object(frappe, "get_all", side_effect=listed), patch.object(operator, "_target", return_value=(operator.push.PURCHASE, "PO-1")), \
                 patch.object(self.db, "get_value", side_effect=lambda doctype, name, field=None, **kw: face if isinstance(field, list) else None), \
                 patch.object(operator, "_limit", return_value=False), patch.object(operator.push, "recheck_operator", return_value=None), \
-                patch.object(operator.push, "release_operator"), patch.object(operator.push, "claim_task"), \
+                patch.object(operator.push, "release_operator"), patch.object(operator.push, "claim_task"), patch.object(operator.push, "queue"), \
                 patch.object(operator.push, "send", return_value={"status": "queued"}) as send:
             self.assertEqual(operator.written("CO-1", ["P:PO-1"]), [{"doc_id": "P:PO-1", "ref": "IV1", "docnum": "RR-9"}])
             [out] = operator.submit("CO-1", ["P:PO-1"], {"task": "T1"}, "PC-1")

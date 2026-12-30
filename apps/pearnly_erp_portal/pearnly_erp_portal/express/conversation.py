@@ -152,6 +152,15 @@ def wanted(company_row, task=None):
     return NO_LEDGER if none(pin) else pin["key"]
 
 
+def began(company_row, task=None):
+    """本对话账套已定了这家公司的一本时，这段对话（代录：任务那段）开始的时刻；没定、不在对话里回 None。"""
+    pin = pinned(company_row, task)
+    if not pin or pin["status"] != "set" or not pin["key"]:
+        return None
+    where = {"operator_task": str(task or _TASK.get())} if task or _TASK.get() else {"session_id": session()}
+    return frappe.db.get_value(SESSION, where, "creation")
+
+
 # 单据 ``ledger_book_from``：``ledger_book`` 是建单那一刻的本对话账套（只由 `push.queue` 写，12-02 单上记账套兜底）；空 = 没有来由
 # （准备停下 / 排件时按日期写上的，重试时不算数）
 FROM_CONVERSATION = "conversation"
@@ -190,7 +199,7 @@ def wanted_for(company_row, recorded_key="", task=None):
     return str(recorded_key) if recorded_key else None
 
 
-__all__ = ["FROM_CONVERSATION", "LEDGER_NEEDED", "NONE", "NO_LEDGER", "carried", "for_session", "for_task", "handing_in", "none",
+__all__ = ["began", "FROM_CONVERSATION", "LEDGER_NEEDED", "NONE", "NO_LEDGER", "carried", "for_session", "for_task", "handing_in", "none",
            "operator_handing_in", "pinned", "recorded", "recorded_for", "session", "task", "wanted", "wanted_for"]
 
 

@@ -147,7 +147,7 @@ def remember_ledger(ref, period, ledger_id, user=None) -> None:
     """人在对话的账套选择器里选了一本：记下来，下次同一家同样情况默认就是它（问一次记住）。同月几本都覆盖时记在该年度下
     （同 ``ledgers`` 里 ``choices.chosen`` 的那一项），没有哪本覆盖时记在 :data:`FALLBACK_SUBJECT` 下。"""
     from pearnly_core.express_rules.targets import account_match
-    from pearnly_erp_portal.express import choices, target
+    from pearnly_erp_portal.express import choices, push, target
 
     row, every, covering, first = _covering(ref, period)
     if row is None:
@@ -159,6 +159,7 @@ def remember_ledger(ref, period, ledger_id, user=None) -> None:
     subject = FALLBACK_SUBJECT if said is None else said[0] if len(covering) > 1 or said[2] else ""
     if subject:
         choices.remember(row.name, choices.ACCOUNT_SET, subject, ledger_id, target.option_name(book))
+        push.link_now(row.name)
 
 
 def ledgers(ref, period, work_scope, user, mode="") -> dict | None:

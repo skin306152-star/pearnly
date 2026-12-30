@@ -30,6 +30,7 @@ GROUPS = {
             "pearnly_erp_portal.inventory.test_opening_flow",
             "pearnly_erp_portal.patches.test_item_symbol_keys_site",
             "pearnly_erp_portal.patches.test_choice_book_site",
+            "pearnly_erp_portal.express.test_link_now_site",
             "pearnly_erp_portal.masters.test_search_sql_parity",
             "scripts/test-erp-work-native.py",
             "scripts/test-erp-work-boards-native.py",

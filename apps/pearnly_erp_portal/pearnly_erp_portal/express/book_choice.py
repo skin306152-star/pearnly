@@ -57,6 +57,7 @@ def choose(company, key, day) -> dict:
         if option is None:
             frappe.throw(_("Invalid value"))
         choices.remember(company, choices.ACCOUNT_SET, found["subject"], key, option["name"])
+        push.link_now(company)
         return {"chosen": key}
     if found.get("book") and found["book"]["key"] == key:
         return {"chosen": key}

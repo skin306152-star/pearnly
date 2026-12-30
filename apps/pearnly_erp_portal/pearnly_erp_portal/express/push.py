@@ -82,7 +82,8 @@ def enabled(company) -> bool:
 
 
 def linked_at(company):
-    """这家公司的「接上时刻」：勾着「接 Express」且第一次主档同步落库后才有（`masters.apply`），断开 / 取消勾选清空、重新接上重记。"""
+    """这家公司的「接上时刻」：勾着「接 Express」，且第一次主档同步落了库（`masters.apply`）或人先选定了账套（:func:`link_now`）才有；
+    断开 / 取消勾选清空、重新接上重记。"""
     row = frappe.db.get_value(COMPANY, company, ["express_enabled", "express_linked_at"], as_dict=True) if company else None
     return frappe.utils.get_datetime(row.express_linked_at) if row and row.express_enabled and row.express_linked_at else None
 
@@ -102,9 +103,28 @@ def started(doctype, name):
 
 
 def counts_from(company, at) -> bool:
-    """``at`` 开始的单这家公司写不写进 Express：勾着且接上了、开始时刻不早于接上时刻。"""
+    """``at`` 开始的单这家公司写不写进 Express：勾着且接上了、开始时刻不早于接上时刻。还没有接上时刻（主档还没落过库）、但单是在已选好账套的
+    CC 对话 / 代录里开始的，也写（12-30 D-268：原来单建了、不排写账，代录只报失败，不说原因）。"""
     since = linked_at(company)
-    return bool(since and at and frappe.utils.get_datetime(at) >= since)
+    if since is None:
+        begun = conversation.began(_company(company)) if at and enabled(company) else None
+        return bool(begun) and frappe.utils.get_datetime(at) >= frappe.utils.get_datetime(begun)
+    return bool(at) and frappe.utils.get_datetime(at) >= since
+
+
+def link_now(company, at=None) -> None:
+    """人为这家公司选定了账套（公司页 `masters.choose_book`、LINE `book_choice.choose`、CC 对话 `cc_projects.remember_ledger`），或在选好账套的对话里建了单（:func:`queue`）：从这一刻
+    起算接上，不等主档第一次落库——那要等电脑读完、同期几本时还要先选现用的，这期间建的单永远不写（D-268）。已接上的、没勾「接 Express」的
+    不动。顺手排一次主档同步。和调用方同一次提交。"""
+    if not enabled(company) or linked_at(company) is not None:
+        return
+    from pearnly_erp_portal.express import masters
+
+    at = frappe.utils.get_datetime(at or frappe.utils.now_datetime())
+    # overwrite-ok: 只在还没有接上时刻时写，别人（主档落库、另一张单）先写了的不动
+    frappe.db.set_value(COMPANY, {"name": company, "express_enabled": 1, "express_linked_at": ["is", "not set"]},
+                        {"express_linked_at": at, "express_pos_from": str(at)[:10]}, update_modified=False)
+    masters.queue(company)
 
 
 def started_linked(doctype, name, company=None) -> bool:
@@ -315,6 +335,7 @@ def queue(doctype, name):
         return
     if not doc or doc.ledger_state or not _eligible(doctype, doc):
         return
+    link_now(doc.company, started(doctype, name))
     values = {"ledger_state": contracts.QUEUED, "ledger_reason": "", "ledger_target": contracts.LEDGER_EXPRESS}
     pin = conversation.pinned(_company(doc.company)) if doc.company else None
     if pin and pin["status"] == "set" and pin["key"]:

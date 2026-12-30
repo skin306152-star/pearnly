@@ -2326,6 +2326,37 @@ class LinkStates(PushModule):
         return {"Purchase Document": "PUR-1", "ERP Sales Document": "SD-1", "ERP Stock Entry": "SE-1",
                 "ERP Stock Count": "STC-1", "ERP POS Day Summary": "PDS-1"}
 
+    def test_documents_of_a_conversation_with_a_chosen_book_are_written_before_the_first_sync(self):
+        """D-268（12-29 真机）：公司勾了「接 Express」、主档还没落过库（同期几本没选过现用的，同步停着）。在选好账套的对话 / 代录里建的单照排，
+        从这一刻起算接上；原来单建了、什么状态都没有，代录只报失败、不说原因。对话开始以前就有的单、没选账套的、网页的照旧不写。"""
+        company = fake.STATE.db.table("ERP Company")["CO-1"]
+        conversation, masters = self.push.conversation, sys.modules["pearnly_erp_portal.express.masters"]
+        for begun, created, wanted in (("2026-10-21 08:00:00", self.AFTER, "queued"), ("2026-10-22 08:00:00", self.AFTER, None), (None, self.AFTER, None)):
+            with self.subTest(begun=begun):
+                self.company(linked_at=None)
+                company.pop("express_pos_from", None)
+                synced = []
+                with mock.patch.object(conversation, "began", lambda row, task=None: begun), mock.patch.object(masters, "queue", synced.append):  # noqa: B023
+                    self.assertEqual(set(self.queued(created).values()), {wanted})
+                    self.assertEqual(bool(self.push.owner("CO-1", created)), bool(wanted))
+                self.assertEqual((str(company["express_linked_at"] or "")[:19], company.get("express_pos_from")), (created, "2026-10-21") if wanted else ("", None))
+                self.assertEqual(synced, ["CO-1"] if wanted else [])
+        self.company(enabled=0, linked_at=None)   # 没勾「接 Express」：对话里也不写
+        with mock.patch.object(conversation, "began", lambda row, task=None: "2026-10-01 00:00:00"):
+            self.assertEqual(set(self.queued(self.AFTER).values()), {None})
+
+    def test_choosing_the_book_counts_as_connected_from_then_on(self):
+        """人选定了账套（公司页、LINE、对话选择器）：之后的单就写，不等主档第一次落库；已接上的、没勾的不动。"""
+        company, masters = fake.STATE.db.table("ERP Company")["CO-1"], sys.modules["pearnly_erp_portal.express.masters"]
+        for enabled, before, after in ((1, None, "2026-10-24 10:00:00"), (1, self.LINKED, self.LINKED), (0, None, "")):
+            with self.subTest(enabled=enabled, before=before), mock.patch.object(masters, "queue", lambda company: None):
+                self.company(enabled=enabled, linked_at=before)
+                self.push.link_now("CO-1")
+                self.assertEqual(str(company["express_linked_at"] or ""), after)
+        for path, call in (("express/masters.py", "def choose_book"), ("express/book_choice.py", "def choose("), ("masters/cc_projects.py", "def remember_ledger")):
+            body = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal" / path).read_text(encoding="utf-8").split(call, 1)[1].split("\ndef ", 1)[0]
+            self.assertIn("push.link_now(", body, path)
+
     def queued(self, created):
         """每种单 :func:`push.queue` 后的状态。"""
         out = {}

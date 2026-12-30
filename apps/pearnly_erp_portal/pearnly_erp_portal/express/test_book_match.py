@@ -394,10 +394,12 @@ class LatestTie(unittest.TestCase):
         db = Mock(get_value=Mock(return_value=frappe._dict(self.ROW)))
         with patch.object(frappe, "db", db, create=True), patch("frappe.utils.nowdate", return_value="2026-11-30"), \
                 patch.object(masters, "nowdate", return_value="2026-11-30"), patch.object(masters, "queue"), \
+                patch.object(masters.push, "link_now") as linked, \
                 patch.object(self.target.choices, "remember",
                              side_effect=lambda company, kind, subject, value, label="": store.__setitem__((company, kind, subject), value)):
             self.assertEqual(masters.choose_book("CO-1", self.TEST["key"]), {"state": masters.QUEUED})
         self.assertEqual(store, {("CO-1", "account_set", "year:2021-01-01"): self.TEST["key"]})
+        linked.assert_called_once_with("CO-1")   # 从此算接上（D-268）
         self.assertEqual(self.target.current(self.ROW, "2026-11-30")["key"], self.TEST["key"])
         self.assertIsNone(self.target.masters_choice(self.ROW, "2026-11-30"))
 

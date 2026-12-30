@@ -411,6 +411,7 @@ def choose_book(company, key) -> dict:
     if found is None:
         frappe.throw(_("Invalid value"))
     choices.remember(company, choices.ACCOUNT_SET, asked["subject"], key, found["name"])
+    push.link_now(company)
     queue(company)
     return {"state": QUEUED}
 

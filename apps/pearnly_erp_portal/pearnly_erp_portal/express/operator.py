@@ -1864,6 +1864,8 @@ def submit(company, doc_ids, batch, computer, answers=None) -> list:
 
 
 def _submit(company, doc_ids, batch, computer, answers=None) -> list:
+    from pearnly_erp_portal.express import conversation
+
     again = set((batch or {}).get("again") or ())
 
     def one(index, doc_id):
@@ -1906,6 +1908,8 @@ def _submit(company, doc_ids, batch, computer, answers=None) -> list:
                 # 留下空单的那台此刻写不了：先不撤停着的那件（撤了就找不回留下的是哪张），卡片留着，等它回来再点
                 return {"doc_id": doc_id, "status": "failed", "reason": contracts.NO_WRITER}
             push.release_operator(doctype, name)
+            with conversation.for_task((batch or {}).get("task")), conversation.operator_handing_in():
+                push.queue(doctype, name)  # loop-query: 同下面的 send。建单那时还没接上、没排过的（D-268）：该写就在这里排上；排过的、不该写的不动
             push.claim_task(doctype, name, (batch or {}).get("task"))  # loop-query: 一次交单的几张，每张一次（同下面的 send）
             result = push.send(doctype, name, operator={**batch, "index": index, "doc": doc_id, "company": company,
                                                         "computer": computer}) or {}
