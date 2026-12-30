@@ -20,7 +20,7 @@ from typing import Any, Dict, Mapping, Optional, Tuple
 from pearnly_core.express_rules.push import book_questions as rules, pack_lines
 from pearnly_core.express_rules.push.common import FINE_QTY_PAYLOAD_VERSION, PACK_LINES_VERSION, STOCK_ITEM_MODES
 
-BASE_UNIT = "base_unit"
+BASE_UNIT = rules.BASE_UNIT
 # 写不进的原因：与桌面版同一个码、同「[码] 原文」的写法（ERP 只认带方括号的，同 `mrerp.new_units.STOP`），两个产品都有这一句
 FINE_QTY = "[INVALID_QUANTITY] a quantity has more decimals than Express can hold"  # 票面数量自己就放不下；换算后放不下的是 `book_questions.UNFIT`
 _CENT = Decimal("0.01")

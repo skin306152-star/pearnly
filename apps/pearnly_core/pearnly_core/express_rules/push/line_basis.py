@@ -59,11 +59,17 @@ def _unit_options(facts, product, unit: str) -> List[Dict[str, Any]]:
     return [*out, *rules.conversion_options(unit, _stock_unit(facts, product))]
 
 
-def same_named(facts, line, label: str) -> Optional[Dict[str, Any]]:
-    """答了「新建」的行，电脑写单时照名先找：账本里已有同名的就写进那一件、不再新建。带 :data:`ASK` 的行按那一件问单位；别的行照旧当新建。"""
+def same_named(facts, line, label: str, direction: str = "") -> Optional[Dict[str, Any]]:
+    """答了「新建」的行，电脑写单时照名先找：账本里已有同名的就写进那一件、不再新建（几件同名：卖的有存货的优先，进的取第一件，同
+    CC ``product_master``）。带 :data:`ASK` 的行按那一件问单位；别的行照旧当新建。"""
     from pearnly_core.express_rules.push import common  # 它经 `written_check` 引 `choices`，`choices` 引这里
 
-    return rules._found(facts, {"name": common.thai_dbf_safe(label)})[0] if facts and line.get(ASK) else None
+    if not facts or not line.get(ASK):
+        return None
+    name = common.thai_dbf_safe(label)
+    if direction == "purchase":
+        return next((facts["products"][code] for code in facts["by_name"].get(rules.norm(name), ())), None)
+    return rules._found(facts, {"name": name})[0]
 
 
 def unit_answer(facts, subject: str, value: str) -> Optional[str]:
@@ -115,11 +121,12 @@ def decide(rows: Iterable[tuple], *, facts: Optional[Mapping[str, Any]], directi
         choice = "" if own else str(picked.get(norm) or "").strip()
         waiting = not own and key in asked
         if waiting or choice == new:
-            product, sure = (None if waiting else same_named(facts, line, label)), True
+            product, sure = (None if waiting else same_named(facts, line, label, direction)), True
         else:
             product, sure = rules._found(facts, {"code": own or choice, "name": label})
         text = unit_text(line)
-        if line.get(ASK) and text and not (waiting or choice == new or rules._has_factor(line)) and (product or not sure) and not (product and facts.get("units")):
+        # 单位表没读回：对到已有物料的（答「新建」而有同名的也算）出不了题。真正新建的不停；编码在这本里是非库存品的照旧交电脑核
+        if line.get(ASK) and text and not (waiting or rules._has_factor(line) or facts.get("units")) and (product or not sure):
             unread = unread or not (product and rules.same_unit(text, product["unit"]))
         if not sure:
             continue  # 码不在这份资料里：交电脑照旧核
@@ -184,6 +191,8 @@ def apply(items: Iterable[Dict[str, Any]], applied: Mapping[str, Any], norm_of: 
                 item.update(converted)
             else:
                 item["factor"] = number
+                if rules._has_factor(item):  # 人按这件答的换算：交单前不再按 ERP 那件的改（`ticket_units.in_base_units`）
+                    item[rules.BASE_UNIT] = bases.get(key) or ""
         elif code and not item.get("factor"):
             item["unit_code"] = code
         code, _sep, number = str(costs.get(at) or "").partition(":")

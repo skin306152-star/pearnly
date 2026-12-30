@@ -40,6 +40,7 @@ COST_GIVEN, COST_NONE = "given", "none"  # 同 CC 桌面版 ``guided_keys.COST_G
 ALLOW, HOLD = "Y", "hold"  # 负库存题的两个答案：新物料设为允许负库存 / 这张先留下
 FACTOR = "factor"  # 单位题「填换算」那个选项：答案 ``factor:<1 票面单位 = 几库存单位>``
 FACTOR_PREFIX = FACTOR + ":"
+BASE_UNIT = "base_unit"  # 载荷行上的记号：换算后是哪个库存单位（`desktop_units`），不交给电脑
 PER = "per"  # 「填换算」的另一个方向：``per:<1 库存单位 = 几票面单位>``（物料按箱记、票面按个写时只能这样填，反过来除不尽，D-97）
 # Express 的数量与换算率栏最多几位小数（TRNQTY / XTRNQTY / TFACTOR 都是 B(8,4)，108 本副本一致）
 STORED_DECIMALS = 4

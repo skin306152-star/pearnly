@@ -519,6 +519,47 @@ class Units(Books, base.PushModule):
                 self.assertEqual((item["factor"], item.get("unit_code")), ("12", None))
                 self.assertEqual(self.pieces({"items": [{**item, "code": "PN00091"}]}), [E.d(24)])
 
+    def test_the_unit_is_asked_of_the_namesake_the_desktop_writes_into(self):
+        """同名两件、答「新建」：进货电脑取第一件，卖出取有存货的那件。"""
+        for direction, base_unit in (("purchase", "ชิ้น"), ("sales", "กล่อง")):
+            with self.subTest(direction=direction):
+                fake.STATE.db.table(choices.CHOICE).clear()
+                self.read()
+                self.masters(self.there, **{**THERE, "units": self.TABLE, "products": [
+                    self.there_rows[1], {**self.there_rows[1], "code": "PN00092", "unit": "กล", "balance": "5"}]})
+                asked = self.into(self.there, self.dozen(direction))
+                choices.remember(COMPANY["name"], "item", asked["needed"][0]["subject"], choice_rules.NEW, "", book=self.there)
+                question, = self.into(self.there, self.dozen(direction))["needed"]
+                self.assertEqual(question["options"][0]["name"], base_unit)
+
+    def test_a_new_item_with_a_namesake_and_no_unit_table_stops(self):
+        for table in (None, []):
+            with self.subTest(table=table):
+                fake.STATE.db.table(choices.CHOICE).clear()
+                self.read(table=table)
+                self.masters(self.there, **{**THERE, "units": table, "products": [*self.there_rows, {**self.there_rows[1], "code": "PN00092"}]})
+                asked = self.into(self.there, self.dozen())
+                choices.remember(COMPANY["name"], "item", asked["needed"][0]["subject"], choice_rules.NEW, "", book=self.there)
+                self.assertEqual(self.into(self.there, self.dozen()).get("hold"), E.MASTERS_UPDATE)
+
+    def test_an_item_that_is_not_stock_in_the_book_is_left_to_the_desktop(self):
+        """乙本里同一个编码、同一个名称是非库存品：资料读全了，不能一直停在「请更新」；电脑按编码找库存品找不到，自己停下。"""
+        self.read()
+        self.masters(self.there, **{**THERE, "units": self.TABLE, "products": [{"code": "PN00090", "name": FILE, "kind": "non_stock", "unit": "ชน"}]})
+        self.assertNotEqual(self.into(self.there, self.dozen()).get("hold"), E.MASTERS_UPDATE)
+
+    def test_a_name_express_cannot_hold_keeps_the_answer_given_for_the_book(self):
+        """品名里有账本写不下的字（×）、同名两件、答「新建」：按那件答的 1 แพ็ค = 3 โหล 不被 ERP 那件的 6 个顶掉。"""
+        self.read(unit="หล")
+        rows = [{**self.there_rows[1], "code": code, "name": "ท่อ 24"} for code in ("PN00091", "PN00092")]
+        self.masters(self.there, **{**THERE, "units": self.TABLE, "products": rows})
+        body = self.dozen(name="ท่อ 2×4", said="ท่อ 2×4", unit="แพ็ค", code_base="ชิ้น", code_unit="แพ็ค", factor="6")
+        asked = self.into(self.there, body)
+        choices.remember(COMPANY["name"], "item", asked["needed"][0]["subject"], choice_rules.NEW, "", book=self.there)
+        self.answer(self.into(self.there, body), "factor:3")
+        item, = self.told(body, self.into(self.there, body)["payload"])["items"]
+        self.assertEqual(self.pieces({"items": [{**item, "code": "PN00091"}]}), [E.d(6)])
+
     def test_an_item_made_in_the_book_since_the_last_read_is_asked_about_too(self):
         self.there_rows = [{"code": "PN00090", "name": WRENCH, "kind": "stock", "unit": "กล"}]
         self.masters(self.there, **{**THERE, "units": self.TABLE, "products": self.there_rows})
