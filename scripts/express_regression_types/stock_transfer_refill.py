@@ -9,7 +9,8 @@ _spec = importlib.util.spec_from_file_location("regtype_variants", Path(__file__
 _V = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_V)
 _BASE = _V.load("stock_transfer")
-TABLES, READBACK = _BASE.TABLES, _BASE.READBACK
+# 补负的差额记进这张调拨自己的凭证，普通调拨没有凭证：多比这两张表
+TABLES, READBACK = (*_BASE.TABLES, "GLJNL", "GLJNLIT"), _BASE.READBACK
 
 
 def plan(acct: Path):
