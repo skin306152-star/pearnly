@@ -32,12 +32,18 @@ def plan(acct: Path):
         if c.text(r["LOCCOD"]) in places and (kept or qty):
             held.setdefault(c.text(r["STKCOD"]), []).append((c.text(r["LOCCOD"]), qty, kept, c.dec(r.get("LOCVAL"))))
     ready = {item["code"]: item for item in _V.costed(acct, 100000)}
+    counted, later = set(), set()   # 排在这张调拨后面的行。有盘点的不挑：盘完是实盘那么多，差数把前面插进来的变动吸收掉，两个仓就不是一减一加；
+    for r in c.rows(acct, "STCRD"):   # 没有别的进出的先挑，逐仓核的数最干净
+        if r.get("DOCDAT") and r["DOCDAT"] >= when[0]:
+            later.add(c.text(r["STKCOD"]))
+            if c.text(r.get("POSOPR")) in (":", ";"):
+                counted.add(c.text(r["STKCOD"]))
     # 没记链的那个仓调出优先：D-262 就是这一种；没有才挑记链的调出、没记链的调入
     for giving in (False, True):
-        for code, rows in sorted(held.items()):
+        for code, rows in sorted(held.items(), key=lambda pair: (pair[0] in later, pair[0])):
             source = next((loc for loc, qty, kept, value in sorted(rows) if kept is giving and qty >= 1 and value > 0), "")
             target = next((loc for loc, qty, kept, _value in sorted(rows) if kept is not giving and qty > 0), "")   # 调入仓为负会另记差额，那是 refill 的事
-            if code in ready and source and target:
+            if code in ready and code not in counted and source and target:
                 return {"payload_version": 15, "direction": "stock", "doctype": "RL", "docdate_be": when[1], "ref_no": "REG-RL-MIXED", "remark": "",
                         "loccod": source, "to_loccod": target, "items": [c.line(ready[code], "1", loccod=source)]}, None
     return None, "no stock item with a cost that keeps its lots in one location and not in another"
@@ -48,8 +54,16 @@ def places(book: Path, code: str) -> dict:
     return {c.text(r["LOCCOD"]): (c.dec(r["LOCBAL"]), c.dec(r["LOCVAL"])) for r in c.rows(book, "STLOC") if c.text(r["STKCOD"]) == code}
 
 
+def after_it(book: Path, code: str, docnum: str) -> bool:
+    """这张调拨后面还有没有这件货的进出：有的话那些行会跟着重算，仓货值的变化就不只是这张单的两行。"""
+    c = _V.load("_stock_common")
+    rows = [r for r in c.rows(book, "STCRD") if c.text(r["STKCOD"]) == code and r.get("DOCDAT")]
+    day = max((r["DOCDAT"] for r in rows if c.text(r["DOCNUM"]) == docnum), default=None)
+    return day is not None and any(r["DOCDAT"] >= day for r in rows if c.text(r["DOCNUM"]) != docnum)
+
+
 def write(payload: dict, book: Path):
-    """写完逐仓核：调出仓少的货值 = 调入仓多的 = 单价 × 数量，单价 = 调出仓写前货值 / 结存（原生在没批号的仓也这样算）。只看合计看不出来。"""
+    """后面还有进出的，核数量一减一加、单据两行货值相等。没有的，写完逐仓核：调出仓少的货值 = 调入仓多的 = 单价 × 数量，单价 = 调出仓写前货值 / 结存（原生在没批号的仓也这样算）。只看合计看不出来。"""
     item = payload["items"][0]
     before = places(book, item["code"])
     result = _BASE.write(payload, book)
@@ -61,6 +75,12 @@ def write(payload: dict, book: Path):
     c = _V.load("_stock_common")
     lots = {c.text(r["LOCCOD"]): c.text(r.get("MLOTNUM")) for r in c.rows(book, "STLOC") if c.text(r["STKCOD"]) == item["code"]}
     fair = before[source][1] / before[source][0] * qty
+    if after_it(book, item["code"], result.docnum):
+        lines = [abs(c.dec(r["XTRNVAL"])) for r in c.rows(book, "STCRD") if c.text(r["DOCNUM"]) == result.docnum and c.text(r["STKCOD"]) == item["code"]]
+        moved = before[source][0] - after[source][0], after[target][0] - before[target][0]
+        if moved != (qty, qty) or len(lines) != 2 or lines[0] != lines[1] or lines[0] <= 0:
+            raise _V.Broken(f"mixed transfer: {source} {before[source]} -> {after[source]}, {target} {before[target]} -> {after[target]}, lines {lines}")
+        return result
     plain = lots.get(source, "").startswith("B/F") or not lots.get(source)   # 调出仓没批号：整仓一个单价；有批号的可能按批取，只核两仓相等
     if out <= 0 or abs(out - into) > Decimal("0.011") or plain and abs(out - fair) > Decimal("0.011") * max(qty, 1):
         raise _V.Broken(f"mixed transfer: {source} {before[source]} -> {after[source]}, {target} {before[target]} -> {after[target]}, fair {fair:.2f}")
