@@ -15,7 +15,7 @@ from pearnly_core.express_rules.push import book_questions, choices as choice_ru
 from pearnly_core.write_precheck import choice_pages, contracts as card, remembered
 
 from pearnly_erp_portal.access import guard
-from pearnly_erp_portal.express import book_choice, choices, contracts, conversation, facts, masters, pending, pos_day, prepare, push, target, waiting, withdraw as withdrawing
+from pearnly_erp_portal.express import book_choice, choices, contracts, conversation, facts, masters, pending, pos_day, prepare, push, stock_keep, target, waiting, withdraw as withdrawing
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.mrerp import choices as mrerp_choices, contracts as mrerp_contracts, push as mrerp_push
 
@@ -406,8 +406,9 @@ def mark_handled(doctype, name, reason=None):
     if (now.get("ledger_job") or "") not in ("", row.ledger_job or "") or now.get("ledger_state") not in (row.ledger_state, contracts.HELD, contracts.FAILED):
         frappe.db.rollback()  # 看过之后别处又排上一件、写成了：不盖成「已手工处理」（那一件会没人认领，照写不误）
         return _late(doctype, name)
-    frappe.db.set_value(doctype, name, {"ledger_state": contracts.HANDLED, "ledger_reason": "", "ledger_needed": None,  # overwrite-ok: 上一行加锁按现值核过，看过之后变了的不盖
-                                        "ledger_job": None}, update_modified=False)
+    with stock_keep.kept(doctype, name):   # 人已在账本里录好：结存不再另算这张
+        frappe.db.set_value(doctype, name, {"ledger_state": contracts.HANDLED, "ledger_reason": "", "ledger_needed": None,  # overwrite-ok: 上一行加锁按现值核过，看过之后变了的不盖
+                                            "ledger_job": None}, update_modified=False)
     # 审计：谁、什么时候标的、原因（单据时间线里原生的一条评论，带标记人和时间；标错了在 Express 里核对后照实处理，不另做撤销）
     frappe.get_doc(doctype, name).add_comment("Comment", f"{_('express.state.handled')}: {reason}")
     frappe.db.commit()

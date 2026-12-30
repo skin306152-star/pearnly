@@ -34,7 +34,7 @@ from pearnly_core.mrerp.push import again
 from pearnly_core.transaction import conflicts
 
 from pearnly_erp_portal import mrerp
-from pearnly_erp_portal.express import contracts as express_contracts, pending, printed
+from pearnly_erp_portal.express import contracts as express_contracts, pending, printed, stock_keep
 from pearnly_erp_portal.mrerp import choices, connection as connections, contracts
 
 SALES = "ERP Sales Document"
@@ -516,7 +516,8 @@ def _landed(doctype, name, values, outcome, prepared, book, company, link):
             except Exception:  # noqa: BLE001 — 单已写进 MR.ERP、结论已记：挂不上只记日志
                 frappe.db.rollback()
                 frappe.log_error(title="ERP MR.ERP codes not linked", message=frappe.get_traceback()[-1500:])
-        # 写进了 MR.ERP（含写入核不上）：排一次主档整读（公司接入 `mrerp.masters.after_write`：去重、只排队、出错只记日志不抛）
+    if values and express_contracts.landed(values.get("ledger_state"), values.get("ledger_reason"), values.get("ledger_docnum")):
+        # 写进了 MR.ERP（含写入核不上、迟到写成）：排一次主档整读（公司接入 `mrerp.masters.after_write`：去重、只排队、出错只记日志不抛）
         from pearnly_erp_portal.mrerp import masters  # 主档整读那一侧在写账之后才用到（同上，用到时导入）
 
         masters.after_write(company.name)
@@ -690,7 +691,8 @@ def resolve_unknown(doctype, name, entered, docnum=None) -> bool:
             or not str(row.ledger_reason or "").startswith(contracts.UNKNOWN):
         return False
     values = contracts.checked(entered, docnum)
-    _set(doctype, name, {**values, "ledger_needed": None})
+    with stock_keep.kept(doctype, name):
+        _set(doctype, name, {**values, "ledger_needed": None})
     _audit(doctype, name, row.ledger_reason, values)
     frappe.db.commit()
     from pearnly_core.mrerp.push import recheck

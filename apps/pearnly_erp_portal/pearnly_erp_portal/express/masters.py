@@ -1478,19 +1478,36 @@ NOT_ERP_MOVES = (SYNC_REASON, "opening")
 KNOWN_REFS = (*NOT_ERP_MOVES, *WRITTEN_SOURCES, COUNT_REF, VOID_REF, *SALE_REFS)
 
 
-def _pending(company, products, warehouses, others=None):
+def since_of(company):
+    """这家公司的「接上时刻」：Express 或 MR.ERP；没接上回 None。"""
+    return push.linked_at(company) or _mrerp_linked_at(company)
+
+
+def unwritten_state(row) -> bool:
+    """单据停在还没写进账本的状态，单上也没有写成过的记录。"""
+    return row.get("ledger_state") in contracts.PENDING_STATES and not contracts.landed(row.get("ledger_state"), row.get("ledger_reason"), row.get("ledger_docnum"))
+
+
+def voiding_here(row, book_key) -> bool:
+    """系统正在这一本里排队作废的出入库单。``book_key``：现用的那本（空 = 没记过，当成就是这本）；写在另一本的，作废不动这一本。"""
+    return row.get("ledger_void_state") == contracts.QUEUED and contracts.landed(row.get("ledger_state"), row.get("ledger_reason"), row.get("ledger_docnum")) \
+        and (not book_key or (row.get("ledger_book") or book_key) == book_key)
+
+
+def _pending(company, products, warehouses, others=None, book_key=""):
     """还没进 Express 的 ERP 库存变动：``{(存货码, 仓库码): 带符号基本单位数量}``（出入库第一期 10-25；口径主会话 11-01 统一）。
 
     只叠加开始时刻不早于这家公司「接上时刻」（`push.linked_at`）、还没写成的单；更早开始的一律不叠加，接上后 ERP 结存以 Express
     为准（接上前在 ERP 做的出入库 / 盘点 / 收银 / 采购 / 销售不补进 Express）：
-    - 采购单、销售记录、出入库单、盘点调整：排队中 / 停下 / 失败的（只有接上之后开始的单才会排上，`push.started_linked`）；
+    - 采购单、销售记录、出入库单、盘点调整：排队中 / 停下 / 失败的（只有接上之后开始的单才会排上，`push.started_linked`）；停下、但单上有写成过的
+      记录的不算（`contracts.landed`）；
     - 收银小票：接上之后卖的、还没进写成的日汇总 / 退货单；
-    - 作废冲销：原单叠加了的照算（正好抵消），没叠加的不算。写进去之后才在 ERP 作废的采购、销售单也不算：接上后结存以账本为准，作废前人已
-      确认账本里那张作废了（`express.written`）；其实没作废、当时又核不了的，账本仍算这张，ERP 跟着它（主会话 12-30，D-270）。
-      出入库单由系统去账本作废，有自己的进度：作废完（``ledger_void_state`` = voided）以前，冲销账本里还没有，照算；
+    - 作废冲销：原单叠加了的照算（正好抵消），没叠加的不算。单上有写成过的记录的，原单和冲销都不算：接上后结存以账本为准，账本里还有它就
+      跟着有（主会话 12-30，D-270 / D-272 / D-273）。唯一例外是系统正在现用这本里排队作废的出入库单（:func:`voiding_here`），冲销照算；作废没做成的
+      （MR.ERP 没有自动作废，都停在这里）跟着账本，等人在账本里作废；
     - 其余来源（手工调整等，从不写进 Express）：接上之后的照算；同步调整本身、期初不算。
     没接上（没有接上时刻）的公司不叠加。原来出入库 / 盘点 / 小票接上前的单也永久叠加、采购 / 销售 / 期初却被覆盖，口径不一。"""
-    since = push.linked_at(company) or _mrerp_linked_at(company)
+    since = since_of(company)
     code_of = {**(others or {}), **{name: code for code, name in products.items()}}   # ``others``：同码的另外几条 ``{档名: 编码}``，它们身上没写的单也算在这个编码上
     loc_of = {name: code for code, name in warehouses.items()}
     if not code_of or not loc_of or not since:
@@ -1528,7 +1545,8 @@ def _pending(company, products, warehouses, others=None):
     def unwritten(doctype):
         """还没写成的单 → （接上之后排的, 其余）：其余的（断开前写失败的）按流水的时刻，早于接上时刻的不叠加（12-30）。"""
         rows = frappe.get_all(doctype, filters={**mine[doctype], "ledger_state": ["in", contracts.PENDING_STATES]},
-                              fields=["name", push.QUEUED_AT], limit_page_length=0)  # bounded: 还没写成的单
+                              fields=["name", push.QUEUED_AT, "ledger_state", "ledger_reason", "ledger_docnum"], limit_page_length=0)  # bounded: 还没写成的单
+        rows = [row for row in rows if unwritten_state(row)]
         late = [row.name for row in rows if row.get(push.QUEUED_AT) and frappe.utils.get_datetime(row[push.QUEUED_AT]) >= since]
         return late, [row.name for row in rows if row.name not in set(late)]
 
@@ -1545,19 +1563,22 @@ def _pending(company, products, warehouses, others=None):
             JOIN `tabERP Sale` s ON s.name = m.ref_id LEFT JOIN `tabERP POS Day Summary` d ON d.name = s.express_summary
             WHERE m.ref_type IN %(sales)s AND s.sold_at >= %(since)s AND m.creation >= %(since)s
             AND COALESCE(d.ledger_state, '') NOT IN %(written)s
+            AND NOT (COALESCE(d.ledger_state, '') = %(held)s AND COALESCE(d.ledger_reason, '') IN %(landed)s)
             AND m.warehouse IN %(warehouses)s AND m.product IN %(products)s GROUP BY m.ref_id, m.product, m.warehouse""",
-                             {"sales": SALE_REFS, "since": since, "written": WRITTEN_STATES, "warehouses": tuple(loc_of),
+                             {"sales": SALE_REFS, "since": since, "written": WRITTEN_STATES, "held": contracts.HELD, "landed": contracts.LANDED_REASONS,
+                              "warehouses": tuple(loc_of),
                               "products": tuple(code_of)}, as_dict=True)
     counted.update(row.ref_id for row in receipts)
     add(receipts)
-    # 作废冲销：原单叠加了的才算，另加已写进去、账本那边还没作废完的出入库单（见上面的说明）
+    # 作废冲销：原单叠加了的才算，另加系统正在这本里排队作废的出入库单（见上面的说明）
     voids = frappe.get_all(stock.MOVEMENT, filters=scope + [["ref_type", "=", VOID_REF]],  # bounded: 接上之后的冲销按原单分组
                            fields=["ref_id", "product", "warehouse", {"SUM": "qty_base", "as": "qty"}],
                            group_by="ref_id, product, warehouse", order_by="", limit_page_length=0)
     rest = sorted({row.ref_id for row in voids if row.ref_id and row.ref_id not in counted})
     if rest:
-        counted.update(frappe.get_all(STOCK_ENTRY, filters={"name": ["in", rest], "ledger_state": ["in", WRITTEN_STATES],
-                                                            "ledger_void_state": ["!=", push.VOIDED]}, pluck="name", limit_page_length=0))  # bounded: 这些原单
+        counted.update(row.name for row in frappe.get_all(STOCK_ENTRY, filters={"name": ["in", rest], "ledger_void_state": contracts.QUEUED},  # bounded: 这些原单
+                                                          fields=["name", "ledger_state", "ledger_reason", "ledger_docnum", "ledger_book", "ledger_void_state"],
+                                                          limit_page_length=0) if voiding_here(row, book_key))
     add([row for row in voids if row.ref_id in counted])
     # 从不写进 Express 的其余来源（手工调整、没有来源的）：接上之后的照算
     for row in frappe.get_all(stock.MOVEMENT, filters=scope,  # bounded: 按品 × 仓 × 来源类型分组求和
@@ -1614,6 +1635,12 @@ def _left_places(company, warehouses, landing) -> list:
     return [row.name for row in rows if row.name not in set(warehouses.values()) and (landing.active or landing.left_behind(row))]
 
 
+def adjust(company, product, warehouse, qty, mark) -> None:
+    """一笔同步调整流水（对齐与 `stock_keep` 同一种）；``mark`` 是幂等键，同一个再来不重复记。"""
+    stock.apply_movement(product=product, warehouse=warehouse, movement_type=stock_contracts.ADJUST, qty=float(qty), posting_date=nowdate(),
+                         ref_type=SYNC_REASON, reason=SYNC_REASON, client_uuid=mark[:140], internal=True, allow_inactive=True, company=company, system=True)
+
+
 def _stock(company, warehouses, stock_rows, differences=None, left=(), landing=None):
     """ERP 结存对齐 Express：每个（Express 存货 × Express 仓库）差多少记一笔调整流水（库存只到仓库，11-19）。回调整的笔数。
     只认这家公司同步来的库存品（编码在公司内唯一）。``differences``（:func:`stock_differences`）里的存货 Express 自己对不上，
@@ -1636,7 +1663,7 @@ def _stock(company, warehouses, stock_rows, differences=None, left=(), landing=N
         if landing and landing.book_key and there == landing.book_key and code in products and \
                 landing.still(code, row.get("product_name"), row.get("barcode"), row.get("base_unit")):  # loop-query: 不查库，看的是已读回的资料
             others[row.name] = code
-    targets = contracts.stock_targets(stock_rows, _pending(company, products, warehouses, others))
+    targets = contracts.stock_targets(stock_rows, _pending(company, products, warehouses, others, landing.book_key if landing else ""))
     current = {}
     for row in frappe.get_all(stock.BALANCE, filters={"warehouse": ["in", [*warehouses.values(), *left]]},
                               fields=["product", "warehouse", "qty_on_hand"], limit_page_length=0):
@@ -1663,10 +1690,7 @@ def _stock(company, warehouses, stock_rows, differences=None, left=(), landing=N
         if abs(delta) <= TOL:
             continue
         try:
-            stock.apply_movement(product=product, warehouse=warehouse, movement_type=stock_contracts.ADJUST,
-                                 qty=float(delta), posting_date=nowdate(), ref_type=SYNC_REASON, reason=SYNC_REASON,
-                                 client_uuid=f"{SYNC_REASON}:{stamp}:{product}:{warehouse}"[:140],
-                                 internal=True, allow_inactive=True, company=company, system=True)
+            adjust(company, product, warehouse, delta, f"{SYNC_REASON}:{stamp}:{product}:{warehouse}")
             moved += 1
             segment.advance()
         except frappe.ValidationError:

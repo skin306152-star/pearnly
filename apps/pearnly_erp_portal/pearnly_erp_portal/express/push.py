@@ -26,7 +26,7 @@ from pearnly_core.transaction import conflicts
 from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.push import book_questions, choices as choice_rules, credit_days, desktop_units, line_basis, pack_lines
 
-from pearnly_erp_portal.express import book_codes, book_match, choices, contracts, conversation, facts, pos_day, prepare, printed, stock_entry, target
+from pearnly_erp_portal.express import book_codes, book_match, choices, contracts, conversation, facts, pos_day, prepare, printed, stock_entry, stock_keep, target
 from pearnly_erp_portal.masters import company as companies, document_department
 from pearnly_erp_portal import mrerp
 from pearnly_erp_portal.mrerp import contracts as mrerp_contracts, push as mrerp_push
@@ -867,8 +867,9 @@ def resolve_unknown(doctype, name, entered, docnum="") -> bool:
     """Express 结果不明的单，人核对后记下（单据弹窗、CC 卡与对话同一条）：转给写账件（`jobs.resolve`，单据由 :func:`job_changed` 跟着改），
     谁何时判了什么记在单据评论里（同 `mrerp.push.resolve_unknown`）。已经不是结果不明的回假、不改。权限由调用方核；调用方提交。"""
     before = frappe.db.get_value(doctype, name, ["ledger_job", "ledger_reason"], as_dict=True) or {}
-    if not before.get("ledger_job") or jobs.resolve(before["ledger_job"], entered, docnum) is None:
-        return False
+    with stock_keep.kept(doctype, name):
+        if not before.get("ledger_job") or jobs.resolve(before["ledger_job"], entered, docnum) is None:
+            return False
     answered(doctype, name, entered, docnum, before.get("ledger_reason"))
     return True
 
@@ -1359,6 +1360,12 @@ def void(doctype, name):
     准备不了（账套不在了）记在作废栏上，人看到后处理。"""
     if doctype not in (STOCK, PURCHASE, SALES):
         return
+    with stock_keep.kept(doctype, name, voided=True):   # 账本没变，不会有人再排对齐：结存在这里当场跟上
+        _void(doctype, name)
+
+
+def _void(doctype, name):
+    """:func:`void` 里账本栏与写账件那一段；ERP 早已作废、电脑这时才写完的（:func:`job_changed`）直接走这里。"""
     fields = ["name", "creation", "owner", "ledger_state", "ledger_docnum", "ledger_job", "ledger_reason"]
     # 加锁读（作废事务已锁着这张单）：普通读是事务开头的旧值，看不到另一路刚排上的写账件，撤不掉它，作废了的单照样写进 Express
     # （关快照隔离后，11-28 B ③）
@@ -1424,6 +1431,8 @@ def _void_changed(view):
     state = VOIDED if status == "success" else contracts.QUEUED if waits else contracts.HELD
     _set(doctype, name, {"ledger_void_state": state, "ledger_void_job": view.get("job"),
                          "ledger_void_reason": "" if state != contracts.HELD else str(view.get("reason") or "")[:500]})
+    if state != contracts.QUEUED:
+        stock_keep.read_again(company_of(doctype, name))   # 做成了账本里没有它，没做成的结存跟着账本：都读一次
 
 
 def _state(view):
@@ -1503,6 +1512,7 @@ def _hold_written(doctype, name, row, view):
     _set(doctype, name, {"ledger_state": contracts.HELD, "ledger_job": view.get("job"), "ledger_docnum": view.get("docnum") or "",
                          "ledger_reason": contracts.VOIDED_AFTER_WRITE if row.status == "void" else contracts.MOVED_DURING_WRITE,
                          "ledger_needed": None})
+    stock_keep.read_again(company_of(doctype, name))
     if row.status != "void":
         frappe.get_doc(doctype, name).add_comment("Comment", _written_note(row, view))
 
@@ -1567,11 +1577,12 @@ def job_changed(view):
         return
     if doctype == STOCK and state in (contracts.WRITTEN, contracts.MISMATCH) and \
             frappe.db.get_value(doctype, name, "status") == "void":
-        void(doctype, name)  # 电脑写的时候 ERP 这边已作废：写完立刻照 Express 原生作废原单
+        _void(doctype, name)  # 电脑写的时候 ERP 这边已作废：写完立刻照 Express 原生作废原单
     if doctype in (PURCHASE, SALES) and state in (contracts.WRITTEN, contracts.MISMATCH) and \
             frappe.db.get_value(doctype, name, "status") == "void":
         # 电脑写的时候 ERP 这边已作废（撤不了）：Express 里有了这张，不记成干净的「已写入」，转人工、单号如实留着（11-13）
         _set(doctype, name, {"ledger_state": contracts.HELD, "ledger_reason": contracts.VOIDED_AFTER_WRITE})
+        stock_keep.read_again(before.company)
         return
     if state in (contracts.WRITTEN, contracts.MISMATCH) and (before.ledger_state, before.ledger_docnum or "") != (
             state, values["ledger_docnum"]) and before.company:

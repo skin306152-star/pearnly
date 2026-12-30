@@ -846,7 +846,7 @@ class Switch(base.MasterSync):
                                       "express_claimed_from": mark}
                 self.table["THEIRS"] = {**self.table["MADE"], "name": "THEIRS", "express_claimed_from": f"away:{self.new}|P1"}   # 记着另一本的：不算
                 landing = self.sync.book_switch.Landing(fake.STATE.db.table("ERP Company")[CO], "T9", self.old, facts.load(self.old), "", CO)
-                with mock.patch.object(self.sync, "_pending", lambda company, products, places, others=None: seen.append(others) or {}):
+                with mock.patch.object(self.sync, "_pending", lambda company, products, places, others=None, *_book: seen.append(others) or {}):
                     self.sync._stock(CO, {"01": "W"}, [], landing=landing)
                 self.assertEqual(("MADE" in seen[-1], "THEIRS" in seen[-1]), (wanted, False))
         self.read(self.old, [item("P1", FILE)])
@@ -864,7 +864,7 @@ class Switch(base.MasterSync):
             key = f"{given['product']}|{given['warehouse']}"
             balances.setdefault(key, {"name": key, "product": given["product"], "warehouse": given["warehouse"], "qty_on_hand": 0})["qty_on_hand"] += float(given["qty"])
 
-        def pending(company, products, places, others=None):
+        def pending(company, products, places, others=None, *_book):
             code_of = {**(others or {}), **{name: code for code, name in products.items()}}
             return {(code_of[name], "01"): base.E.d(qty) for name, qty in waiting if name in code_of}
 
@@ -1130,7 +1130,7 @@ class Switch(base.MasterSync):
         seen = {}
         for name, active in (("USED", 1), ("DUP", 0)):
             self.table[name] = {"name": name, "product_name": FILE, "express_code": "P1", "express_company": CO, "express_stock": 1, "is_active": active}
-        with mock.patch.object(self.sync, "_pending", lambda company, products, places, others=None: seen.update(products=products, others=others) or {}):
+        with mock.patch.object(self.sync, "_pending", lambda company, products, places, others=None, *_book: seen.update(products=products, others=others) or {}):
             self.sync._stock(CO, {"01": "W"}, [])
             self.assertEqual(seen, {"products": {"P1": "USED"}, "others": {"USED": "P1", "DUP": "P1"}})
 

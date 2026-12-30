@@ -171,11 +171,12 @@ class NotWritten(Base):
 
 class Others(Base):
     def test_a_stock_entry_follows_its_own_void(self):
-        """出入库单有自己的作废进度：账本那边还没作废完，冲销算 ERP 独有的；作废完就不算。"""
-        for state, ledger in (("queued", 10), ("held", 10), ("voided", 0)):
-            with self.fresh(state=state):
+        """出入库单有自己的作废进度：系统正去账本作废，冲销算 ERP 独有的；作废完就不算；没做成的跟着账本（主会话 12-30，D-273）：账本里还有就
+        有，人在账本里手工作废了就没有。"""
+        for state, ledger, expected in (("queued", 10, 0), ("held", 10, 10), ("held", 0, 0), ("voided", 0, 0)):
+            with self.fresh(state=state, ledger=ledger):
                 self.doc(ENTRY, "A", "written", 10, "stock_entry", voided=True, ledger_void_state=state)
-                self.assertEqual(self.erp(ledger), 0)
+                self.assertEqual(self.erp(ledger), expected)
 
     def test_an_entry_a_count_made(self):
         """盘点整份写一张 TK，它生成的单身上没有账本状态。盘点还没进写账本的单独作废得了，进了的服务端拒。"""

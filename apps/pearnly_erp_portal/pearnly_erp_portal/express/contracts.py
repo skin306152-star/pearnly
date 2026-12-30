@@ -331,6 +331,18 @@ PURCHASE_KINDS = ("purchase_invoice", "expense", "goods", "service")
 SALES_KINDS = ("receipt",)
 
 
+# 停下、但单上有写成过的记录：迟到写成（单据已改过、或写的时候 ERP 已作废）。MR.ERP 的「导入期间已改过」只有带着单号才是写进去了
+LANDED_REASONS = (MOVED_DURING_WRITE, VOIDED_AFTER_WRITE, "mrerp.voided_after_write")
+LANDED_WITH_NUMBER = "mrerp.result_unknown: ERR_MOVED_DURING_IMPORT"
+
+
+def landed(state, reason="", docnum="") -> bool:
+    """单上有写成过的记录：账本里此刻有没有它都由账本说了算，ERP 不再把它当成没写进去（12-30）。"""
+    if state == HELD:
+        return reason in LANDED_REASONS or reason == LANDED_WITH_NUMBER and bool(docnum)
+    return state in (WRITTEN, MISMATCH, HANDLED)
+
+
 def in_express(state) -> bool:
     """单据按自己的 Express 状态算不算「写进 Express 的单」（排上了、停下、写成了…）：没排上过的、断开时撤下的不算。"""
     return bool(state) and state != DETACHED

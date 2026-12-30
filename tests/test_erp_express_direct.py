@@ -2208,7 +2208,7 @@ class StockVoid(PushModule):
         from unittest import mock
         self.written(ledger_state="queued", ledger_docnum="", ledger_job="J1", status="void")
         calls = []
-        with mock.patch.object(self.push, "void", lambda doctype, name: calls.append(name)), \
+        with mock.patch.object(self.push, "_void", lambda doctype, name: calls.append(name)), \
                 mock.patch.object(self.push, "company_of", lambda doctype, name: None):
             self.push.job_changed({"source_doctype": "ERP Stock Entry", "source_name": "SE-1", "status": "success",
                                    "job": "J1", "request_key": "erp:stock:SE-1@x", "docnum": "OU691025-002"})

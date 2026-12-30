@@ -500,8 +500,11 @@ def void_sale(name, *, reason=None) -> dict:
     if doc.get("express_summary") or "":
         # 已合进收银日汇总（写进 Express 的、排队的，或一天全退冲成 0 没写的）：作废会让日汇总和小票对不上；走退货
         frappe.throw(_("cashier.voidSummarized"))
-    stock.reverse_movements(ref_type="sale" if doc.sale_type == contracts.SALE else "refund",
-                            ref_id=doc.name, client_uuid=f"sale-void:{doc.name}", reason=reason)
+    from pearnly_erp_portal.express import stock_keep
+
+    with stock_keep.kept(DT, doc.name, voided=True):   # 接上账本之前卖的：账本里没有它，作废不改结存
+        stock.reverse_movements(ref_type="sale" if doc.sale_type == contracts.SALE else "refund",
+                                ref_id=doc.name, client_uuid=f"sale-void:{doc.name}", reason=reason)
     doc.status = "void"
     doc.void_reason = reason
     doc.save(ignore_permissions=True)
