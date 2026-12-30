@@ -23,7 +23,7 @@ from pearnly_core.express_rules.push.prepare import prepare_express
 from pearnly_core.express_rules.push.preflight import ExpressContext
 from pearnly_core.express_rules.targets import stock_groups
 
-from pearnly_erp_portal.express import book_codes, choices, contracts, conversation, facts, target
+from pearnly_erp_portal.express import book_codes, choices, contracts, conversation, facts, item_codes, target
 
 SOURCE = "erp_desk"
 _NO_MAPPINGS = {"accounts": [], "clients": []}
@@ -38,7 +38,8 @@ def _with_written(data) -> dict:
     """:func:`book_facts` 加上回执带回的新建物料（带着自己的单位，`facts.add_new_masters`）。"""
     read = data.get("products") or []
     codes = {str(row.get("code") or "").strip() for row in read if isinstance(row, dict)}
-    return book_questions.facts_of({**data, "products": [*read, *(row for row in facts.reported(data).get("reported_products") or []
+    units = facts.reported(data).get("reported_units")
+    return book_questions.facts_of({**data, **({"units": units} if units else {}), "products": [*read, *(row for row in facts.reported(data).get("reported_products") or []
                                                                   if str(row.get("code") or "").strip() not in codes)]})
 
 
@@ -257,6 +258,41 @@ def _line_asks(doc) -> dict:
             "cost": line_basis.COST_ASK if plain else line_basis.COST_OFF}
 
 
+def _asked_of_erp(needed, fields, direction) -> list:
+    """每题说清哪张票、哪一行、问什么、管多久（共用层一处算，提问重做 12-16）；ERP 的原件就在单据页上，不另给地址。
+    ERP 的存货叫物料（题名「选择物料」、描述句也说物料）。"""
+    return [{**item, "context": question_context.with_why(item["context"], "erp_item")} if item["context"]["ask"] == "item" else item
+            for item in question_context.with_context(needed, fields, direction)]
+
+
+def settle_doubts(company_row, book, data, fields) -> list:
+    """带着 `book_codes.DOUBT` 的行（挂的 ERP 物料早被旧版改写成另一件，D-271）：人在这本账套里答过的照答的，没答过的出「选择物料」题。
+    账本里有票面同名的也要问，只排第一当推荐。答的就是单上那件，编码与单位换算照旧带着；答的是另一件，换成它的编码，数量、单位退回票面的。"""
+    # 只记账、又没带编码的行不问：照票面写，与挂着哪件无关
+    doubted = [item for item in fields["items"] if item.pop(book_codes.DOUBT, None) and (item.get("code") or item["posting_kind"] == "stock")]
+    if not doubted:
+        return []
+    direction, needed = fields["direction"], []
+    name, tax, _branch = choice_rules._party(fields, direction)
+    told = choices.remembered(company_row["name"], book["key"])
+    for item in doubted:
+        label = str(item.get("name") or "").strip()[:50]
+        subject, service = choice_rules.item_subject(direction, tax, name, label), item["posting_kind"] != "stock"
+        subject = choice_rules.service_item_subject(subject) if service else subject
+        own = book_codes.code_here(company_row, item, data)  # loop-query: 一张旧单上可疑的那几行
+        answer = str((told.get("item") or {}).get(subject) or "").strip()
+        if answer != choice_rules.NEW and not book_codes.has(data, answer, not service):   # 没答过；答的不是一件物料（记费用）、这本里已经没有的重问
+            same = book_codes.code_named(data, label, not service)
+            needed.append({"kind": "item", "subject": subject, "label": label, "current": "", "non_stock": service, "expense": False,
+                           **({choice_rules.SERVICE_ONLY: True} if service else {}), "first": [code for code in dict.fromkeys((same, own)) if code], "same": same})
+        elif answer != own:
+            item["code"] = "" if answer == choice_rules.NEW else answer
+            book_codes.as_printed(item)
+            for key in (book_codes.NAME, book_codes.BARCODE, book_codes.BASE, *item_codes.KEYS):
+                item.pop(key, None)
+    return list({question["subject"]: question for question in needed}.values())
+
+
 def prepare(doc, company_row, ensure_masters):
     """``doc``：`push.document` 出的单；``company_row``：ERP 公司（name、tax_id、branch、company_name）；
     ``ensure_masters(company, book)``：这份账套还没读过主档时请电脑读（`masters.ensure`）。"""
@@ -282,6 +318,9 @@ def prepare(doc, company_row, ensure_masters):
     config = _config(book, data, company_row["name"])
     pages = contracts.pages(doc)
     doc = dict(doc)
+    doubts = settle_doubts(company_row, book, data, pages[0]["fields"])
+    if doubts:
+        return {"hold": contracts.CHOICE + ":item", "book": book, "needed": _asked_of_erp(doubts, pages[0]["fields"], doc["direction"])}
     stop, asked = book_codes.settle(company_row, book, data, pages, doc)   # 别的账套带来的编码换成这本里的（D-257）
     if asked and any(not item["options"] for item in asked):
         stop = contracts.WAREHOUSE_UNMAPPED   # 这本里一个仓都没有：没得选，停下说明
@@ -291,9 +330,14 @@ def prepare(doc, company_row, ensure_masters):
         return {"hold": contracts.CHOICE + ":" + ",".join(dict.fromkeys(item["kind"] for item in asked)), "book": book,
                 "needed": question_context.with_context(asked, pages[0]["fields"], doc["direction"])}
     pages = _current_codes(pages, config)
-    if any(item.get(line_basis.ASK) for item in pages[0]["fields"]["items"]):
-        config["book_facts"] = _with_written(data)   # 刚写成、还没重读回来的新建物料也要问得出单位（12-30 D-276）
-    answers = choices.remembered(company_row["name"], book["key"])   # 只认在这一本里答过的（12-29）
+    config["book_facts"] = _with_written(data)   # 刚写成、还没重读回来的新建物料也要问得出单位（12-30 D-276）
+    # 只认在这一本里答过的（12-29）；写成哪一件按各行自己的 ERP 物料定，不按品名（12-30）
+    answers, asked, keys = item_codes.settle(company_row["name"], book["key"], data, pages[0]["fields"], choices.remembered(company_row["name"], book["key"]))
+    item_codes.strip(pages[0]["fields"]["items"])
+    if asked:
+        return {"hold": contracts.CHOICE + ":item", "book": book, "needed": _asked_of_erp(asked, pages[0]["fields"], doc["direction"])}
+    for item in pages[0]["fields"]["items"]:
+        item.setdefault(line_basis.ASK, line_basis.KNOWN)   # 单位对不上又没有换算：哪个入口都问，不照票面数写（用户 12-30）
     own = _own_accounts(pages, config)   # 销项的服务行同样按自己的收入科目记
     trace = {}
     decision = choice_rules.resolve(pages[0]["fields"], direction=doc["direction"], posting_kind=None, config=config,
@@ -325,11 +369,7 @@ def prepare(doc, company_row, ensure_masters):
     if decision["applied"].get(line_basis.UNREAD):
         return {"hold": contracts.MASTERS_UPDATE, "book": book}   # 单位表没读回（旧版 CC 桌面版）：出不了单位题，不照票面数量写
     if decision["needed"]:
-        # 每题说清哪张票、哪一行、问什么、管多久（共用层一处算，提问重做 12-16）；ERP 的原件就在单据页上，不另给地址
-        decision["needed"] = [{**item, "context": question_context.with_why(item["context"], "erp_item")}
-                              if item["context"]["ask"] == "item" else item
-                              for item in question_context.with_context(decision["needed"], pages[0]["fields"], doc["direction"])]
-        # ↑ ERP 的存货叫物料（题名「选择物料」、描述句也说物料）
+        decision["needed"] = item_codes.mark(_asked_of_erp(decision["needed"], pages[0]["fields"], doc["direction"]), keys)
         kinds = ",".join(dict.fromkeys(item["kind"] for item in decision["needed"]))
         return {"hold": contracts.CHOICE + ":" + kinds, "needed": decision["needed"], "book": book, **decided}
     config["choices"] = decision["applied"]

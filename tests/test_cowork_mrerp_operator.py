@@ -199,7 +199,7 @@ class Payload(Framework):
     def test_a_new_item_without_a_known_unit_waits_for_a_choice_and_the_choice_goes_with_the_import(self):
         """12-23：推往 MR.ERP 的票，新物料的单位认不出就停在「要人选」（同 Express 的原因写法），选过按账套记住、随载荷带走；
         MR.ERP 已有的物料、费用采购不问。"""
-        from pearnly_core.mrerp import new_units
+        from pearnly_core.mrerp import item_units, new_units
 
         fields = {"direction": "purchase", "posting_item_type_manual": "goods", "seller_tax": "0105550000001", "seller_name": "Shop",
                   "buyer_tax": OWN, "items": [{"name": "Mug", "unit": "โหล"}, {"name": "Known", "unit": ""}]}
@@ -224,8 +224,15 @@ class Payload(Framework):
         self.assertEqual(saved, [("CWEC-MR", "12:1", "unit", asked["subject"], "BOX", "Mug")])
         self.reserved.clear()
         self.remembered = {asked["subject"]: "BOX"}
+        self.prepare()   # 选的不是票面那个单位：再停一次问换算，不把 โหล 照数写成 กล่อง（用户 12-30）
+        (held,) = self.reserved
+        (factor,) = held["frozen_payload"]["choice_needed"]
+        self.assertEqual((held["reason"], factor["label"], [option["code"] for option in factor["options"]]), ("choice_needed:unit", "Mug", ["BOX", "per", "factor"]))
+        self.reserved.clear()
+        self.remembered[factor["subject"]] = "factor:2"
         self.prepare()
         (sent,) = self.reserved
+        self.assertEqual(sent["frozen_payload"]["mappings"][item_units.ANSWERS], {factor["subject"]: "factor:2"})
         self.assertEqual((sent["disposition"], sent["frozen_payload"]["mappings"][new_units.MAPPING]),
                          ("prepared", {new_units.product_code("Mug"): "BOX"}))
         self.reserved.clear()

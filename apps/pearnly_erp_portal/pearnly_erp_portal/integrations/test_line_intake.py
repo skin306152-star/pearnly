@@ -1051,7 +1051,8 @@ class ChosenPayload(Base):
         doc.creation = "2026-12-25 00:10:00"
         before = json.loads(doc.line_choices)
         with patch.object(line_items, "_store", lambda name, value, settled=(): stored.update(value, settled=list(settled))), \
-                patch.object(line_items, "_stored", lambda name: json.dumps(stored)):
+                patch.object(line_items, "_stored", lambda name: json.dumps(stored)), \
+                patch("pearnly_erp_portal.products.rewritten.in_old", return_value=set()):   # 没有改过名的物料
             self.assertEqual(line_items.refresh(doc), "")
         after = json.loads(doc.line_choices)
         self.assertEqual((after["lines"][2]["product"], after["lines"][2]["new"], after["lines"][2]["decided"]), ("P-BOX", False, True))

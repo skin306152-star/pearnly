@@ -1106,7 +1106,7 @@ class NewMastersReachTheCatalog(unittest.TestCase):
         from pearnly_core.cc_desktop.wire import report_rules
 
         self.assertEqual(mine["META_KEY"], report_rules.NEW_MASTERS_META)
-        self.assertEqual((mine["SUPPLIERS"], mine["CUSTOMERS"], mine["PRODUCTS"]),
+        self.assertEqual((mine["SUPPLIERS"], mine["CUSTOMERS"], mine["PRODUCTS"], mine["UNITS"]),
                          tuple(side for side, _keys in report_rules.NEW_MASTER_LISTS))
         # 心跳目录也是这三个名字（`connections.reports.plan_report` 认的 catalog 键）
         reports = (ROOT / "apps" / "pearnly_cowork" / "pearnly_cowork" / "connections" / "reports.py").read_text(encoding="utf-8")
@@ -1334,7 +1334,8 @@ class Release1122Edges(unittest.TestCase):
         self.assertEqual(_literal(COMPANION / "payload_contract.py", "PACK_LINES_PAYLOAD_VERSION"), server)
         supported = _literal(COMPANION / "payload_contract.py", "SUPPORTED_PAYLOAD_VERSIONS")
         self.assertIn(server, supported)
-        self.assertEqual(max(supported), _literal(COMPANION / "payload_contract.py", "OPERATOR_PARTY_TERMS_PAYLOAD_VERSION"))
+        self.assertEqual(max(supported), _literal(COMPANION / "payload_contract.py", "NEW_UNIT_PAYLOAD_VERSION"))
+        self.assertEqual(max(supported), number_constants(RULES / "common.py", ("NEW_UNIT_PAYLOAD_VERSION",))["NEW_UNIT_PAYLOAD_VERSION"])   # 32：连单位一起建（12-30）
         # 29（调拨带部门）：报 30 也算报了它
         self.assertIn(_literal(COMPANION / "payload_contract.py", "TRANSFER_DEPARTMENT_PAYLOAD_VERSION"), supported)
         self.assertIn("DEPCOD", (COMPANION / "dbf_transfer.py").read_text(encoding="utf-8"))

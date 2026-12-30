@@ -25,13 +25,14 @@
   不问：出入库照旧交品名，盘点停在 ``item_unmapped``。
 """
 from collections import Counter
+from fractions import Fraction
 
 import frappe
 
 from pearnly_core.express_rules.push.account_rules import wire_account_set
 from pearnly_core.express_rules.push import book_questions, desktop_units, line_basis, new_item_negallow, pack_lines, reuse
 from pearnly_core.express_rules.push.choices import DEPARTMENT_NONE, NEW, UNIT, item_norm
-from pearnly_core.express_rules.push.common import FACTOR_PAYLOAD_VERSION, REMARKS_PAYLOAD_VERSION
+from pearnly_core.express_rules.push.common import FACTOR_PAYLOAD_VERSION, NEW_UNIT_PAYLOAD_VERSION, REMARKS_PAYLOAD_VERSION, UNIT_NEW, unit_creatable
 from pearnly_core.express_rules.targets import stock_groups
 
 from pearnly_erp_portal.express import book_codes, book_match, choices, contracts, conversation, facts, target
@@ -69,7 +70,7 @@ ITEM = "item"  # Express 里没有同名存货的商品：选现有存货或新�
 
 def item_subject(product) -> str:
     """选存货按 ERP 商品记（库存单没有对方；写完回填编码后这件商品就不会再问）。"""
-    return f"stock|{product}"
+    return contracts.item_key(product)
 
 
 def account_subject(doctype) -> str:
@@ -330,11 +331,30 @@ def _item_choices(body, data, company, book):
 
     def unit_of(line, subject, new) -> None:
         """随单新建的物料：单位在这份账套的单位表里没有就让人选一次（同采购 / 销售，12-22）；选过的单位码放进行上 ``unit``（电脑按码认）。"""
-        if not table or book_questions.resolve_unit({"units": table}, pack_lines.unit_text(line)):
+        text = pack_lines.unit_text(line)
+        if not table or book_questions.resolve_unit({"units": table}, text):
+            return
+        if unit_creatable(text):   # 表里没有：连单位一起建（用户 12-30）
+            line.update({UNIT_NEW: True} if new else {})
             return
         value = units.get(subject) or ""
-        if new and value in {str(row.get("code") or "") for row in table}:
+        name = next((str(row.get("name") or row.get("short") or value) for row in table if value and str(row.get("code") or "") == value), "")
+        if new and name:
             line["unit"] = value
+            if text:   # 票面写了单位、这本账建不了它：选的是另一个，数量要按人填的换算记
+                asks = f"{subject}|{book_questions.norm(text)}"
+                told = book_questions.told_factor(choices.chosen(company, UNIT, asks, book))  # loop-query: 单位建不进账套的那几件
+                if told:
+                    converted = pack_lines.in_base({**line, "unit": text}, value, book_questions.as_decimal(told))
+                    if not book_questions.storable(contracts.d(converted["qty"])):
+                        body.setdefault(UNFIT_KEY, book_questions.unfit_reason(book_questions.UNFIT, body["lines"].index(line) + 1, line.get("qty"), text, converted["qty"], name, line.get("name")))
+                        return
+                    line.clear()
+                    line.update(converted)
+                elif (UNIT, asks) not in asked:
+                    asked.add((UNIT, asks))
+                    needed.append({"kind": UNIT, "subject": asks, "label": str(line.get("name") or "")[:140], "current": "", "existing": True,
+                                   "options": book_questions.conversion_options(text, name)})
         elif (UNIT, subject) not in asked:
             asked.add((UNIT, subject))
             needed.append({"kind": UNIT, "subject": subject, "label": str(line.get("name") or "")[:140], "current": "",
@@ -406,12 +426,27 @@ def _own_codes(company_row, book, data, body) -> dict:
         if id(settled) in off:
             line.pop("factor", None)   # 换算率是按别的那本的库存单位定的
             line[line_basis.ASK] = 1   # 单位从严核（`book_codes.unit_known`）
+            if body["doctype"] == COUNT and line["code"]:
+                _in_book_unit(line, book_codes.stock_rows(data).get(line["code"]) or {}, data)
         if line.get("loccod"):
             line["loccod"] = moved.get(line["loccod"], line["loccod"])
     for key in ("loccod", "to_loccod"):
         if body.get(key):
             body[key] = moved.get(body[key], body[key])
     return {}
+
+
+def _in_book_unit(line, row, data) -> None:
+    """盘点轧差后的数是 ERP 的库存单位，那本按另一个单位记：两边有一边的包装说得清一个是几个的（1 箱 = 24 个），换成那本的库存单位；
+    说不清的不动，照旧停下。"""
+    unit, qty = str(row.get("unit") or "").strip(), contracts.d(line["qty"])
+    name = contracts.unit_names(data).get(unit) or unit
+    packs = frappe.get_all("ERP Product Unit", filters={"parenttype": "ERP Product", "parent": line.get("product")}, fields=["unit_name", "factor_to_base"], limit_page_length=0)  # bounded: 一件物料的包装  # loop-query: 单位不同的那几件
+    mine = next((contracts.d(pack.factor_to_base) for pack in packs if contracts.d(pack.factor_to_base) > 0 and book_questions.same_unit(pack.unit_name, name)), None)
+    theirs = ticket_units.own_pack(row, line["unit"], data)
+    qty = book_questions.times(qty, contracts.d(theirs)) if theirs else book_questions.times(qty, book_questions.as_decimal(1 / Fraction(mine))) if mine else None
+    if name and qty is not None and book_questions.storable(qty):
+        line.update(qty=_plain(qty), unit=name)
 
 
 def _items(lines) -> list:
@@ -422,6 +457,8 @@ def _items(lines) -> list:
 def _version(base, lines) -> int:
     if any(line.get("new_ok") for line in lines):
         base = max(base, NEW_ITEM_PAYLOAD_VERSION)
+    if any(line.get(UNIT_NEW) for line in lines):
+        base = max(base, NEW_UNIT_PAYLOAD_VERSION)
     if any(line.get("negallow") for line in lines):
         base = max(base, STOCK_NEGALLOW_PAYLOAD_VERSION)
     return max(base, REMARKS_PAYLOAD_VERSION) if any(line.get("remarks") for line in lines) else base
@@ -460,6 +497,8 @@ def prepare(body, company_row, ensure_masters) -> dict:
     if stopped:
         return stopped
     items = _item_choices(body, data, company_row["name"], book["key"])
+    if body.get(UNFIT_KEY):
+        return {"failed": body[UNFIT_KEY], "book": book}
     if book_codes.several(company_row) and any((line.get("code") or line.get(line_basis.ASK) and not items)
                                               and not line.get("factor") and not book_codes.unit_known(line, data) for line in body["lines"]):
         return {"failed": UNIT_NOT_IN_BOOK, "book": book}   # 行上的单位不是这本里这件物料的：电脑会按库存单位照数写，不交

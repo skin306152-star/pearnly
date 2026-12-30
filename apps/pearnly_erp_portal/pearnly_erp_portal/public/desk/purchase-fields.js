@@ -35,7 +35,7 @@
 		Object.assign(field.df, changes); field.refresh();
 	};
 	u.line_keys = ["item_type", "product", "description", "code", "barcode", "qty", "unit", "unit_price",
-		"discount", "vat_rate", "wht_rate", "category", "subcategory", "warehouse", "new_item"];
+		"discount", "vat_rate", "wht_rate", "category", "subcategory", "warehouse", "new_item", "item_chosen"];
 	// 行上「入库」勾选 = 这一行入不入库（11-06 按行选物料与库存）：不勾就是只记账（服务端 `item_type = service`）
 	u.clean_lines = lines => (lines || []).filter(row => row.description || row.product)
 		.map(row => ({...row, ...(row.stock_in === undefined ? {} : {item_type: Number(row.stock_in) ? "goods" : "service"})}))

@@ -136,12 +136,12 @@ class Resolve(Base):
                 self.assertEqual([(given[:2], made) for given, made in self.settled], [(("ERP Product", "Flow Paint"), 0)])  # 建之前排队核一遍，接着用的不核
                 self.settled.clear()
 
-    def test_two_lines_of_one_document_in_different_units_stay_two_items(self):
-        # 单位说不通、提交时又没有地方问：照旧各建一件，不让整张票交不上
+    def test_two_lines_of_one_document_in_different_units_are_one_item(self):
+        # 用户 12-30：建成一件，第一行的单位当它的单位；第二行的换算收单时先问好（`operator._units_asked`），没答的提交时按「单位未定义」拒
         created = []
         first = purchase.resolve(self.line(), company="CO-1", created=created)
         second = purchase.resolve({**self.line(), "unit": "แพ็ค"}, company="CO-1", created=created)
-        self.assertEqual((first["product"], second["product"]), ("PRD-1", "PRD-2"))
+        self.assertEqual((first["product"], second["product"], second["unit"], created), ("PRD-1", "PRD-1", "แพ็ค", ["PRD-1"]))
 
     def test_a_same_name_item_from_before_still_gets_a_new_one(self):
         self.items = [item(creation=BEFORE)]

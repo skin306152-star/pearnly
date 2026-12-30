@@ -45,9 +45,9 @@ from pearnly_core.write_precheck import contracts as card
 from pearnly_core.write_precheck import preselect
 
 from pearnly_erp_portal.access import guard
-from pearnly_erp_portal.express import choices, contracts, conversation, facts, pending, pos_day, printed, push, stock_entry, target, walk_in
+from pearnly_erp_portal.express import choices, contracts, conversation, facts, item_codes, pending, pos_day, printed, push, stock_entry, target, walk_in
 from pearnly_erp_portal.masters import company as companies
-from pearnly_erp_portal.mrerp import choices as mrerp_choices, contracts as mrerp_contracts, push as mrerp_push
+from pearnly_erp_portal.mrerp import choices as mrerp_choices, contracts as mrerp_contracts, items as mrerp_items, push as mrerp_push
 
 PREFIXES = pending.PRECHECK_PREFIXES  # 单号前缀（待处理也按它给要人选的行带单号）
 WRITE = {push.PURCHASE: "purchase.write", push.SALES: "sales.write", push.POS_DAY: "cashier.write",
@@ -293,7 +293,7 @@ def _option(row, note="") -> dict:
     if row.get("note"):
         out["note"] = str(row["note"])  # 题里自带的说明（单位成本是每什么单位的），不翻译
     if row.get("hint"):
-        out.update(hint=True, note=_(preselect.NOTE_HISTORY))  # 按 Express 历史推荐：只标「推荐」、不选中（散客记到哪个客户档，D-199）
+        out.update(hint=True, **({} if row["hint"] == "name" else {"note": _(preselect.NOTE_HISTORY)}))  # 按 Express 历史推荐：只标「推荐」、不选中（散客记到哪个客户档，D-199）
     if note:
         out["note"] = _(note)
     return out
@@ -311,6 +311,7 @@ def _item(raw, data, company_row, body, doctype, name="") -> dict:
             **({"record_subject": raw["record_subject"]} if raw.get("record_subject") else {}),
             # 没读到客户、散客记到哪：只能选已有的，记答案与弹窗按它不给「新建」（原来小账套会混进「新建」，选了记不成、反复问）
             **({"existing_only": True} if raw.get("existing_only") else {}),
+            **{key: raw[key] for key in ("first", "same", item_codes.ALSO) if raw.get(key)},
             # 存货题能选哪些物料（`choices.item_range`）：记答案（:func:`save`）按题上的标记取，漏带就只认库存品（12-23）
             **{mark: True for mark in ("non_stock", choice_rules.SERVICE_ONLY) if kind == "item" and raw.get(mark)},
             **({"context": raw["context"]} if raw.get("context") else {}),  # 哪张票、哪一行、问什么、管多久（提问重做 12-16）
@@ -332,7 +333,8 @@ def _item(raw, data, company_row, body, doctype, name="") -> dict:
                 item["options"] = hinted
         if kind == "item":
             # 「新建」固定列出、已有的走搜索（同 Cowork `precheck_source.choice_items`）：题面写着「或新建」，LINE 打字搜不到它（12-23）
-            item["options"] = [_option(row) for row in rows if row["code"] == choice_rules.NEW]
+            # 单上原来那件与票面同名的那件也固定列出（D-271，`prepare.settle_doubts`）
+            item["options"] = [_option(row) for row in rows if row["code"] == choice_rules.NEW or row["code"] in (raw.get("first") or ())]
         return item
     first = [_option(chosen, note)] if chosen else []
     if kind == "account" and item["direction"] != "sales" and subject != "revenue":
@@ -801,6 +803,9 @@ def mrerp_needed(company, doctype, picked=None, body=None, doc_kind=None, held=N
     from pearnly_erp_portal.express import api
 
     menu_view, master_view = mrerp_choices.views(row, (picked or {}).get("book"))
+    if body:
+        body, unsure = mrerp_push.items_of(row, (picked or {}).get("book"), body, doc_kind)
+        unsure = mrerp_items.with_options(company, unsure)
     # 题目用单据弹窗同一套项目名（`api.mrerp_label`，原来直接放了单据类型 / 字段键，卡上显示 purchase）；选项「代码 · 名称」
     # （同 Cowork `guided.push_setup`、记住的选择的显示）
     return [{"kind": raw["kind"], "subject": raw["subject"], "label": api.mrerp_label(raw),
@@ -809,7 +814,7 @@ def mrerp_needed(company, doctype, picked=None, body=None, doc_kind=None, held=N
             for raw in mrerp_contracts.needed(menu_view, master_view, direction)] + \
         ([{**raw, "value": "", "source": "", "direction": direction}
           for raw in [*(mrerp_push.party_asked(row, (picked or {}).get("book"), body) if held is None else held),
-                      *mrerp_push.units_of(row, (picked or {}).get("book"), body, doc_kind)["needed"]]] if body else [])
+                      *unsure, *mrerp_push.units_of(row, (picked or {}).get("book"), body, doc_kind, unsure)["needed"]]] if body else [])
 
 
 def mrerp_body(doctype, name) -> tuple:
@@ -892,7 +897,7 @@ def save_mrerp(company, doctype, answers, seen, name=None, picked=None, body=(No
         seen.add(own)
         checked.append((key, *told))
     for (kind, subject), value, label in checked:
-        if kind in (choices.ACCOUNT_SET, choice_rules.UNIT, "party"):
+        if kind in (choices.ACCOUNT_SET, choice_rules.UNIT, "party", "item"):
             # overwrite-ok: 前面读记过的单位只用来判哪几题要问；写的是人刚选的值，不是读出再算的，后选的为准
             choices.remember(company, kind, subject, value, label, book=where)  # loop-query: 一张卡片答的几项，同一项只记一次
             continue
@@ -1140,6 +1145,7 @@ def save(company, found, answers, seen=None) -> int:
             companies.set_vat_registered(company, value)
         else:
             choices.remember(company, item["kind"], item.get("record_subject") or item["subject"], value, label, book=where)
+            item_codes.keep(company, item, value, label, where)
     for subject, value, label in ticks:
         choices.remember(company, new_item_negallow.KIND, subject, value, label, book=where)  # loop-query: 一张单几件新建物料
     return len(checked) + len(ticks)

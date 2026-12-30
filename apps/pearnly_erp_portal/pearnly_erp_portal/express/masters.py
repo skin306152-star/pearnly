@@ -1279,9 +1279,12 @@ def _claim_locked(doctype, company, book, values, code):
     if not name and doctype == PRODUCT:   # 上次为这本另建、换回这本时让出编码的那条：接着用
         name = _apart_already(company, book, values)
     if name:
-        if not frappe.db.get_value(doctype, name, "is_active"):
+        active = frappe.db.get_value(doctype, name, "is_active")
+        if not active:
             frappe.db.set_value(doctype, name, "is_active", 1, update_modified=False)
-        if key and mark.startswith(book_switch.AWAY):   # 换本时停用的又用上了：记回是这一本认领的，下一次同步不再停用
+        # 换本时停用的又用上了：记回是这一本认领的，下一次同步不再停用。旧版停用的没有记号，写的不是现用那本的同样要记
+        if key and (mark.startswith(book_switch.AWAY) or doctype == PRODUCT and apart and not active and key != book_switch.last_landed(company)
+                    and not frappe.db.get_value(doctype, name, CLAIMED_FROM)):
             frappe.db.set_value(doctype, name, CLAIMED_FROM, key, update_modified=False)
         return name
     record = {key: value for key, value in values.items() if key != "units"}

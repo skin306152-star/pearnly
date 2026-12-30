@@ -139,12 +139,14 @@ class Prepare(Base):
         self.masters(key, units=[{"code": "กล", "name": "กล่อง"}, {"code": "ชน", "name": "ชิ้น"}], facts={
             "accounts": ACCOUNTS, "mapping": MAPPING, "catalog": {"isacc_candidates": [{"code": "ST01", "desc": "Stock", "fit": True}]}})
         body = doc()
-        body["items"][0].update(name="Pack item", code="", unit="กล่อง", qty="2", factor="12", stock_pack={"unit": "ก้อน", "factor": "12"})
+        body["items"][0].update(name="Pack item", code="", unit="กล่อง", qty="2", factor="12", stock_pack={"unit": "箱", "factor": "12"})
         subject = next(need["subject"] for need in self.prepare(body)["needed"] if need["kind"] == "unit")  # กล่อง 账套有，ก้อน 没有
         choices.remember(COMPANY["name"], "item", subject, C.NEW, book=the_book())
         choices.remember(COMPANY["name"], "unit", subject, "ชน", book=the_book())
+        question, = self.prepare(body)["needed"]   # 选的不是 箱：1 箱 = 几 ชิ้น 要人填，不照抄
+        choices.remember(COMPANY["name"], "unit", question["subject"], "factor:2", book=the_book())
         item = self.prepare(body)["payload"]["items"][0]
-        self.assertEqual((item["unit_code"], item["qty"], item.get("factor")), ("ชน", "24", None))
+        self.assertEqual((item["unit_code"], item["qty"], item.get("factor")), ("ชน", "48", None))
 
     def test_a_line_matched_to_an_item_of_the_books_keeps_its_pack(self):
         """名字对得上、或人选了账套已有的物料：不换，电脑按那件物料自己的单位写。"""
@@ -5160,10 +5162,12 @@ class LinkProducts(PushModule):
                 self.assertEqual((self.products["PRD-1"]["express_code"], self.products["PRD-1"].get("express_claimed_from")),
                                  ("ST-0099", "k-there" if several else None))
 
-    def test_a_code_already_mapped_stays_as_it_is(self):
+    def test_a_code_already_mapped_stays_and_the_line_points_at_it(self):
+        """写进的是 ERP 早有的那件：编码留在它身上，这一行改指它，随单新建的停用（12-30）。"""
         self.products["PRD-9"] = {"name": "PRD-9", "product_name": "น้ำแข็ง", "express_company": "CO-1",
                                   "express_code": "ST-0099", "is_active": 1}
-        self.assertEqual(self.link([{"seq": 2, "name": "น้ำแข็งก้อน", "code": "ST-0099"}]), (None, None))
+        self.assertIsNone(self.link([{"seq": 2, "name": "น้ำแข็งก้อน", "code": "ST-0099"}])[1])
+        self.assertEqual((self.lines["L2"]["product"], self.products["PRD-1"]["is_active"], self.products["PRD-9"]["express_code"]), ("PRD-9", 0, "ST-0099"))
 
     def test_other_documents_of_the_same_company_do_not_keep_the_code_away(self):
         """第一张写成之前同一家公司已经用这件新物料开了几张单（采购、销售、收银、出入库都算）：随单新建出来的照样挂码；别家公司用过的
@@ -5199,14 +5203,17 @@ class LinkProducts(PushModule):
 
     def test_an_operator_code_without_a_line_number_is_matched_by_the_line_name(self):
         """代录回执只报随单新建的存货 {name, code}、没有序号（`common.written_codes`，11-16 验收）：按品名认，品名唯一的那一行才挂；
-        同名两行认不准、不挂。"""
+        同名两行挂着不同的物料认不准、不挂。"""
         self.assertEqual(self.link([{"name": "อื่น", "code": "ST-0099"}]), (None, None))
         self.assertEqual(self.link([{"name": "น้ำแข็งก้อน", "code": "ST-0099"}]), ("CO-1", "ST-0099"))
         self.products["PRD-1"].pop("express_code")
         self.products["PRD-1"].pop("express_company")
         self.lines["L3"] = {"name": "L3", "parent": "PUR-1", "parenttype": "Purchase Document", "idx": 3,
-                            "product": "PRD-1", "description": "น้ำแข็งก้อน"}
+                            "product": "PRD-2", "description": "น้ำแข็งก้อน"}
+        self.products["PRD-2"] = {"name": "PRD-2", "product_name": "น้ำแข็งก้อน", "is_active": 1}
         self.assertEqual(self.link([{"name": "น้ำแข็งก้อน", "code": "ST-0099"}]), (None, None))
+        self.lines["L3"]["product"] = "PRD-1"   # 两行就是同一件（同名的只建一件，12-30）：认得准
+        self.assertEqual(self.link([{"name": "น้ำแข็งก้อน", "code": "ST-0099"}]), ("CO-1", "ST-0099"))
 
     def test_a_name_the_ledger_cannot_spell_still_takes_its_code(self):
         """账本只写得下泰文码页的字、最多 50 个：回执里的品名是删过、截过的（中文整个没了）。按行序号对上，品名两边都换成账本的样子再比
@@ -5797,20 +5804,36 @@ class StockEntries(Base):
         self.assertNotIn("negallow", payload["items"][0])
         self.assertEqual(payload["payload_version"], self.stock.NEW_ITEM_PAYLOAD_VERSION)
 
-    def test_a_new_item_whose_unit_is_not_in_the_unit_table_is_asked_for_one(self):
-        """12-22 用户「让人选一次」：出入库单随单新建的物料同采购 / 销售；选的单位码放在行上 ``unit``（电脑按码认）。"""
+    def test_a_new_item_whose_unit_is_not_in_the_unit_table_is_made_with_its_unit(self):
+        """用户 12-30：单位表里没有的，连单位一起建（同采购 / 销售），出库、入库 / 调整、仓间调拨同一处。"""
         key = self.computer([book()])[0]
         self.masters(key, units=[{"code": "ชน", "name": "ชิ้น"}, {"code": "กล", "name": "กล่อง"}])
         asked = self.prepared(self.body(doctype="OU", lines=[self.new_item()]))
+        self.assertEqual([q["kind"] for q in asked["needed"]], ["item"])
+        choices.remember(COMPANY["name"], "item", "stock|PRD-9", C.NEW, book=the_book())
+        for doctype, extra in (("OU", {}), ("PI", {}), ("RL", {"to_loccod": "03"})):
+            payload = self.prepared(self.body(doctype=doctype, lines=[self.new_item()], **extra))["payload"]
+            self.assertEqual((payload["items"][0]["unit"], payload["items"][0]["unit_new"], payload["items"][0]["qty"], payload["payload_version"]), ("ถุง", True, "4", 32), doctype)
+        line = self.prepared(self.body(doctype="OU", lines=[self.new_item(unit="ชิ้น")]))["payload"]["items"][0]
+        self.assertEqual((line["unit"], "unit_new" in line), ("ชิ้น", False))
+
+    def test_a_new_item_whose_unit_cannot_be_made_is_asked_for_one_and_converted(self):
+        """12-22 用户「让人选一次」：选的单位码放在行上 ``unit``（电脑按码认）；票面写的是另一个单位，数量按人填的换算记。"""
+        key = self.computer([book()])[0]
+        self.masters(key, units=[{"code": "ชน", "name": "ชิ้น"}, {"code": "กล", "name": "กล่อง"}])
+        asked = self.prepared(self.body(doctype="OU", lines=[self.new_item(unit="箱")]))
         self.assertEqual([(q["kind"], q.get("when", {}).get("value")) for q in asked["needed"]], [("item", None), ("unit", C.NEW)])
         choices.remember(COMPANY["name"], "item", "stock|PRD-9", C.NEW, book=the_book())
-        for doctype, extra in (("OU", {}), ("PI", {}), ("RL", {"to_loccod": "03"})):   # 出库、入库 / 调整、仓间调拨同一处
-            asked = self.prepared(self.body(doctype=doctype, lines=[self.new_item()], **extra))
-            self.assertEqual([q["subject"] for q in prepare.units_asked(asked)], ["stock|PRD-9"], doctype)
+        asked = self.prepared(self.body(doctype="OU", lines=[self.new_item(unit="箱")]))
         self.assertEqual((asked["hold"], [row["code"] for row in asked["needed"][0]["options"]]), (E.CHOICE + ":unit", ["ชน", "กล"]))
-        choices.remember(COMPANY["name"], "unit", "stock|PRD-9", "กล", book=the_book())
-        self.assertEqual(self.prepared(self.body(doctype="OU", lines=[self.new_item()]))["payload"]["items"][0]["unit"], "กล")
-        self.assertEqual(self.prepared(self.body(doctype="OU", lines=[self.new_item(unit="ชิ้น")]))["payload"]["items"][0]["unit"], "ชิ้น")
+        choices.remember(COMPANY["name"], "unit", "stock|PRD-9", "ชน", book=the_book())
+        question, = self.prepared(self.body(doctype="OU", lines=[self.new_item(unit="箱")]))["needed"]
+        choices.remember(COMPANY["name"], "unit", question["subject"], "factor:6", book=the_book())
+        item = self.prepared(self.body(doctype="OU", lines=[self.new_item(unit="箱")]))["payload"]["items"][0]
+        self.assertEqual((item["unit"], item["qty"]), ("ชน", "24"))
+        choices.remember(COMPANY["name"], "unit", question["subject"], "per:12", book=the_book())   # 1 ÷ 12 Express 存不下：停下说哪一行
+        self.assertIn("ERR_EXPRESS_LINE_QTY_UNIT", self.prepared(self.body(doctype="OU", lines=[self.new_item(unit="箱", qty="1")]))["failed"])
+        self.assertEqual(self.prepared(self.body(doctype="OU", lines=[self.new_item(unit="")]))["payload"]["items"][0]["unit"], "ชน")   # 没写单位的：就是选的那个
 
     def test_a_name_that_only_matches_without_punctuation_carries_the_item_code(self):
         key = self.computer([book()])[0]
@@ -6029,7 +6052,7 @@ class PosDaySummaries(Base):
         self.masters(key, units=[{"code": "ชน", "name": "ชิ้น"}, {"code": "กล", "name": "กล่อง"}], facts={
             "accounts": ACCOUNTS, "mapping": MAPPING, "catalog": {"isacc_candidates": [{"code": "ST01", "desc": "Stock", "fit": True}]}})
         body = self.day_doc([["เงินสด", "321.00"]])
-        body["items"][0].update(name="กระสอบ", code="", unit="แพ็คพิเศษ")
+        body["items"][0].update(name="กระสอบ", code="", unit="")
         asked = self.prepare(body)
         self.assertEqual([q["kind"] for q in asked["needed"]], ["item", "unit"])
         subject = asked["needed"][0]["subject"]
@@ -6978,7 +7001,7 @@ class ExpressWaiting(PushModule):
                 mock.patch.object(api, "_document", lambda doctype, name, write=False: failed), \
                 mock.patch.object(api.guard, "has", lambda capability, user=None: True), \
                 mock.patch.object(api.mrerp_push, "send", lambda d, n, manual=False: sent.append((d, n, manual))), \
-                mock.patch.object(api.mrerp_push, "answer", lambda d, n, a: answered.append(a) or True), \
+                mock.patch.object(api.mrerp_push, "answer", lambda d, n, a, _document=None: answered.append(a) or True), \
                 mock.patch.object(api.frappe, "parse_json", json.loads, create=True):
             api.retry("Purchase Document", "PUR-1")
             self.assertEqual(sent, [("Purchase Document", "PUR-1", True)])  # 人点的：清被踢标记
@@ -6987,9 +7010,9 @@ class ExpressWaiting(PushModule):
             failed["ledger_reason"] = "mrerp.result_unknown: ERR_TECHNICAL"  # 结果不明：可能已写进去，不再推
             view = api.retry("Purchase Document", "PUR-1")
             self.assertEqual((len(sent), view["late"], view["reason"]), (1, True, "mrerp.result_unknown: ERR_TECHNICAL"))
-            api.mrerp_push.answer = lambda d, n, a: None  # 别人先答掉（D-186）：回此刻的样子；不认得的照旧拒
+            api.mrerp_push.answer = lambda d, n, a, _document=None: None  # 别人先答掉（D-186）：回此刻的样子；不认得的照旧拒
             self.assertTrue(api.answer("Purchase Document", "PUR-1", "[{}]")["late"])
-            api.mrerp_push.answer = lambda d, n, a: False
+            api.mrerp_push.answer = lambda d, n, a, _document=None: False
             with self.assertRaises(Exception):
                 api.answer("Purchase Document", "PUR-1", "[{}]")
 

@@ -52,7 +52,7 @@
 				if (!line.form.get_value("description") && !line.form.get_value("product")) continue;
 				const row = line.form.get_values(ignore_errors, !ignore_errors);
 				if (!row) {line.section.collapse(false); layout.navigate("items"); return null;}
-				lines.push(row);
+				lines.push(line.asked && row.product ? {...row, item_chosen: 1} : row);   // 没定的行，人这次选的（服务端 `line_memory.CHOSEN`）
 			}
 			// 内部来源与留底字段留在契约里，不作为商家可见的开关。
 			return {...Object.fromEntries(["source", "source_file", "image_sha256", "ocr_review"]
@@ -99,6 +99,7 @@
 				stock_out: (values.item_type || "goods") === "goods" ? 1 : 0});
 			line.form.sections.filter(section => section.df.collapsed).forEach(section => section.collapse(true));
 			await line.choice.show();
+			if (editable && values.pick_item && values.description) {line.asked = 1; await line.choice.ask({optional: !Number(line.form.get_value("stock_out"))});}
 			line.ready = true; if (editable) void line.units(); line.section.collapse(false); changes();
 			return line;
 		};

@@ -2,7 +2,7 @@
 
 造数据（只用 new 数据集，公司接了 Express）：账套资料带单位表（ชิ้น / กล่อง / อัน）；新物料的基本单位「อัน」、单位表 1 กล่อง = 12：
 - 采购、销售各一张 2 กล่อง；一张同一物料两行（กล่อง 在前、อัน 在后）；一张入库单 2 กล่อง（每箱成本 120）；一张盘点前没有的收银不在这里；
-- 基本单位账套里没有（「ก้อน」）的物料：问的是基本单位，答「ชิ้น」；
+- 基本单位账套里没有（「ก้อน」）的物料：不问，连单位一起建（用户 12-30）；
 - 照写账件替 Express 建出物料与结存（电脑新建只认写账件的单位，四个单位列同码、系数 1），挂码、主档同步落一次；
 - 采购、销售各一件新物料，第一张写成之前已经开了两张；
 - 同一张采购单给 MR.ERP 的样子；
@@ -271,9 +271,9 @@ def judge(params, results, camera_code=None):
             {"case": f"{where} 同一新物料两行，箱在前、个在后：都按个交，结存 26", "seen": [row.get("two"), two],
              "ok": [[line[0], line[3]] for line in row.get("two") or []] == [["อัน", "24"], ["อัน", "2.00"]] and two.get("express") == ["อน", "26"]
              and two.get("erp_qty") == 26 and two.get("packs") == kept},
-            {"case": f"{where} 基本单位账套里没有：问的是基本单位，数量照样换好，同步后换算还在", "seen": [row.get("other_asked"), row.get("other"), other],
-             "ok": "unit" in (row.get("other_asked") or []) and [[line[1], line[2], line[3]] for line in row.get("other") or []] == [["ชน", None, "24"]]
-             and other.get("express") == ["ชน", "24"] and other.get("packs") == kept and other.get("erp_qty") == 24},
+            {"case": f"{where} 基本单位账套里没有：不问单位，按基本单位交、连单位一起建，数量照样换好，同步后换算还在", "seen": [row.get("other_asked"), row.get("other"), other],
+             "ok": "unit" not in (row.get("other_asked") or []) and [[line[0], line[1], line[3]] for line in row.get("other") or []] == [["ก้อน", None, "24"]]
+             and other.get("express") == ["ก้อน", "24"] and other.get("packs") == kept and other.get("erp_qty") == 24},
             {"case": f"{where} 没写过基本单位、只定了包装的物料，一行按箱、一行没写单位：不问，都按基本单位交", "seen": [row.get("blank_asked"), row.get("blank")],
              "ok": "unit" not in (row.get("blank_asked") or []) and [[line[0], line[1], line[3]] for line in row.get("blank") or []] == [["ชิ้น", None, "24"], ["ชิ้น", None, "2.00"]]},
             {"case": f"{where} 第一张写成之前同一件新物料已经开了两张：写成就挂上码，不另建同名的，第二张不再问物料", "seen": row.get("several"),

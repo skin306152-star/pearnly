@@ -92,6 +92,18 @@ class Documents(Books, base.Base):
         self.masters(self.there, **{**THERE, "products": [{"code": "PN00090", "name": "FILE TK01 (ใหม่)", "kind": "stock", "barcode": "885001"}]})
         self.assertEqual(self.into(self.there, self.ticket(code_barcode="885001"))["payload"]["items"][0]["code"], "PN00090")
 
+    def test_a_unit_the_item_in_this_book_does_not_have_is_asked_about_everywhere(self):
+        """12-30 D-271 三审顺带查出：换成这本里的那件、ERP 的换算作废以后，票面的打不是它的单位。原来只在 CC 对话里问，网页、LINE、再写一次照数写，
+        2 打写成 2 个。"""
+        self.masters(self.there, **{**THERE, "units": [{"code": "01", "name": "อัน"}, {"code": "02", "name": "โหล"}], "products": [
+            {"code": "PN00090", "name": WRENCH, "kind": "stock", "unit": "01"}, {"code": "PN00091", "name": FILE, "kind": "stock", "unit": "01"}]})
+        body = self.ticket(unit="โหล", qty="2", price="100", factor="12", code_base="กล่อง", code_qty="2", code_unit="โหล")
+        asked = self.into(self.there, body)
+        self.assertEqual(asked["hold"], E.CHOICE + ":unit", asked)
+        choices.remember(COMPANY["name"], "unit", asked["needed"][0]["subject"], "factor:12", "", book=self.there)
+        item = self.into(self.there, body)["payload"]["items"][0]
+        self.assertEqual((item["code"], item["qty"], item["factor"]), ("PN00091", "2.00", "12"))
+
     def test_an_answer_given_in_the_other_book_does_not_count_here(self):
         """在甲本选的 PN00090、S01，到乙本不拿去写成别的东西，哪怕两本里那个编码恰好同名：重新问。"""
         body = self.ticket(said="file TK", code="", name="")
@@ -578,13 +590,16 @@ class Units(Books, base.PushModule):
         self.answer(asked, "factor:12")
         self.assertEqual(self.pieces(self.into(self.there, body)["payload"]), [E.d(24)])
 
-    def test_nothing_changes_where_the_printed_quantity_was_not_put_back(self):
-        """只有一本账套的公司、两本单位相同的：照旧，不多停一次。"""
+    def test_a_company_with_one_book_or_the_same_unit_in_both_is_asked_too(self):
+        """用户 12-30：单位对不上又没有换算，任何入口都停下问，绝不照票面数写——只有一本账套的、两本单位相同的也一样；答过就不再问。"""
         self.masters(self.there, **{**THERE, "units": self.TABLE, "products": [{"code": "PN00091", "name": FILE, "kind": "stock", "unit": "หล"}]})
-        self.assertIn("payload", self.into(self.there, self.dozen(unit="ลัง", code_unit="ลัง")))
+        body = self.dozen(unit="ลัง", code_unit="ลัง")
+        question, = self.into(self.there, body)["needed"]
+        choices.remember(COMPANY["name"], "unit", question["subject"], "factor:4", book=self.there)
+        self.assertIn("payload", self.into(self.there, body))
         self.there, = self.computer([book(path=OTHER, uid="vsn:9/9")])
         self.read()
-        self.assertIn("payload", self.prepare(self.dozen(code="PN00091")))
+        self.assertEqual(self.prepare({**self.dozen(code="PN00091"), "number": "IV-2"})["hold"], E.CHOICE + ":unit")
 
     def test_the_card_asks_it_with_nobody_in_a_conversation_and_keeps_the_answer(self):
         """提交前弹窗、LINE 出题、开始前卡、代录预检都走 `precheck.collect` / `save`：不在 CC 对话里也出这一题，填的数记在这一本。"""

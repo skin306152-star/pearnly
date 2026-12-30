@@ -106,6 +106,26 @@ def subject(product, unit, base) -> str:
     return f"{PREFIX}{product}|{unit_rules.norm(unit)}|{unit_rules.norm(base)}"
 
 
+def new_subject(description, unit, base) -> str:
+    """同一张票上同名的两行、单位不同、都答了「新建」：第二行的换算在那件物料建出来以前就要问（12-30）。键里用品名代替物料，建成以后照名找得回
+    （:func:`answer_of`、:func:`factor_of`）。"""
+    from pearnly_core.express_rules.push.choices import item_norm
+
+    return subject("new:" + item_norm(str(description or "")[:50]), unit, base)
+
+
+def new_factor(company, description, unit, base, book):
+    """:func:`new_subject` 那一题答过的换算（1 票面单位 = 几个 ``base``）；没答过回 None。"""
+    from pearnly_erp_portal.express import choices
+
+    told = unit_rules.told_factor(choices.chosen(company, KIND, new_subject(description, unit, base), book))
+    return unit_rules.as_decimal(told) if told else None
+
+
+def _new_subject_of(product, unit, base) -> str:
+    return new_subject(frappe.db.get_value(PRODUCT, product, "product_name"), unit, base)
+
+
 def allowed(company, product_doc, unit, day=None, session_id="") -> list:
     """能直接选「按这个单位记」的单位。票面写的正是要写的那本里这件物料的单位、与 ERP 的不同，或那本里认不出是哪一件（名称不同、有几件同名）：
     只能填换算——选了 ERP 的单位可能就是把 1 个当 1 箱。"""
@@ -140,22 +160,104 @@ def problem(units, value) -> str:
 def answer_of(company, product, unit, base, day=None, session_id="") -> str:
     """这家公司在这张单（``day`` 单据日期、``session_id`` 收单那段对话）要写的那本账套里，对这件物料、这个票面单位答过的（单位名，或
     ``factor:<几个基本单位>`` / ``per:<1 个基本单位 = 几个票面单位>``）；没答过回空。"""
-    from pearnly_erp_portal.express import book_match, choices
+    from pearnly_erp_portal.express import book_match
 
     if not company or not product or not str(unit or "").strip():
         return ""
-    return choices.chosen(company, KIND, subject(product, unit, base), book_match.answer_key(company, day, session_id))
+    return _answer_in(company, product, unit, base, book_match.answer_key(company, day, session_id))
+
+
+def _answer_in(company, product, unit, base, book) -> str:
+    from pearnly_erp_portal.express import choices
+
+    return choices.chosen(company, KIND, subject(product, unit, base), book) or choices.chosen(company, KIND, _new_subject_of(product, unit, base), book) \
+        or _new_ledger_answer(company, product, unit, book) or _namesake_answer(company, product, unit, base, book) or _ledger_answer(company, product, unit, base, book)
+
+
+def _new_ledger_answer(company, product, unit, book) -> str:
+    """提交前弹窗、写账那一步对「同名两行、单位不同的新物料」问的那一题（`choices._other_units`，键里是品名）：网页提交时同一个答案照用。"""
+    from pearnly_core.express_rules.push import line_basis
+    from pearnly_core.express_rules.push.choices import item_norm
+    from pearnly_erp_portal.express import choices
+
+    norm = item_norm(str(frappe.db.get_value(PRODUCT, product, "product_name") or "")[:50]) if book else ""
+    keys = ["|".join((book, unit_rules.unit_subject(direction, {"key": line_basis.NEW_ITEM + norm, "name": norm, "unit": unit}))) for direction in ("purchase", "sales")] if norm else []
+    found = choices.chosen_many(company, KIND, keys, book) if keys else {}
+    return next((found[key] for key in keys if unit_rules.told_factor(found.get(key))), "")
+
+
+def _namesake_answer(company, product, unit, base, book) -> str:
+    """换现用账套时另建、停用过的同名的那几条（同一件货、同一个库存单位），在这一本里答过的换算：照用，不再问。只取填的换算。"""
+    from pearnly_core.desk import equal_rows
+    from pearnly_erp_portal.express import choices
+    from pearnly_erp_portal.masters import access as master_access
+
+    row = frappe.db.get_value(PRODUCT, product, ["product_name", master_access.OWNER], as_dict=True) if book else None
+    if not row or not row.get(master_access.OWNER):
+        return ""
+    names = [found["name"] for found in equal_rows.rows(PRODUCT, "product_name", row.get("product_name"), {master_access.OWNER: company}, ["name"]) if found["name"] != product]
+    keys = [subject(name, unit, base) for name in names]
+    found = choices.chosen_many(company, KIND, keys, book) if keys else {}
+    return next((found[key] for key in keys if unit_rules.told_factor(found.get(key))), "")
+
+
+def own_pack(row, unit, data) -> str:
+    """账本这一行自己的包装 1 ``unit`` = 几个库存单位；不是它的包装、没填倍数的回空。"""
+    from pearnly_erp_portal.express import contracts
+
+    names = contracts.unit_names(data)
+    for role in ("sale", "purchase", "count"):
+        code, factor = str(row.get(role + "_unit") or "").strip(), contracts.d(row.get(role + "_factor"))
+        if code and factor not in (0, 1) and any(unit_rules.same_unit(unit, name) for name in (code, names.get(code) or code)):
+            return format(factor.normalize(), "f")
+    return ""
+
+
+def _ledger_answer(company, product, unit, base, book) -> str:
+    """写账那一步对同一件答过的换算（`line_basis`：「账套 × 方向 × 编码 × 票面单位」）：网页没认出叫法、写账时才答是哪一件的，答的就是账本里那件，
+    下一张不再问。那本里的库存单位与 ERP 这件相同才能照用；只取填的换算，「按某个单位记」存的是账本的单位码，不照用。"""
+    from pearnly_erp_portal.express import book_codes, choices, facts, item_codes
+
+    if not book:
+        return ""
+    code = choices.chosen(company, "item", item_codes.subject(product), book) or frappe.db.get_value(PRODUCT, product, "express_code") or ""
+    if not code:
+        return ""
+    from pearnly_core.mrerp import item_units
+
+    mrerp = choices.chosen(company, KIND, item_units.subject(code, unit, item_units.uniform(base)), book)   # 账本是 MR.ERP 的：同一题在那边的键
+    if unit_rules.told_factor(mrerp):
+        return mrerp
+    data = facts.load(book)
+    row = book_codes.stock_rows(data).get(code) if data else None
+    if not row or not book_codes.same_base(base, row, data):
+        return ""
+    known = own_pack(row, unit, data)   # 那本里这件自己的包装
+    if known:
+        return f"factor:{known}"
+    wanted = ["|".join((book, unit_rules.unit_subject(direction, {"key": code, "name": "", "unit": unit}))) for direction in ("purchase", "sales")]
+    found = choices.chosen_many(company, KIND, wanted, book)
+    return next((found[key] for key in wanted if unit_rules.told_factor(found.get(key))), "")
 
 
 def factor_of(company, product, unit, base, day=None):
     """人填的换算（1 票面单位 = 几个基本单位）；没填过回 None。过账、写账取数用：先看这张单要写的那本里答的；那本里没答过的，用别的那本里最近填的
     ——换算说的是 ERP 这件物料自己的单位，与写进哪本无关，这里又没有地方再问（改已入账的单、网页改日期落到另一本）。问不问人只看那一本
     （:func:`settle`）；那本里答的是「按某个单位记」的不找别的。"""
-    answer = answer_of(company, product, unit, base, day)
+    return _told(company, product, unit, base, answer_of(company, product, unit, base, day))
+
+
+def factor_in(company, product, unit, base, book):
+    """同 :func:`factor_of`，已经知道写进哪一本的（写账准备）。"""
+    return _told(company, product, unit, base, _answer_in(company, product, unit, base, book))
+
+
+def _told(company, product, unit, base, answer):
     if not answer and company and product and str(unit or "").strip():
         from pearnly_erp_portal.express import choices
 
-        answer = next((value for value in choices.given_anywhere(company, KIND, subject(product, unit, base)) if unit_rules.told_factor(value)), "")
+        answer = next((value for key in (subject(product, unit, base), _new_subject_of(product, unit, base))  # loop-query: 固定两个键
+                       for value in choices.given_anywhere(company, KIND, key) if unit_rules.told_factor(value)), "")
     told = unit_rules.told_factor(answer)
     return unit_rules.as_decimal(told) if told else None
 
@@ -230,4 +332,4 @@ def settle(company, product_doc, unit, day=None, session_id="") -> tuple:
     return unit, True
 
 
-__all__ = ["KIND", "OWN", "PREFIX", "READ", "SOURCE", "allowed", "answer_of", "base_of", "book_pack", "default_unit", "factor_of", "former_base", "in_base_units", "kept_packs", "line_unit", "mark_written", "options", "posted_factor", "problem", "sent_unit", "settle", "spelled", "subject", "told", "unstated"]
+__all__ = ["KIND", "OWN", "PREFIX", "READ", "SOURCE", "allowed", "answer_of", "base_of", "book_pack", "default_unit", "factor_in", "factor_of", "former_base", "in_base_units", "kept_packs", "line_unit", "mark_written", "new_subject", "options", "own_pack", "posted_factor", "problem", "sent_unit", "settle", "spelled", "subject", "told", "unstated"]

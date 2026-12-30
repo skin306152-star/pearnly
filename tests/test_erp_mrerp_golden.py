@@ -34,7 +34,8 @@ except (ImportError, unittest.SkipTest) as exc:  # 需要 Frappe 环境（bench 
 
 GOLDEN = Path(__file__).resolve().parent / "fixtures" / "mrerp" / "erp-direct-golden.json"
 COMPANY = {"tax_id": OWN, "branch": "00000"}
-LINES = [{"name": "กระดาษ A4", "code": "", "unit": "รีม", "qty": "2", "amount": "1000.00", "stock": True},
+# 假站点的单位表只有 ชิ้น：票面写别的单位的新物料 12-30 起停下问换算（用户），这里锁的是导入的请求，票面照单位表写
+LINES = [{"name": "กระดาษ A4", "code": "", "unit": "ชิ้น", "qty": "2", "amount": "1000.00", "stock": True},
          {"name": "หมึกพิมพ์", "code": "", "unit": "ชิ้น", "qty": "1", "amount": "500.00", "stock": True}]
 
 

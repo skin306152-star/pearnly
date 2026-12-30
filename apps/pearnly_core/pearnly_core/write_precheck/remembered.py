@@ -107,9 +107,11 @@ def subject_of(kind: str, subject: Any) -> Dict[str, Any]:
         return {"party": WALK_IN_NAME, "book": "|".join(parts[2:])}
     if kind == "unit":
         if subject.startswith("own|unit|"):        # 收单里已有物料：``own|unit|物料|票面单位``
+            if parts[2].startswith("new:"):        # 同一张票上同名两行、第二行的单位（12-30）：物料建出来以前按品名记
+                return {"text": " · ".join((parts[2][4:], *parts[3:]))}
             return {"product": parts[2], "item": "|".join(parts[3:])}
         if "unit" in parts[:-3]:                    # 账套里已有物料：``[账套|]unit|方向|物料码|票面单位``
-            return {"text": " · ".join(part for part in parts[-2:] if part)}
+            return {"text": " · ".join(part.removeprefix("new:") for part in parts[-2:] if part)}
     if parts[0] == "stock" and len(parts) == 2:     # 库存单按 ERP 物料记
         return {"product": parts[1]}
     if parts[0] not in DIRECTIONS:

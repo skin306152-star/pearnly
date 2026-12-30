@@ -69,7 +69,7 @@ from typing import Optional
 # 旧版诚实拒收；不带的照旧按名找 / 建。
 # 27：代录单（``entry_mode = operator``）带到期日 ``due_date_be``（12-22；与直写同一个键、同一份值）：在「เครดิต」格填「到期日 − 单据日」的天数。
 # 旧版代录不收这个键、整单拒收，所以盖 27，派单只交给报过支持 27 的电脑；直写带它照旧盖 21。
-SUPPORTED_PAYLOAD_VERSIONS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31})
+SUPPORTED_PAYLOAD_VERSIONS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32})
 OPERATOR_PAYLOAD_VERSION = 16
 REMARKS_PAYLOAD_VERSION = 17
 MRERP_OPERATOR_PAYLOAD_VERSION = 18
@@ -97,6 +97,9 @@ PAY_METHOD_PAYLOAD_VERSION = 30
 # 31：代录单的新对方带票面写明的账期天数（对方块 ``payterm``，12-24；与直写同一个键、同一份值）：代录开工前建档时写进新档 PAYTRM，已有的档不动。
 # 旧版代录不收这个键、整单拒收，所以盖 31，旧版诚实拒收；直写带它照旧盖 21。报 31 就会被当成也写得对 27–30 的单，那几处必须在同一个包里。
 OPERATOR_PARTY_TERMS_PAYLOAD_VERSION = 31
+# 32：随单新建的物料，票面单位这本账的单位表里没有（行键 ``unit_new``，用户 12-30「连单位一起建」，``unit_code.create_missing``）：先在单位表里建一行，再按它
+# 建物料、入数。采购、销售、库存单、代录开工前建档都一样。旧版不认这个键、整单停在「单位要人选」，所以盖 32，旧版诚实拒收。
+NEW_UNIT_PAYLOAD_VERSION = 32
 # 载荷 21 的新键名单（与服务端 ``express_rules.push.common.GUIDED_KEYS`` 逐个相同，tests/test_companion_contract.py 守着）
 GUIDED_KEYS = {
     "header": ("guided", "due_date_be", "cash_account"),

@@ -2,6 +2,7 @@
 
 造数据照 `erp_cc_blocked_answered_once`（临时账套资料 + 真提交 + 写账件转人工带原因码，不经页面）。三张单各走一遍：直写采购单、代录采购单、
 入库单。交的时候账套资料里还没有单位表（判不出、不问，照旧交电脑）；电脑停下后资料里有了单位表：
+票面单位用 Express 放不下的字（泰文代码页没有）：放得下的 12-30 起连单位一起建，不用选。
 - 单据上这张单要选的只有单位、选项是整张单位表；开始前确认卡片（待处理、代录补问同一份）同样问它；
 - 存下答案 → 旧写账件撤掉、重新排一件（代录那张由人再交代录，这里核它不再问），载荷带选的单位码（入库单放在行上 ``unit``）。
 用完还原账套资料、作废单、删答案。只用 new 数据集（接了 Express）。
@@ -52,7 +53,7 @@ def read(**more):
                               "fingerprint": {{"stock_master_count": 1}}}}}}, **more}})
 read()
 supplier = suppliers.create_supplier(supplier_name="ผู้ขาย U {tag}", tax_id="0105561116001")["name"]
-item = products.create_product(product_name="U Item {tag}", unit="แพ็คพิเศษ", unit_price=500, default_cost=500)["name"]
+item = products.create_product(product_name="U Item {tag}", unit="箱", unit_price=500, default_cost=500)["name"]
 books = [choices._name(company, "account", stock_entry.account_subject(code), book_match.answer_key(company)) for code in ("JU", "PI")]
 had = [name for name in books if frappe.db.exists(choices.CHOICE, name)]
 for code in ("JU", "PI"):
@@ -69,10 +70,10 @@ def purchase(suffix):
     return entry.post({{"company": company, "supplier": supplier, "doc_date": frappe.utils.nowdate(), "currency": "THB", "fx_rate": 1,
         "has_vat": 1, "price_mode": "exclusive", "doc_kind": "purchase_invoice", "update_stock": 1, "doc_no": "U-{tag}-" + suffix,
         "warehouse": warehouse, "lines": [{{"product": item, "item_type": "goods", "description": "U Item {tag}", "qty": 2,
-        "unit": "แพ็คพิเศษ", "unit_price": 500, "vat_rate": 7, "warehouse": warehouse, "location": ""}}]}}, request_id="flow-u-{tag}-" + suffix)["name"]
+        "unit": "箱", "unit_price": 500, "vat_rate": 7, "warehouse": warehouse, "location": ""}}]}}, request_id="flow-u-{tag}-" + suffix)["name"]
 def stock():
     return documents.create_entry(direction="in", posting_date=frappe.utils.nowdate(), warehouse=warehouse, submit=True,
-        lines=[{{"product": item, "qty": 2, "unit": "แพ็คพิเศษ", "unit_cost": 5}}])["name"]
+        lines=[{{"product": item, "qty": 2, "unit": "箱", "unit_cost": 5}}])["name"]
 for label, doctype, make, run in (("direct", push.PURCHASE, lambda: purchase("D"), None), ("operator", push.PURCHASE, lambda: purchase("O"), task),
                                   ("stock", push.STOCK, stock, None)):
     read()   # 交的时候没有单位表
@@ -94,17 +95,21 @@ for label, doctype, make, run in (("direct", push.PURCHASE, lambda: purchase("D"
     view = api._view(doctype, api._document(doctype, name))
     row["asked"] = [[q["kind"], [o["code"] for o in q["options"]]] for q in view["needed"]]
     row["card"] = [q["kind"] for q in precheck.collect_document(doctype, name)["items"]]
-    if view["needed"]:
+    picked = lambda asked: [{{"kind": q["kind"], "subject": q["subject"], "value": "กล" if "กล" in [o["code"] for o in q["options"]] else "factor:3"}} for q in asked]
+    for _round in range(2):   # 先选单位，再填「1 箱 = 几กล่อง」（票面数不照写，用户 12-30）
+        if not view["needed"]:
+            break
         if run:
-            precheck.save_answers(company, doctype, name, [{{"kind": q["kind"], "subject": q["subject"], "value": "กล"}} for q in view["needed"]])
+            precheck.save_answers(company, doctype, name, picked(view["needed"]))
         else:
-            api.answer(doctype, name, json.dumps([{{"kind": q["kind"], "subject": q["subject"], "value": "กล"}} for q in view["needed"]]))
+            api.answer(doctype, name, json.dumps(picked(view["needed"])))
         frappe.db.commit()
+        view = api._view(doctype, api._document(doctype, name))
     now = frappe.db.get_value(doctype, name, "ledger_job")
     row["again"] = [now != job, units(now)]
     row["left"] = [q["kind"] for q in precheck.collect_document(doctype, name)["items"]]
     ready = push.prepare_only(doctype, name)
-    row["ready"] = [[i.get("unit"), i.get("unit_code")] for i in (ready.get("payload") or {{}}).get("items") or []]
+    row["ready"] = [[i.get("unit"), i.get("unit_code"), i.get("factor"), i.get("qty")] for i in (ready.get("payload") or {{}}).get("items") or []]
     choices_left = frappe.get_all(choices.CHOICE, filters={{"company": company, "kind": ["in", ["unit", "item"]], "subject": ["like", "%"]}}, fields=["name", "kind", "subject"])
     for kept in choices_left:   # 下一张从头问
         if "{tag}" in kept.subject or item in kept.subject:
@@ -124,14 +129,14 @@ def judge(params, results, camera_code=None):
 
 def verify(lab, manifest, params, camera_code=None):
     cases = []
-    for label, chosen in (("direct", ["แพ็คพิเศษ", "กล"]), ("operator", ["แพ็คพิเศษ", "กล"]), ("stock", ["กล", None])):
+    for label, chosen in (("direct", ["กล", "กล", None, "6"]), ("operator", ["กล", "กล", None, "6"]), ("stock", ["กล", None, None, "6"])):
         row = (params.get("docs") or {}).get(label) or {}
         cases += [
-            {"case": f"{label}：没有单位表时照旧交电脑，不带单位码", "seen": row, "ok": bool(row.get("job")) and row.get("sent") == [["แพ็คพิเศษ", None]]},
-            {"case": f"{label}：停下后只要选单位、选项是整张单位表，确认卡片问同一项", "seen": [row.get("asked"), row.get("card")],
-             "ok": row.get("asked") == [["unit", ["ชน", "กล"]]] and row.get("card") == ["unit"]},
-            {"case": f"{label}：选一次后不再问，再交带上单位码", "seen": [row.get("again"), row.get("left"), row.get("ready")],
-             "ok": row.get("left") == [] and row.get("ready") == [chosen] and (label == "operator" or row.get("again") == [True, [chosen]])},
+            {"case": f"{label}：没有单位表时照旧交电脑，不带单位码", "seen": row, "ok": bool(row.get("job")) and [unit[1] for unit in row.get("sent") or [["", "-"]]] == [None]},
+            {"case": f"{label}：停下后先选单位、选项是整张单位表；确认卡片连换算一起问", "seen": [row.get("asked"), row.get("card")],
+             "ok": row.get("asked") == [["unit", ["ชน", "กล"]]] and row.get("card") == ["unit", "unit"]},
+            {"case": f"{label}：选了 กล่อง、填 1 箱 = 3 กล่อง 后不再问，2 箱写成 6 กล่อง", "seen": [row.get("again"), row.get("left"), row.get("ready")],
+             "ok": row.get("left") == [] and row.get("ready") == [chosen] and (label == "operator" or row.get("again") == [True, [chosen[:2]]])},
         ]
     return cases
 

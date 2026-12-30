@@ -40,7 +40,7 @@ class Rules(unittest.TestCase):
         self.assertEqual(R.sanitize_new_masters(raw),
                          {"suppliers": [{"code": "S1", "name": "A", "tax_id": "1", "branch": "00000"}]})
         self.assertEqual(R.sanitize_new_masters(None), {})
-        self.assertEqual([side for side, _ in R.NEW_MASTER_LISTS], ["suppliers", "customers", "products"])
+        self.assertEqual([side for side, _ in R.NEW_MASTER_LISTS], ["suppliers", "customers", "products", "units"])
 
     def test_merge_adds_only_new_codes_and_never_starts_an_unread_list(self):
         current = [{"code": "S01", "name": "old", "srv": "0"}]

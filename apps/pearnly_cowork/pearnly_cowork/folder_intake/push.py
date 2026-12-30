@@ -51,6 +51,7 @@ OFFLINE = "cowork.folder.companion_offline"
 READING = "cowork.folder.reading_masters"
 # 等电脑读这份账套的科目表：一般十几秒就读完，每分钟再看一次（次数与离线重试共用 `pump.OFFLINE_RETRIES`）
 READING_SECONDS = 60
+CATALOG_TRIES = 3   # 读、没读成、再读、又没读成
 # 自动推的判定里这是哪种触发（`push.automation.rules.TASK`）
 AUTOMATION_TRIGGER = "task"
 
@@ -191,9 +192,9 @@ def _push_to(entry, rule, history, row, account_set, fixed, attempt, final):
     # POS 导出建的票按票上自己的口径（带商品明细的天是存货，其余按金额记、不动库存）
     posting_kind = None if contracts.is_table(entry.filename) else (rule.posting_kind or None)
     try:
-        # 多仓账套这一行没记过仓：停在「要人选」进待处理，不再照写主仓（用户 12-05「a吧，进待处理就好了」；11-08 的定法作废）
-        view = application.choices_view(history, rule.connection, account_set, posting_kind, fixed=fixed,
-                                        ask_units=False)  # 没人在场：票面单位对不上照写不停（用户 12-23），记过的照用
+        # 多仓账套这一行没记过仓：停在「要人选」进待处理，不再照写主仓（用户 12-05「a吧，进待处理就好了」；11-08 的定法作废）。
+        # 票面单位对不上又没有换算的同样只停这一张，同批其余照写（用户 12-30「把能进的进了，要定的进待处理，不耽误其它的」）
+        view = application.choices_view(history, rule.connection, account_set, posting_kind, fixed=fixed)
     except (frappe.ValidationError, frappe.PermissionError) as error:
         # 与网页「提交」失败同一做法：原因记在票上（列表照常显示「失败」+ 原因），这份文件照样往下走、出表格。
         reason = str(error)[:300]
@@ -206,6 +207,9 @@ def _push_to(entry, rule, history, row, account_set, fixed, attempt, final):
         # 这份账套的科目表还没读到（已请电脑读）：过一会儿再推，不记成「要人选」却没有可选的科目
         return {"status": "retry", "reason": READING if wait["state"] == "reading" else OFFLINE,
                 "seconds": READING_SECONDS if wait["state"] == "reading" else None}
+    if wait and wait.get("catalog") and wait.get("state") == "failed" and not final and attempt < CATALOG_TRIES:
+        # 电脑读物料单位那次没读成：过一阵会自己再读一次，先等它；还不成就只停这一张，不一直挡着同一份文件里后面的
+        return {"status": "retry", "reason": READING}
     # 停下时把这次要推往的连接与账套抄到票上，待处理页才能当场选（验收 F17）
     going = {"connection": rule.connection, "account_set": view.get("account_set") or account_set}
     if wait:

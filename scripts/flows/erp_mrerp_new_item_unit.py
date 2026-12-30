@@ -3,7 +3,7 @@
 造数据：`erp_cc_guide_mrerp_lib` 的公司与编造连接（不带凭据）+ `mrerp_new_unit_lib`（合成主档）；一张采购单三行新物料：单位「แพ็คพิเศษ」
 （单位表里没有）、单位「กล่อง」（有）、第三行没选物料也没写单位（随单新建：不许拿系统默认的 ชิ้น 当票面写的，D-40）；
 第四行 24 ชิ้น，MR.ERP 已有这件、按「กล่อง」买卖，ERP 也没定过换算（D-80）。备数时照后台任务准备一次（`mrerp.push.run`，准备就停下，不连网）。
-1. 单据页点「MR.ERP」：三道单位题，不预选；第一、三行列整张单位表，选「กล่อง」；第四行列它的单位与两个方向的换算，填「1 กล่อง = 12 ชิ้น」；保存；
+1. 单据页点「MR.ERP」：三道单位题，不预选；第一、三行列整张单位表，选「กล่อง」；第四行列它的单位与两个方向的换算，填「1 กล่อง = 12 ชิ้น」；保存；接着弹第一行的换算，填 2；
 verify：停下时原因是要人选；选过的记在公司的选择里；再准备时载荷里三件各带各的单位（第三件是人选的，不是默认的 PCS）、不再要人选。没有凭据，导入停在没有登录。
 """
 from __future__ import annotations
@@ -87,7 +87,13 @@ def steps(params, camera_code=None):
         "const asked=number&&d.fields_dict[number.name].$wrapper.is(':visible'); if(number) await d.set_value(number.name,12); await new Promise(r=>setTimeout(r,300));"
         "d.$wrapper.find('.btn-primary:visible').first().click(); await idle(); await new Promise(r=>setTimeout(r,2500));"
         "const again=window.cur_dialog&&cur_dialog.$wrapper.is(':visible')?Object.keys(cur_dialog.fields_dict).filter(n=>/^pick_/.test(n)):[];"
-        "if(window.cur_dialog) cur_dialog.hide(); await idle(); return {button:true, title:d.title, picks, asked, again};")}]
+        "const more=window.cur_dialog&&cur_dialog.$wrapper.is(':visible')?cur_dialog:null; let second=null, third=[];"
+        "if(more){second=Object.values(more.fields_dict).filter(f=>/^pick_/.test(f.df.fieldname||'')&&f.df.options?.length).map(f=>({label:f.df.label,"
+        "options:(f.df.options||[]).map(o=>typeof o==='string'?o:o.value)}));"
+        "await more.set_value('pick_0','factor'); await new Promise(r=>setTimeout(r,500)); await more.set_value('pick_0_number',2); await new Promise(r=>setTimeout(r,300));"
+        "more.$wrapper.find('.btn-primary:visible').first().click(); await idle(); await new Promise(r=>setTimeout(r,2500));"
+        "third=window.cur_dialog&&cur_dialog.$wrapper.is(':visible')?Object.keys(cur_dialog.fields_dict).filter(n=>/^pick_/.test(n)):[];}"
+        "if(window.cur_dialog) cur_dialog.hide(); await idle(); return {button:true, title:d.title, picks, asked, again, second, third};")}]
 
 
 def judge(params, results, camera_code=None):
@@ -102,7 +108,9 @@ def judge(params, results, camera_code=None):
         {"case": "MR.ERP 已有、单位换不过去的那件：列它的单位与两个方向的换算，选了换算才出一格数字", "seen": seen,
          "ok": len(picks) == 3 and "MR boxed D" in (picks[2].get("label") or "") and [c for c in picks[2]["options"] if c] == ["BOX", "per", "factor"]
          and len(number) == 1 and not number[0].get("shown") and bool(seen.get("asked"))},
-        {"case": "保存后不再问第二次", "seen": seen, "ok": seen.get("again") == []},
+        {"case": "保存后同一次接着弹一题：票面写แพ็คพิเศษ、记成 กล่อง 的那件问换算（用户 12-30，不照票面数写）；填 2 保存后不再问", "seen": seen,
+         "ok": len(seen.get("second") or []) == 1 and "MR new A" in seen["second"][0]["label"]
+         and [code for code in seen["second"][0]["options"] if code] == ["BOX", "per", "factor"] and seen.get("third") == []},
     ]
 
 
@@ -168,7 +176,7 @@ print(json.dumps({{"companies": frappe.db.count("ERP Company", {{"is_active": 1}
         {"case": "准备时停在要人选（没有连网）", "seen": held,
          "ok": (held.get("ledger_state"), held.get("ledger_reason")) == ("held", "choice_needed:mrerp")},
         {"case": "选过的单位记在公司的选择里；再准备时三件各带各的单位（没写单位的那件是人选的，不是默认的）、不再要人选", "saved": got,
-         "ok": got["units"] == ["BOX", "BOX", "per:12"] and "1 กล่อง = 12 ชิ้น" in got["labels"] and got["answers"] == ["per:12"] and not got.get("hold") and got["sent"] == got["want"]},
+         "ok": got["units"] == ["BOX", "BOX", "factor:2", "per:12"] and "1 กล่อง = 12 ชิ้น" in got["labels"] and sorted(got["answers"]) == ["factor:2", "per:12"] and not got.get("hold") and got["sent"] == got["want"]},
         {"case": "再交之后不再停在要人选", "saved": got["now"], "ok": (got.get("now") or {}).get("ledger_reason") != "choice_needed:mrerp"},
     ]
 

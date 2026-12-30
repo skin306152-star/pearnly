@@ -427,15 +427,15 @@ class FrozenTarget(unittest.TestCase):
         with self.assertRaises(Exception):   # 整批按库存的也等；读取的请求先提交，不随抛错回滚
             self.prepare(catalog="reading", items=whole, posting_kind="stock", saved=saved)
         self.assertEqual(saved, ["commit"])
-        with self.assertRaises(Exception) as raised:
-            self.prepare(catalog="failed", items=counted)
-        self.assertIn("cowork.masters.failed", str(raised.exception))
-        self.assertTrue(self.prepare(catalog="failed", items=counted, unattended=True)[0])            # 没人在场：读不到照写，不停
+        for unattended in (False, True):   # 没人在场的也停这一张，不照写（用户 12-30）
+            with self.assertRaises(Exception) as raised:
+                self.prepare(catalog="failed", items=counted, unattended=unattended)
+            self.assertIn("cowork.masters.failed", str(raised.exception))
         self.assertTrue(self.prepare(catalog="reading", items=[{**counted[0], "posting_kind": "service"}])[0])   # 费用票用不着单位
         for catalog, judged in (("full", True), ("offline", None), ("", None)):
-            with self.subTest(catalog=catalog):
-                self.assertEqual(self.prepare(catalog=catalog)[0]["frozen_target"].get("catalog_judged"), judged)
-        self.assertTrue(self.prepare(catalog="offline", unattended=True)[0]["frozen_target"]["catalog_judged"])   # 没人在场：照写不停，不再核
+            for unattended in (False, True):   # 没人在场的没判过，来领时同样再核
+                with self.subTest(catalog=catalog, unattended=unattended):
+                    self.assertEqual(self.prepare(catalog=catalog, unattended=unattended)[0]["frozen_target"].get("catalog_judged"), judged)
 
     def test_the_list_counts_as_complete_only_by_the_version_that_read_it(self):
         path = ROOT / "apps/pearnly_cowork/pearnly_cowork/connections/service.py"
@@ -462,8 +462,6 @@ class FrozenTarget(unittest.TestCase):
                 self.assertIsNone(service.catalog_wait(masters, service_line, lines("ชิ้น")))
                 self.assertIsNone(service.catalog_wait(masters, {}, lines("ชิ้น"), "service"))
                 self.assertIsNone(service.catalog_wait(masters, stock, {}))
-        self.assertIsNone(service.catalog_wait(failed, stock, lines("ชิ้น"), asking=False))
-        self.assertEqual(service.catalog_wait(never, stock, lines("ชิ้น"), asking=False)["state"], "reading")
         for masters in ({"catalog_state": "offline"}, {"present": False, "state": "offline"}, {"state": "ready", "present": True}, None):
             self.assertIsNone(service.catalog_wait(masters, stock, lines("ชิ้น")))
 
@@ -476,11 +474,10 @@ class FrozenTarget(unittest.TestCase):
                             ("defer_unread", []), ("party_field", None), ("original_url", ""), ("_refused", "")):
             setattr(service, name, lambda *a, _value=value, **k: _value)
         service.question_context = types.SimpleNamespace(with_context=lambda needed, *a: needed)
-        for state, asking, waits in (("reading", True, True), ("reading", False, True), ("failed", True, True), ("failed", False, False),
-                                     ("offline", True, False)):
-            with self.subTest(state=state, asking=asking):
+        for state, waits in (("reading", True), ("failed", True), ("offline", False)):
+            with self.subTest(state=state):
                 service.account_masters = lambda *a, _state=state: {"state": "ready", "catalog_state": _state}
-                result = service._choices(doc, loaded, found, None, ask_units=asking)[0]
+                result = service._choices(doc, loaded, found, None)[0]
                 self.assertEqual((result.get("wait") or {}).get("state"), state if waits else None)
 
     def test_company_rules_used_sit_in_the_same_single_frozen_target(self):

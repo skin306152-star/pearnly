@@ -125,3 +125,9 @@ places = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/mrerp/push.py::_look_again_later",
   "apps/pearnly_erp_portal/pearnly_erp_portal/collection/mrerp.py::_look_again_later",
 ]
+
+[[group]]
+reason = "不是搜索框：按档名取框架修改记录（Version），再只留提到名称栏的那几条"
+places = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/products/rewritten.py::find",
+]

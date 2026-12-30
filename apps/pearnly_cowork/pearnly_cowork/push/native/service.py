@@ -874,8 +874,8 @@ CATALOG_RETRY = timedelta(minutes=30)   # 结果不明的重发时目录读不�
 def _catalog_gate(row, target, context, payload, version) -> str:
     """准备时物料目录还是旧版 CC 报的（没有物料单位，单位题没法判）或从没读到，现在是更新过的电脑来领：先请它把目录读回来，再核票面单位
     （12-29 D-235：不然 24 个照写成 24 箱）。回空串 = 照常交；:data:`CATALOG_WAIT` = 先不交，等读回；别的 = 不能交的原因（认不出是哪个
-    单位的 :data:`CHOICE_UNIT`，人再推时出题）。旧版电脑来领的照旧交，不拦；没人在场的自动推不核（票面单位对不上照写，用户 12-23）。"""
-    if (target.get('adapter') != 'express' or target.get(CATALOG_JUDGED) or isinstance(target.get('automation'), dict)
+    单位的 :data:`CHOICE_UNIT`，人再推时出题）。旧版电脑来领的照旧交，不拦。没人在场的自动推一律核（用户 12-30；之前排的不管判没判过都带着「判过了」）。"""
+    if (target.get('adapter') != 'express' or (target.get(CATALOG_JUDGED) and not isinstance(target.get('automation'), dict))
             or not request_contracts.full_catalog(version)):
         return ''
     payload = payload if isinstance(payload, dict) else {}

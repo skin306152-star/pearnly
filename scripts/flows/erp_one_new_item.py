@@ -107,11 +107,19 @@ for direction in ("purchase", "sales"):
     title = f"Flow twice {{direction}} {{tag}}"
     submit(receive(direction, [(title, 2, "กล่อง"), (title, 3, "กล่อง")]))
     row["two_lines"] = made_of(title)
-    # 一张票里两行同名、单位不同：没有地方问，照旧各建一件，票交得上
+    # 一张票里两行同名、单位不同：建一件，用第一行的单位；第二行停下问一次换算（用户 12-30），下一张写那个单位的照这个换算
     title = f"Flow mixed {{direction}} {{tag}}"
     first, second = receive(direction, [(title, 2, "กล่อง"), (title, 5, "แพ็ค")]), receive(direction, [(title, 4, "แพ็ค")])
     row["two_units"] = [isinstance(tried(lambda: submit(first)), str)]
-    submit(second)   # 同一批另一张写แพ็ค：接着用แพ็ค那件，不去问
+    doc = frappe.get_doc(intake.DOCTYPE, first)
+    line_items.refresh(doc)
+    frappe.db.commit()
+    asked = [q for q in operator.intake_items(company, frappe.get_doc(intake.DOCTYPE, first), json.loads(doc.result)) if q["kind"] in ("item", "unit")]
+    row["two_units"].append([[q["kind"], [option["code"] for option in q["options"]]] for q in asked])
+    operator.apply_intake_answers(company, first, [{{"kind": "unit", "subject": asked[0]["subject"], "value": "factor:3"}}])
+    frappe.db.commit()
+    for name in (first, second):
+        row["two_units"].append(tried(lambda: submit(name)))
     row["two_units"].append(made_of(title))
     # 第二张从编辑页交（页面上「新建」只剩一个勾）
     title = f"Flow edit {{direction}} {{tag}}"
@@ -202,12 +210,12 @@ def verify(lab, manifest, params, camera_code=None):
         for key, label in (("cc", "CC 引导"), ("line", "LINE 保存"), ("two_lines", "一张票里两行")):
             found = row.get(key) or []
             out.append({"case": f"{where} {label}：同一个新品名都答新建，只建一件、数量 5", "seen": found, "ok": len(found) == 1 and found[0][1] == 5})
-        mixed = row.get("two_units") or [False, []]
+        mixed = row.get("two_units") or []
         out += [
             {"case": f"{where} 第二张从编辑页交（页面上只剩一个勾）：还是一件、数量 5", "seen": row.get("edit"),
              "ok": len(row.get("edit") or []) == 1 and row["edit"][0][1] == 5},
-            {"case": f"{where} 一张票里两行同名、单位不同：照旧各建一件，票交得上；另一张票接着用单位相同的那件", "seen": mixed,
-             "ok": mixed[0] is True and [found[1] for found in mixed[1]] == [2, 9]},
+            {"case": f"{where} 一张票里两行同名、单位不同：停下只问第二行的换算，答 1 แพ็ค = 3 กล่อง 后建一件；另一张写แพ็ค的照这个换算，共 2 + 15 + 12", "seen": mixed,
+             "ok": mixed[:2] == [False, [["unit", ["per", "factor"]]]] and all(isinstance(name, str) for name in mixed[2:4]) and [found[1] for found in mixed[4]] == [29]},
             {"case": f"{where} 第二张单位不同：不硬记，引导卡标要选、代录停在要人选，只问单位；答完还是那一件，第三张、早开着编辑页的第四张都照答过的不再问，共 11",
              "seen": [row.get(key) for key in ("unit_held", "unit_operator", "unit_asked", "unit_third", "unit_page", "unit")],
              "ok": row.get("unit_held") == ["held", "unit_undecided", [False, True]] and row.get("unit_operator") == "choice_needed:unit"

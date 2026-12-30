@@ -47,6 +47,13 @@ class QuestionContext(unittest.TestCase):
         self.assertTrue(item["subject"].startswith("sales|0107777777777|"))
         self.assertEqual(context["scope"], qc.PARTY)
 
+    def test_a_unit_question_shows_the_line_that_has_that_unit(self):
+        """同名两行、单位不同：问第二行的换算，写第二行的数量与单价（12-30 真机写成了第一行）。"""
+        fields = {"items": [{"name": "Rope", "qty": "2", "unit": "กล่อง", "price": "300"}, {"name": "Rope", "qty": "3", "unit": "ชิ้น", "price": "30"}]}
+        for subject, qty, row in (("BOOK|unit|purchase|new:rope|ชิ้น", "3", 2), ("BOOK|unit|purchase|new:rope|กล่อง", "2", 1), ("purchase|1|rope", "2", 1)):
+            line = qc.question_context({"kind": "unit", "subject": subject, "label": "Rope"}, fields, "purchase")["line"]
+            self.assertEqual((line["qty"], line["row"]), (qty, row), subject)
+
     def test_several_party_question_is_this_submission(self):
         party, item = needed(DONUT)
         context = qc.question_context(party, DONUT, "sales")

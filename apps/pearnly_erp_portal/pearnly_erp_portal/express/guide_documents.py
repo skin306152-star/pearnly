@@ -479,8 +479,7 @@ def _relined(doc, result, op, index=-1) -> None:
             tax, name = line_items._party(doc, result)
             found = line_memory.suggest(row, company=doc.company, direction=doc.direction, party_tax=tax, party_name=name,
                                         expense=doc.direction == "purchase" and result.get("doc_kind") == "expense")
-            lines[index] = {"item_type": found["item_type"], "product": found.get("product"), "decided": bool(found["decided"]),
-                            "new": False}
+            lines[index] = line_items.chosen_line(found)
             line_items._place(doc, value, {})
     doc.line_choices = json.dumps(value, ensure_ascii=False)
 

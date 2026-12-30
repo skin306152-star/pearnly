@@ -3248,7 +3248,7 @@ covers = [
 
 [[flow]]
 id = "cowork.intake.submit-known-unit"
-title = "Cowork：已有物料、票面单位对不上，网页 / LINE / CC 问一次并记住，定时任务照写不停，换算带进写账件（12-23）"
+title = "Cowork：已有物料、票面单位对不上，网页 / LINE / CC 问一次并记住，没人在场的停下，换算带进写账件（12-23、12-30）"
 module = "scripts/flows/cowork_intake_submit_known_unit.py"
 product = "cowork"
 start = "/desk/pearnly-intake"
@@ -3276,6 +3276,22 @@ covers = [
   "apps/pearnly_core/pearnly_core/express_rules/push/choices.py",
   "apps/pearnly_cowork/pearnly_cowork/companies/pending.py",
   "apps/pearnly_cowork/pearnly_cowork/push/native/service.py",
+]
+
+[[flow]]
+id = "cowork.folder.unit-stops-alone"
+title = "Cowork 定时任务：一批夹一张票面单位对不上的，只停那一张进待处理，其余照写；答了换算同一张续写（12-30）"
+module = "scripts/flows/cowork_folder_unit_stops_alone.py"
+product = "cowork"
+start = "/desk"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+camera = false
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/folder_intake/push.py",
+  "apps/pearnly_cowork/pearnly_cowork/push/application/assess.py",
+  "apps/pearnly_cowork/pearnly_cowork/push/express/decide.py",
 ]
 
 [[flow]]

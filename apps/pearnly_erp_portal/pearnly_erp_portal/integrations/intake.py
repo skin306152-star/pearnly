@@ -622,6 +622,8 @@ def build_payload(doc, result=None) -> dict:
     """把「选好的主档 + 识别字段」拼成网页端入账函数要的入参（同一个形状）。部门只在卡上选过时带上，没动过的由提交时定。"""
     result = result if result is not None else json.loads(doc.result or "{}")
     payload = _build_payload(doc, result)
+    if not doc.get("amends"):   # 「修改」的由 `purchasing.amendment` 记
+        line_items.mark_chosen(doc, payload.get("lines"))
     return {**payload, "department": result[DEPARTMENT]} if DEPARTMENT in result else payload
 
 
@@ -796,6 +798,8 @@ def _chosen_lines(result, chosen, since=""):
                 row["product"] = choice["product"]
             if choice.get("new") and not row.get("product"):
                 row["new_item"] = since or 1
+            if "namesake" in choice and not choice.get("decided"):
+                row[line_items.line_memory.PICK] = 1   # 「编辑」打开的网页：物料栏空着、必须选（D-271）
         lines.append(row)
     return lines
 
@@ -883,6 +887,9 @@ def open_for_edit(name) -> dict:
         frappe.throw(_("Not permitted"), frappe.PermissionError)
     from pearnly_erp_portal.recognition import background
 
+    value = line_items.choices_of(doc)
+    if value and line_items.reopen(doc, value):
+        doc.line_choices = json.dumps(value, ensure_ascii=False)   # 只给这一页：物料栏空着、必须选（D-271）
     # 网页编辑页：读不懂的数空着、原生必填拦着，不显示成 0（主会话 11-19；`recognition.background.web_numbers`）
     form = background.web_numbers(doc.direction, build_payload(doc))
     if form.get("slip_vat"):  # 「抵不抵」还没答的：编辑页打开就弹那道题（同网页识别后，12-23）
@@ -971,6 +978,7 @@ def submit(name, payload, pick_party=False) -> dict:
                     row = _ticket_units([{**row, "product": found}], doc.company, payload.get("doc_date"), getattr(doc, "session_id", None) or "")[0]  # loop-query: 一张票里答了新建、又被别的票刚建出的那几行；答过的单位照套
             lines.append(row)
         payload["lines"] = lines
+    line_items.mark_chosen(doc, payload.get("lines"))
     # 网页多票另建的照网页上传识别记「识别」（同网页新建，`contracts.SOURCE_OCR`）；LINE / CC 来的照旧记 line
     payload["source"] = "ocr" if doc.get("source") == SOURCE_WEB else "line"
     # 识别标记按这张卡的识别结果补上（页面不带）；票面合计用页面上的（人可以改）
@@ -1416,7 +1424,14 @@ def receive_amend(*, name, session_id="") -> dict:
     from pearnly_erp_portal.purchasing import amendment
 
     base = amendment.form_payload(name)   # 网页单据页同一个读法与权限
+    from pearnly_erp_portal.products import line_memory, rewritten
+
+    # 原单是换上新版以前建的：挂的物料早被改写成另一件的行重新问（D-271），其余照原单
+    doubt = rewritten.in_old({**base, "creation": frappe.db.get_value("Purchase Document", name, "creation")})
     lines = [{"item_type": row.get("item_type") or "goods", "product": row.get("product"), "decided": True, "new": False}
+             if (str(row.get("description") or ""), row.get("product")) not in doubt else
+             {"item_type": row.get("item_type") or "goods", "product": None, "decided": False, "new": False, "was": row.get("product"),
+              "namesake": line_memory.namesake(row.get("description"), base.get("company"))}  # loop-query: 只有可疑的那几行
              for row in base.get("lines") or ()]
     # 仓库：单头的默认仓（原单提交时存的就是第一条入库行的仓），没有再取行上的；判定卡不再问（加的入库行也落这个仓）
     place = base.get("warehouse") or next((row.get("warehouse") for row in base.get("lines") or () if row.get("warehouse")), None)

@@ -44,7 +44,12 @@ def api_sales_records(params=None, start=0, limit=20, sort_by=None, sort_order=N
 
 @frappe.whitelist()
 def api_sales_document(name):
-    return records.get(name)
+    from pearnly_erp_portal.products import line_memory
+
+    data = records.get(name)
+    if data.get("status") == "draft":
+        line_memory.mark_doubtful(data)   # 物料早被改写成另一件的行，接着填时空着重新选（D-271）
+    return data
 
 
 @frappe.whitelist()

@@ -1570,7 +1570,8 @@ class Ledger(unittest.TestCase):
             self.assertEqual((result["reason"], len(ensured)), ("waiting_masters", 1))
         self.assertEqual(gate(old, state={"catalog_state": "failed"})[0], {"manual": "cowork.masters.failed"})
         self.assertEqual(gate(old, state={"state": "ready"}), (None, [("CONN", "k1")]))          # 新版刚读过也没有：不一直等
-        self.assertEqual(gate(new), ({"manual": "choice_needed:unit"}, []))
+        for target in (express, {**express, "automation": {"class": "A"}}, {**express, "automation": {"class": "A"}, "catalog_judged": True}):                       # 没人在场的自动推同样核（用户 12-30）
+            self.assertEqual(gate(new, target=target), ({"manual": "choice_needed:unit"}, []))
         self.assertEqual(gate(new, payload={**payload, "items": [{**line, "unit": "กล่อง"}]}), (None, []))
         packed = {**new, "reported_products": [{**new["reported_products"][0], "sale_unit": "ชน", "sale_factor": "12"}]}
         self.assertEqual(gate(packed), (None, []))                                               # 物料自己有这个包装：电脑写得对
@@ -1583,7 +1584,7 @@ class Ledger(unittest.TestCase):
         self.assertEqual(gate(new, payload={"direction": "purchase", "items": [created]}), (None, []))    # 新物料的单位题不在领单时拦
         self.assertEqual(gate(old, payload={**payload, "items": [{**line, "unit_code": "ชน"}]}), (None, []))  # 人选过单位的不用核
         for more in ({"version": "1.12.49"}, {"version": ""}, {"target": {**express, "catalog_judged": True}},
-                     {"target": {**express, "automation": {"class": "A"}}}, {"target": {"adapter": "mrerp"}},
+                     {"target": {"adapter": "mrerp"}},
                      {"payload": {**payload, "items": [{**line, "factor": "0.0833"}]}}, {"payload": {**payload, "items": [{**line, "unit": ""}]}},
                      {"payload": {**payload, "items": [{**line, "item_mode": "expense"}]}}):
             with self.subTest(more=more):

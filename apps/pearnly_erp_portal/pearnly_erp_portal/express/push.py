@@ -26,11 +26,11 @@ from pearnly_core.transaction import conflicts
 from pearnly_core.express_rules.contracts import pos as pos_contract
 from pearnly_core.express_rules.push import book_questions, choices as choice_rules, credit_days, desktop_units, line_basis, pack_lines
 
-from pearnly_erp_portal.express import book_codes, book_match, choices, contracts, conversation, facts, pos_day, prepare, printed, stock_entry, stock_keep, target
+from pearnly_erp_portal.express import book_codes, book_match, choices, code_holders, contracts, conversation, facts, item_codes, pos_day, prepare, printed, stock_entry, stock_keep, target
 from pearnly_erp_portal.masters import company as companies, document_department
 from pearnly_erp_portal import mrerp
 from pearnly_erp_portal.mrerp import contracts as mrerp_contracts, push as mrerp_push
-from pearnly_erp_portal.products import ticket_units
+from pearnly_erp_portal.products import rewritten, ticket_units
 
 SALES = "ERP Sales Document"
 PURCHASE = "Purchase Document"
@@ -476,12 +476,13 @@ def _lines(doctype, doc):
     exempt_rates = doctype == PURCHASE and (bool(getattr(doc, "has_vat", 0)) or any(_rate(line) > 0 for line in doc.lines))
     units = stock_entry.line_units(doc)
     tables = _unit_tables(company, doc.lines) if mrerp_push.handles(company) else {}
+    doubt = doubtful_lines(doc)
     for index, line in enumerate(doc.lines, start=1):
         product = products.get(line.product)
         if line.product and product is None:
             product = products[line.product] = frappe.db.get_value(
                 "ERP Product", line.product, ["product_name", "express_code", "express_stock", "base_unit", "unit",
-                                              "serial_kind", "barcode"], as_dict=True) or {}
+                                              "serial_kind", "barcode", "express_claimed_from"], as_dict=True) or {}
         product = product or {}
         if line.warehouse and line.warehouse not in warehouses:
             warehouses[line.warehouse] = book_match.warehouse_code(line.warehouse, doc.doc_date)
@@ -509,7 +510,8 @@ def _lines(doctype, doc):
             qty, unit, factor, converted = book_questions.times(line.qty, factor), base, None, True
         elif factor == 1 and unit and unit != base and ticket_units.told(company, line.product, unit, base, getattr(doc, "name", None), getattr(doc, "doc_date", None)):  # loop-query: 只有票面单位与物料单位不同、换算又是 1 的那几行
             unit = base  # 人答过 1 个对 1 个：按物料的单位交，写账规则不再问第二遍
-        out.append({"name": line.description or product.get("product_name") or code, "code": code, "unit": unit, **book_codes.own(product, line.qty, line.unit),
+        out.append({"name": line.description or product.get("product_name") or code, "code": code, "unit": unit, **book_codes.own(product, line.qty, line.unit), **item_codes.own(line.product, product),
+                    **({book_codes.DOUBT: 1} if (str(line.description or ""), line.product) in doubt else {}),
                     "qty": qty, **({"converted": True} if converted else {}), "amount": line.line_total, "stock": stock, "warehouse": line.warehouse or "",
                     "loccod": warehouses.get(line.warehouse, "") if line.warehouse else "",
                     **({"factor": factor} if factor and factor != 1 else {}),
@@ -519,6 +521,16 @@ def _lines(doctype, doc):
                     **stock_entry.remarks_of(units.get(index), product)})
     return out
 
+
+
+def doubtful_lines(doc) -> set:
+    """这张采购 / 销售单上不能照着写的 ``{(品名, 物料)}``：换上新版以前建的单，挂的物料早被旧版改写成另一件（`rewritten.in_old`，D-271）。写账准备
+    停下出「选择物料」题（`prepare.settle_doubts`）；直写、代录、再写一次都经 :func:`_lines`。已写进账本的不核。接 MR.ERP 的不核：
+    那边没有这道题，停下说不清原因，照原来的写。"""
+    if not getattr(doc, "name", None) or getattr(doc, "ledger_state", None) in (contracts.WRITTEN, contracts.MISMATCH, contracts.HANDLED) \
+            or mrerp_push.handles(getattr(doc, "company", None)):
+        return set()
+    return rewritten.in_old(doc)
 
 
 def _unit_tables(company, lines) -> dict:
@@ -596,7 +608,7 @@ def form_document(doctype, payload, company) -> dict:
             frappe.throw(_("Warehouse not found"))
         lines.append(line)
     out = _lines(doctype, frappe._dict({"lines": lines, "company": company}))
-    unfit = _unfit(lines, out)
+    unfit = _unfit(lines, out) or (_second_units(payload, company, lines, out) if creates else {})
     for line, item in zip(lines, out):
         if creates and (line.get("item_type") or "goods") == "goods" and not line.get("product"):
             # 认不到的入库 / 出库行提交时自动建档（采购，销售收据同口径）：按库存品准备，不误问费用科目（10-24 审查）
@@ -616,6 +628,32 @@ def form_document(doctype, payload, company) -> dict:
                               # 抵不抵：LINE / CC 的收单在提交前的题里问；网页用 Tax Invoice 勾选（`recognition.fit_slip`），不再问一遍
                               slip=payload.get("slip_vat") if doctype == PURCHASE and payload.get("source") in ("line", "cc")
                               else None)}
+
+
+def _second_units(payload, company, lines, out) -> dict:
+    """还没提交的表单里同名的两行都要新建、单位不同（12-30）：物料照第一行的单位建，后一行的换算收单那道题答过的，这里就按第一行的单位交（就地改
+    ``out``），同提交后写进去的一样；不然出卡前写账规则又问一遍同一道。没答过的不动。换出来放不下的回停下原因（同 :func:`_unfit`）。"""
+    from pearnly_erp_portal.masters.selection import plain
+
+    first, book = {}, None
+    for row, (line, item) in enumerate(zip(lines, out), start=1):
+        name, unit = plain(line.get("description")), str(line.get("unit") or "").strip()
+        if (line.get("item_type") or "goods") != "goods" or line.get("product") or not name or not unit:
+            continue
+        base = first.setdefault(name, unit)
+        if book_questions.same_unit(base, unit):
+            continue
+        if book is None:
+            session = frappe.db.get_value("ERP LINE Intake", payload["intake"], "session_id") if payload.get("intake") else ""
+            book = book_match.answer_key(company, payload.get("doc_date"), session or "")
+        factor = ticket_units.new_factor(company, line.get("description"), unit, base, book)  # loop-query: 只有同名、单位不同的那几行
+        if not factor:
+            continue
+        converted = book_questions.times(line.qty, factor)
+        if not book_questions.storable(converted):
+            return {UNFIT_KEY: book_questions.unfit_reason(book_questions.UNFIT, row, line.qty, unit, converted, base, item["name"])}
+        item.update({"qty": converted, "unit": base, "converted": True})
+    return {}
 
 
 def _intake_department(doctype, payload, company, day, warehouse) -> str:
@@ -1746,7 +1784,7 @@ def _only_line_named(lines, label):
         return None
     same = [entry for entry in lines if entry[1] == label] if thai_dbf_safe(label) != label else \
         [entry for entry in lines if _book_name(entry[1]) == _book_name(label)]
-    return same[0] if len(same) == 1 else None
+    return same[0] if same and len({entry[0] for entry in same}) == 1 else None
 
 
 def _by_product_name(lines) -> list:
@@ -1761,7 +1799,7 @@ def link_products(doctype, name, company, codes, created=(), wrote="", book=""):
     """写进 Express 后，把这张单随单自动建的本地商品挂上电脑实际用的存货码（同 :func:`link_party`；10-24：认不到的货物行
     提交时建本地档，电脑在 Express 里另建存货，几家公司的租户主档同步不认领本地档，会按新码再建一条同名档）。
     采购 / 销售：随单新建出来的（``created``）只要别家公司没用过就挂，对到账套原有存货的只认领只被这张单用过的本地档；出入库、盘点、
-    收银日汇总（P3x：库存单里新建的、收银卖的）只认领没在别家公司的仓里动过库存的本地档。这家公司已有挂这个码的档时不动（库存流水已记在本地档上，不改指）。逐行按序号对上（收银日汇总按品名）、
+    收银日汇总（P3x：库存单里新建的、收银卖的）只认领没在别家公司的仓里动过库存的本地档。这家公司已有这一件的、已有别的档挂着这个码的，由 `code_holders` 定谁留着（D-274）。逐行按序号对上（收银日汇总按品名）、
     品名（按 :func:`_book_name` 比）也一致才认。``created``（:func:`_created_items`）：账套里这件是照 ERP 的基本单位新建的，ERP 自己定的包装换算记下来，主档同步时留着（单位名改成了
     账套的也认得）。``wrote``：同 :func:`link_party`，换了账本以后才到的回执不挂。"""
     if _moved_on(company, wrote):
@@ -1769,8 +1807,9 @@ def link_products(doctype, name, company, codes, created=(), wrote="", book=""):
     lines = _product_lines(doctype, name) if company and isinstance(codes, list) else None
     if lines is None:
         return
-    origin = _from_book(company, wrote, book)
+    origin, several, company_row = _from_book(company, wrote, book), _several_books(company, wrote), _company(company)
     named = _by_product_name(lines) if isinstance(lines, list) and any(isinstance(row, dict) and not isinstance(row.get("seq"), int) for row in codes) else []
+    merged, taken = set(), {}   # 这张单上已经并走的本地档；前面几行刚定下的 {编码: 档名}
     for row in codes:
         if not isinstance(row, dict):
             continue
@@ -1785,32 +1824,66 @@ def link_products(doctype, name, company, codes, created=(), wrote="", book=""):
             line = _only_line_named(lines, label) or _only_line_named(named, label)
         if not code or not line or not line[0]:
             continue
-        product = frappe.db.get_value("ERP Product", line[0], ["product_name", "express_code", "express_company"],
-                                      as_dict=True, for_update=True)  # loop-query: 一张单里新建的几件
-        # 接上时随单 / 盘点里建的档已归这家公司、还没有码（`count.create_product_here`）：同对方档（`link_party`）照挂
-        if not product or product.express_code or (product.express_company or company) != company:
+        if line[0] in merged:
             continue
+        product = frappe.db.get_value("ERP Product", line[0], ["product_name", "express_code", "express_company"], as_dict=True)  # loop-query: 一张单里的几件
+        # 接上时随单 / 盘点里建的档已归这家公司、还没有码（`count.create_product_here`）：同对方档（`link_party`）照挂
+        if not product or (product.express_company or company) != company:
+            continue
+        if doctype in LINES and rewritten.in_old({"creation": frappe.db.get_value(doctype, name, "creation")}, [(line[1], line[0])]):  # loop-query: 一张单里还没挂码的几件
+            continue   # 早被旧版改写成另一件的（D-271）：写进去的不是它，码不挂给它
         if _book_name(label) not in {_book_name(line[1]), _book_name(product.product_name)}:
             continue
-        if equal_rows.first("ERP Product", "express_code", code, {"express_company": company}):
+        if several:
+            item_codes.written(company, line[0], code, label, book)   # 这件物料在这一本里就是这个编码（12-30）
+        if product.express_code:
+            taken.setdefault(code, line[0])
             continue
-        if doctype not in LINES:
-            shared = _moved_elsewhere(line[0], company)
-        elif code in created:
-            # 账套里这件是照 ERP 这件新建的：第一张写成之前本公司已经开了几张单的也挂，不然主档同步又建一件同名的（12-24 D-71）
-            shared = _used_by_others(line[0], company)  # loop-query: 一张单里随单新建的几件，每件固定几张表各取一行
-        else:  # 对到的是账套原有的存货，单位可能和 ERP 的不同：别的单也用着时不挂，免得同步改了单位、那几张的数量跟着错
-            shared = _used_elsewhere(line[0], name)
-        if shared:
+        elsewhere = _used_by_others(line[0], company) if doctype in LINES else _moved_elsewhere(line[0], company)  # loop-query: 一张单里还没挂码的几件，每件固定几张表各取一行
+        # 不该挂码的（品名、物料对不上的、别家公司也用着的）都在这一行以前跳过：下面会让占着编码的那条让出来
+        if elsewhere:
             continue
+        receipt = code_holders.Receipt(company, company_row, book, wrote or contracts.LEDGER_EXPRESS, code, label, line[0], created=code in created,  # loop-query: 同上
+                                       several=several, document=name, taken=taken)
+        if not receipt.product or receipt.product["express_code"]:
+            continue   # 等锁的时候别处已经挂上
+        verdict, keeper = receipt.decide()
+        if verdict == code_holders.MERGE:
+            receipt.merge(keeper, lambda new, old=line[0]: _repoint(doctype, name, old, new), MOVED_BY.get(doctype))
+            merged.add(line[0])
+            taken.setdefault(code, keeper["name"])
+        elif verdict == code_holders.APART:
+            receipt.apart()
+        if verdict != code_holders.LINK:
+            continue
+        # 对到的是账套原有的存货，单位可能和 ERP 的不同：别的单也用着时不挂，免得同步改了单位、那几张的数量跟着错。账套里照 ERP 这件新建的：
+        # 第一张写成之前本公司已经开了几张单的也挂，不然主档同步又建一件同名的（12-24 D-71）
+        if code not in created and doctype in LINES and _used_elsewhere(line[0], name):
+            continue
+        receipt.give_way()
+        taken[code] = line[0]
         # 交给电脑的这一行是库存行（随单建的本地物料、出入库 / 盘点 / 收银的物料都按存货写），电脑建的就是库存品：码与「是库存品」一起挂，
         # 不然下一张单这件物料成了「有码、非库存」的 Express 费用品，被当成科目行问科目（12-14 拼车 C2-P2）
         frappe.db.set_value("ERP Product", line[0], {"express_company": company, "express_code": code, "express_stock": 1,
-                                                     **origin},
-                            update_modified=False)
+                                                     **({code_holders.CLAIMED_FROM: book} if receipt.holders and book else origin)},
+                            update_modified=False)  # overwrite-ok: 以回执为准；这一件与占着编码的几条已在 `code_holders.Receipt` 里加锁重读
         if code in created:
             frappe.db.set_value("ERP Product Unit", {"parenttype": "ERP Product", "parent": line[0]}, ticket_units.SOURCE,  # loop-query: 一张单里新建的几件  # overwrite-ok: 写的是固定记号，不是由读到的值算出来的
                                 ticket_units.OWN, update_modified=False)
+
+
+MOVED_BY = {PURCHASE: "purchase", SALES: SALES, STOCK: "stock_entry"}   # 这张单的库存流水记的来源
+
+
+def _repoint(doctype, name, old, new) -> None:
+    """单上这件物料的行改指 ``new``（同 :func:`link_party`；数量、单位、金额不动）。只记账的行不动。"""
+    table = {**LINES, STOCK: "ERP Stock Entry Line"}.get(doctype)
+    if table:
+        rows = frappe.get_all(table, filters={"parent": name, "parenttype": doctype, "product": old}, fields=["name", *(["item_type"] if doctype in LINES else [])],  # bounded: 一张单的明细
+                              limit_page_length=0)
+        for row in rows:
+            if (row.get("item_type") or "goods") == "goods":
+                frappe.db.set_value(table, row.name, "product", new, update_modified=False)  # loop-query: 同一件物料的一两行  # overwrite-ok: 写的是并进的那条，不是由读到的值算的
 
 
 def adopt_units(doctype, name, payload, book, names=None) -> None:

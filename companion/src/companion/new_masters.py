@@ -7,7 +7,7 @@
 做法（照写之后，12-05 变基到 main）：主档行都经记录式写入（``shared_write``）追加——建档函数（``master_create.ensure_supplier /
 ensure_customer``、``product_master.ensure_item / ensure_account_item / ensure_stock_item``）与退货从原年度复制客户档（``dbf_refund``）
 只把行记进记录器，一次交 runner。所以在**交成之后**（``shared_write.commit`` 读回通过、丢掉撤销日志之后）按这次真正追加进
-``APMAS / ARMAS / STMAS`` 的行记下（:func:`note_appended`），没交成（撞上、读回不符撤回、快速重试的前几轮）一行都不记。写账线在一件
+``APMAS / ARMAS / STMAS``（和新建单位的 ``ISTAB``）的行记下（:func:`note_appended`），没交成（撞上、读回不符撤回、快速重试的前几轮）一行都不记。写账线在一件
 写账外面套 :func:`recording`，写成后把记下的行放进回执。行的形状与定时读回上报的目录同一种（``catalog_probe.probe_suppliers /
 probe_customers / probe_products``：供应商、客户 ``{code, name, tax_id, branch}``，物料 ``{code, name, kind}``，库存品另带单位），服务端用同一套净化、
 按编码并进已上报的目录。
@@ -29,7 +29,8 @@ META_KEY = "new_masters"
 SUPPLIERS = "suppliers"
 CUSTOMERS = "customers"
 PRODUCTS = "products"
-SIDES = (SUPPLIERS, CUSTOMERS, PRODUCTS)
+UNITS = "units"   # 随新物料一起建的单位（``unit_code.create_missing``，12-30）
+SIDES = (SUPPLIERS, CUSTOMERS, PRODUCTS, UNITS)
 # 每张表最多报几行（同服务端 ``report_rules.MAX_NEW_MASTERS``，服务端也只收这么多）：一件写账建得再多，回执 meta 也不被撑大到
 # 存不下（ERP 回执 meta 超长截断会丢掉整份 meta）；多出的等定时读回
 MAX_ROWS = 500
@@ -124,6 +125,8 @@ def note_appended(appends: Iterable[Tuple[str, dict]]) -> None:
             note_party(table, row.get(code), row.get(name), row.get("TAXID"), row.get("ORGNUM"))
         elif table == "STMAS":
             note_product(row)
+        elif table == "ISTAB" and str(row.get("TABTYP")) == "20":
+            _note(UNITS, {"code": _text(row.get("TYPCOD")), "name": _text(row.get("TYPDES")), "short": _text(row.get("SHORTNAM"))})
 
 
 def rows_of(payload: dict) -> List[dict]:

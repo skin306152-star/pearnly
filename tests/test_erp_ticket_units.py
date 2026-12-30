@@ -200,7 +200,7 @@ class Settle(unittest.TestCase):
         for told, wanted in (("factor:12", Decimal(12)), ("factor:0.5", Decimal("0.5")), ("factor:0", None), ("factor:x", None), ("per:4", Decimal("0.25")), ("per:0", None), ("กล่อง", None), ("", None)):
             choices = types.ModuleType("pearnly_erp_portal.express.choices")
             choices.given_anywhere = lambda *a: []
-            with self.subTest(told=told), mock.patch.object(ticket_units, "answer_of", return_value=told), \
+            with self.subTest(told=told), mock.patch.object(ticket_units, "answer_of", return_value=told), mock.patch.object(ticket_units, "_new_subject_of", return_value="x"), \
                     mock.patch.dict(sys.modules, {choices.__name__: choices}), mock.patch("pearnly_erp_portal.express.choices", choices, create=True):
                 self.assertEqual(ticket_units.factor_of("CO-1", "P-1", "โหล", "ชิ้น"), wanted)
         self.assertEqual([ticket_units.problem(["ชิ้น"], value) for value in ("ชิ้น", "factor:12")], ["", ""])

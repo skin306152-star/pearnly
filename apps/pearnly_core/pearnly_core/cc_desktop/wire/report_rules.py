@@ -163,12 +163,13 @@ def sanitize_catalog(raw: Any, keys: tuple) -> List[Dict[str, Any]]:
 # 服务端收到就并进这份账套已上报的目录（ERP 账套资料 `express.facts`、Cowork 池里的账套资料 `connections.pool`），同名 / 相似判定
 # （`express_rules.push.choices`）不等下一次定时读回就看得到刚建的档。
 NEW_MASTERS_META = "new_masters"
-NEW_MASTER_LISTS = (("suppliers", SUPPLIER_KEYS), ("customers", CUSTOMER_KEYS), ("products", NEW_MASTER_PRODUCT_KEYS))
+NEW_MASTER_LISTS = (("suppliers", SUPPLIER_KEYS), ("customers", CUSTOMER_KEYS), ("products", NEW_MASTER_PRODUCT_KEYS),
+                    ("units", UNIT_KEYS))   # 随新物料一起建的单位（``unit_new``，12-30）
 MAX_NEW_MASTERS = 500
 
 
 def sanitize_new_masters(raw: Any) -> Dict[str, List[Dict[str, Any]]]:
-    """回执的 ``new_masters`` → ``{suppliers / customers / products: [行]}``：同目录净化，只留带编码的行、限量；没有回空字典。"""
+    """回执的 ``new_masters`` → ``{suppliers / customers / products / units: [行]}``：同目录净化，只留带编码的行、限量；没有回空字典。"""
     out: Dict[str, List[Dict[str, Any]]] = {}
     if not isinstance(raw, Mapping):
         return out

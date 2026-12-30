@@ -275,6 +275,19 @@ SERVICE_CHOICES = ("code", "name", "new")
 # 不是付现金的现购 / 现销带账套的付款方式（``pay_method``，12-24 D-56）：旧版 CC 桌面版不认、照旧记成付现金，盖 30 让它诚实拒收
 # （27 代录到期日、28 数量超位、29 调拨带部门）；付现金的不带、不升
 PAY_METHOD_PAYLOAD_VERSION = 30
+# 随单新建的物料，票面单位这本账的单位表里没有（行键 ``unit_new``，用户 12-30「按票面新建，连单位一起建」）：CC 桌面版先在单位表里建一行。旧版不认、整单
+# 停在「单位要人选」，盖 32 让它诚实拒收（31 是代录新对方的账期天数）
+NEW_UNIT_PAYLOAD_VERSION = 32
+UNIT_NEW = "unit_new"
+UNIT_WIDTH = 10   # 载荷里单位的截法（:func:`extract_line_items`）：更长的截断了就不是那个单位，不建
+
+
+def unit_creatable(text) -> bool:
+    """这个票面单位能不能原样建进账套的单位表：放得下、写得进泰文码页、不是一串数字符号。"""
+    text = str(text or "").strip()
+    return 0 < len(text) <= UNIT_WIDTH and thai_dbf_safe(text) == text and any(char.isalpha() for char in text)
+
+
 # 报到这个版本的 CC 桌面版自己写得对「主档没有的包装 + 换算」的行（换成库存单位后单价跟着换，D-45）；没报到的交单时先换成个数
 # （`desktop_units.for_desktop`）。只看电脑报的最高版本，带换算的载荷不因此盖这个号：不挡旧版领单
 PACK_LINES_VERSION = 28
@@ -361,6 +374,8 @@ def finalize_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
         floor = max(floor, REMARKS_PAYLOAD_VERSION)  # 旧版不写按台号码：诚实拒收
     if mixed_lines(lines):
         floor = max(floor, MIXED_LINES_PAYLOAD_VERSION)  # 旧版混行整单拒收：只派给能写的电脑
+    if any(item.get(UNIT_NEW) for item in lines):
+        floor = max(floor, NEW_UNIT_PAYLOAD_VERSION)
     if any(item.get("item_choice") in SERVICE_CHOICES for item in lines):
         floor = max(floor, SERVICE_CHOICE_PAYLOAD_VERSION)  # 旧版照名找不到就新建服务品：诚实拒收
     if guided_keys_used(payload):

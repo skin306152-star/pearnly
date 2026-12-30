@@ -272,7 +272,7 @@ def prepare(history, connection, request_key, expected_history_version, expected
     judged = connections.catalog_full(loaded.doc.name, target.account_set)
     if not judged:
         masters = connections.ensure_account_masters(loaded.doc.name, target.account_set)
-        wait = catalog_wait(masters, decision, fields, posting_kind, asking=not unattended)
+        wait = catalog_wait(masters, decision, fields, posting_kind)
         if wait:
             if masters.get("requested"):
                 frappe.db.commit()
@@ -341,8 +341,8 @@ def prepare(history, connection, request_key, expected_history_version, expected
     frozen["party_face"] = written_check.face(direction, fields, payload)
     if masters_unread:
         frozen[ledger.MASTERS_UNREAD] = masters_unread
-    if judged or unattended:
-        # 单位题按带全的目录判过了；没人在场的本来就照写不停（用户 12-23）。没有这一项的，更新过的电脑来领时再核一次（`masters_gate`，D-235）
+    if judged:
+        # 单位题按带全的目录判过了。没有这一项的，更新过的电脑来领时再核一次（`masters_gate`，D-235）
         frozen[ledger.CATALOG_JUDGED] = True
     if deferred:
         # 对方资料没读到时排的队（12-15 主会话定 A）：电脑来领时先核这几个对方（`native.service.masters_gate`）
@@ -599,8 +599,7 @@ def expensed_vat_reader():
 
 
 def _decisions(connection, account_set, flat, fields, direction, posting_kind, config, preparation, fixed=None,
-               siblings=None, account_row=None, *, since=None, undeclared_lines=False, refused="", unattended=False,
-               ask_units=None):
+               siblings=None, account_row=None, *, since=None, undeclared_lines=False, refused="", unattended=False):
     """这张票在这份账套里的选择（规则见 `push/express/choices.py`）：记过的套用，缺的列出来要人选。
 
     票上会计明确改过的付款方式按对方记下（「按对方记住会计第一次的选择」，用户 2026-09-28）。
@@ -613,7 +612,7 @@ def _decisions(connection, account_set, flat, fields, direction, posting_kind, c
     结果带 ``decided_by`` ``{kind: source}`` 与用上的公司规则 ``company_rules``（准备推送时冻结进目标，CC 据此说清按什么定的、
     按哪一条）。多仓账套定不了仓的行每个入口都按行问（自动推也停在「要人选」进待处理，不再照写主仓：用户 12-05「a吧，进待处理就好了」，
     11-08 的定法作废）；行上人选的仓按这一行记下（同付款方式，`remember_locations`）。
-    ``ask_units``：已有物料的票面单位对不上时问不问（没给 = 有人在场就问）；不问的照写不停（用户 12-23），记过的都照用。"""
+    已有物料的票面单位对不上又没有换算的，每个入口都问，没人在场的停进待处理（用户 12-30）。"""
     category = str(flat.get("category") or (flat.get("fields") or {}).get("category") or "").strip()
     _, source = resolve_account_sourced((preparation.get("mappings") or {}).get("accounts") or [], category, None)
     company, rules_read = _company_rules(connection, account_set, account_row)
@@ -625,7 +624,6 @@ def _decisions(connection, account_set, flat, fields, direction, posting_kind, c
         fixed=fixed, receipts=_pos_receipts(flat), undeclared_lines=undeclared_lines,
         guided=assistant_guided.active(),  # CC 对话里判定与写入都按引导卡口径（引导式录入第 1 期）
         unattended=unattended,  # 无人在场（文件夹 / 定时任务）：新建物料的「允许负库存」不写，记住的 Y 也不用（12-18）
-        ask_units=not unattended if ask_units is None else ask_units,
         borrow=lambda remembered, receipts: _borrow_receipts(remembered, connection, siblings, receipts, config),
         settle=lambda needed: _settled_account(needed, connection, account_set, fields, config, fixed))
     applied = decision["applied"]
@@ -767,13 +765,12 @@ def _borrow_receipts(remembered, connection, siblings, receipts, config):
     choice_rules.borrow_receipts(remembered, receipts, borrowed, config.get("reported_accounts"))
 
 
-def choices_view(history, connection, account_set_key=None, posting_kind=None, *, fixed=None, hint=None, ask_units=True):
+def choices_view(history, connection, account_set_key=None, posting_kind=None, *, fixed=None, hint=None):
     """复核页提交前 / 退回后要人选的项与可选值（与准备同一套判定，不建推送记录）。
 
     要人选费用科目时那一项带 ``suggested``（最多 2 个，见 `_suggest`）；``hint`` 是会计员在对话里明说的费用类别（CC 传），
     命中的科目排第一。这本账套近 12 个月的常用科目正在由电脑读时回 ``history: "reading"``。
-    多仓账套定不了仓的行都列「仓库」（按行问，每个入口都一样；用户 12-05）。
-    ``ask_units=False``：没人在场（文件夹定时任务），已有物料的票面单位对不上不问、照写（用户 12-23）。"""
+    多仓账套定不了仓的行都列「仓库」（按行问，每个入口都一样；用户 12-05）；已有物料的票面单位对不上的行也一样（用户 12-30）。"""
     scope.require("intake")
     doc = storage.read(history)
     loaded = connections.read_for_push(connection, doc.workspace, doc.client, lock=True)
@@ -784,7 +781,7 @@ def choices_view(history, connection, account_set_key=None, posting_kind=None, *
         return mrerp_choices_view(doc, loaded, account_set_key, fixed)
     found = _express_context(doc, loaded, account_set_key)
     fixed = _fixed(doc.name, loaded.doc.name, found["target"].account_set, fixed)
-    return _choices(doc, loaded, found, posting_kind, fixed=fixed, hint=hint, ask_units=ask_units)[0]
+    return _choices(doc, loaded, found, posting_kind, fixed=fixed, hint=hint)[0]
 
 
 def mrerp_choices_view(doc, loaded, account_set_key, fixed=None) -> dict:
@@ -877,6 +874,7 @@ def _mrerp_units(doc, loaded, account_set, payload) -> tuple:
     # 已有物料、票面单位在 MR.ERP 换不过去的（D-80，与 ERP 同一份）：单位是推送时读过的那几件，没读过的由导入那一步停下、记下，回来再问
     lookup = _build_product_lookup(mappings)
     rows = item_units.rows_of(fields["items"], lambda name: _resolve_product_code(name, lookup), (observed or {}).get(item_units.ITEM_UNITS))
+    rows += new_units.rows_of(fields["items"], units, (observed or {}).get("unit") or ())   # 随单新建的：写着别的单位的行问换算（用户 12-30）
     answers, more = item_units.judge(rows, direction, remembered)
     if kind is None and not stopped:
         return units, [], answers
@@ -924,7 +922,7 @@ def original_url(doc) -> str:
     return "/api/method/pearnly_cowork.files.api.page?" + urlencode({"history_name": doc.name, "physical_page": pages[0]})
 
 
-def _choices(doc, loaded, found, posting_kind, *, fixed=None, hint=None, ask_units=True):
+def _choices(doc, loaded, found, posting_kind, *, fixed=None, hint=None):
     """`choices_view` 取完数之后的那一段（写账前置判定 `assistant.precheck_source.document` 同一段）→
     (回包, 判定, (入账类型, 来源, 今天))。``fixed`` 是调用方已按 `_fixed` 取好的这张票已定的选择。"""
     target, flat, fields, direction, preparation = (found["target"], found["flat"], found["fields"],
@@ -936,7 +934,7 @@ def _choices(doc, loaded, found, posting_kind, *, fixed=None, hint=None, ask_uni
         today,
         lambda kind, **more: _decisions(loaded.doc.name, target.account_set, flat, fields, direction, kind, config,
                                 preparation, fixed, **more, siblings=lambda: _same_company(loaded, target.account_set),
-                                account_row=lambda: _account_row(loaded, target), refused=_refused(doc), ask_units=ask_units))
+                                account_row=lambda: _account_row(loaded, target), refused=_refused(doc)))
     trial = {}
     planned = None if decision["needed"] else _planned(doc, loaded, found, posting_kind, decision, today, trial=trial)
     frappe.db.rollback()  # 只是看：记付款方式的那一笔不在这里落
@@ -972,7 +970,7 @@ def _choices(doc, loaded, found, posting_kind, *, fixed=None, hint=None, ask_uni
         result["party"] = party  # 复核表单对方那一块的「客户编号 / 供应商编号」一格（12-14）
     if state == "reading":
         result["history"] = state
-    wait = catalog_wait(masters, decision, fields, posting_kind, asking=ask_units) or masters_wait(masters, decision["needed"])
+    wait = catalog_wait(masters, decision, fields, posting_kind) or masters_wait(masters, decision["needed"])
     if wait:
         # 要选的科目还没有可选值（这份账套的科目表还没读到）：先等电脑读，不拿空的科目表请人选
         result["wait"] = wait
@@ -1203,15 +1201,15 @@ def defer_unread(needed, masters) -> list:
     return out
 
 
-def catalog_wait(masters, decision, fields, posting_kind=None, *, asking=True):
+def catalog_wait(masters, decision, fields, posting_kind=None):
     """按库存记、票面写了单位的票，这份账套的目录还是旧版 CC 报的而电脑已经更新了（``catalog_state``，`account_masters._catalog_state`），
     或主档从没读到过：等新版读回再判、再写，回的样子同 :func:`masters_wait`；不用等回 None（12-29 D-235）。电脑离线的不在这里等：照旧排队，
-    电脑来领时再核（`native.service.masters_gate`）。别的票用不着单位，照旧。``asking`` 假（没人在场）：读不到的照写不停（用户 12-23）。"""
+    电脑来领时再核（`native.service.masters_gate`）。别的票用不着单位，照旧。没人在场的也一样，只停用得着单位的这一张（用户 12-30）。"""
     masters = masters or {}
     state = masters.get("catalog_state") or (masters.get("state") if masters.get("present") is False else None)
-    if state not in (("reading", "failed") if asking else ("reading",)) or not _stock_units(decision, fields, posting_kind):
+    if state not in ("reading", "failed") or not _stock_units(decision, fields, posting_kind):
         return None
-    wait = {"state": state, "message": masters_message({**masters, "state": state})}
+    wait = {"state": state, "message": masters_message({**masters, "state": state}), "catalog": True}
     if masters.get("error_code"):
         wait["error_code"] = masters["error_code"]
     return wait

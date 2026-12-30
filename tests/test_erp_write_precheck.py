@@ -139,11 +139,12 @@ class LineBasis(Precheck):
     def test_only_a_cc_conversation_is_asked_and_operator_tasks_only_the_unit(self):
         self.assertEqual(self.kinds(self.judged()), ["unit", "cost_basis"])
         self.assertEqual(self.kinds(self.judged(operator=True)), ["unit"])
-        self.assertEqual(self.kinds(self.judged(talking=False)), [])
-        self.assertNotIn("unit", str(self.written().get("hold")))      # 真正写的那条：没答也不停
+        self.assertEqual(self.kinds(self.judged(talking=False)), ["unit"])   # 单位对不上：哪个入口都问；成本只在对话里问
+        self.assertEqual(self.written().get("hold"), "choice_needed:unit")      # 真正写的那条：没答就停，不照票面数写（用户 12-30）
 
     def test_a_document_with_nothing_left_to_ask_says_how_it_will_be_written(self):
         """会怎么写进 Express（12-24）：从写账准备出的写账件里取，与真正写的那条同一份；还有题没答的不给。"""
+        choices.remember("CO-1", "unit", next(item["subject"] for item in self.judged()["items"] if item["kind"] == "unit"), "factor:6", book=base.the_book())
         written = self.written()
         payload = written["payload"]
         found = self.precheck.effect_of({"result": written, "items": [], "data": None})["effect"]
@@ -1643,10 +1644,15 @@ class MrErp(Precheck):
         self.assertEqual(self.precheck.remember("CO-1", {"P:PI-1": [{"kind": "unit", "subject": asked["subject"], "value": "BOX"}]}), {"saved": 1})
         self.assertEqual(self.remembered, [("CO-1", "unit", asked["subject"], "BOX")])
         with mock.patch.object(self.precheck.choices, "chosen_many", lambda company, kind, subjects, book: {asked["subject"]: "BOX"}):
-            self.assertEqual(units(), [])
+            follow, = units()   # 选的是 กล่อง、票面写 โหล：1 โหล = 几 กล่อง 要人填，不照票面数写（用户 12-30）；MR.ERP 的导入建不了单位
+            self.assertEqual([option["code"] for option in follow["options"]], ["BOX", "per", "factor"])
             row, book = self.precheck.mrerp_choices.company_row("CO-1"), self.picked["book"]
             self.assertEqual(self.precheck.mrerp_push.units_of(row, book, self.body, "purchase_invoice")["units"],
                              {new_units.product_code("Mug"): "BOX", new_units.product_code("Cup"): "BOX"})
+        told = {asked["subject"]: "BOX", follow["subject"]: "factor:2"}
+        with mock.patch.object(self.precheck.choices, "chosen_many", lambda company, kind, subjects, book: {key: told[key] for key in subjects if key in told}):
+            self.assertEqual(units(), [])
+            self.assertEqual(self.precheck.mrerp_push.units_of(row, book, self.body, "purchase_invoice")["answers"], {follow["subject"]: "factor:2"})
         self.assertEqual(self.precheck.mrerp_push.units_of(row, book, self.body, "expense"), {"units": {}, "answers": {}, "needed": []})
         from pearnly_erp_portal.express import api
 

@@ -125,14 +125,15 @@ def _answered(kind, rows, name, company, day=None):
 USED_BY = {"supplier": ("Purchase Document", "supplier"), "customer": ("ERP Sales Document", "customer")}
 
 
-def _plain(text):
+def plain(text) -> str:
+    """比名称用：不分大小写、空格多少。"""
     return " ".join(str(text or "").replace("\xa0", " ").split()).casefold()
 
 
 def _in_use(kind, rows, name, title, company):
     """同税号同分店有几条档（Express 里常见：旧档改名「ไม่ใช้」留着不删）时取哪条：名称完全相同的；否则这家公司
     最近在单据上用过的那条（在用的）；都分不出就原样交回（交人选）。"""
-    same = [row for row in rows if name and _plain(row.get(title)) == _plain(name)]
+    same = [row for row in rows if name and plain(row.get(title)) == plain(name)]
     if len(same) == 1:
         return same
     doctype, field = USED_BY[kind]
@@ -202,20 +203,19 @@ def made_since(company, since="", mine=()) -> list:
 
 def same_new_item(rows, description, barcode="", unit="") -> str | None:
     """:func:`made_since` 里和这一行是同一件的 → 物料名。条码相同，或名称相同（不分大小写、空格；差一个点、横线就是两件）而条码没有不同。
-    几件都是时取单位说得通的那件，都说不通取最早那件（单位由调用方问）；这张单自己前面几行刚建的（``mine``）单位不同没有地方问，照旧各建一件。"""
+    几件都是时取单位说得通的那件，都说不通取最早那件：单位由调用方问；同一张单上单位不同的也只建一件，第二行问换算（用户 12-30，`ticket_units.new_subject`）。"""
     from pearnly_erp_portal.products import ticket_units
 
-    wanted, barcode, unit = _plain(description), str(barcode or "").strip(), str(unit or "").strip()
+    wanted, barcode, unit = plain(description), str(barcode or "").strip(), str(unit or "").strip()
     other = None
     for row in rows:
         code = str(row.get("barcode") or "").strip()
-        if not (code == barcode if code and barcode else bool(wanted) and _plain(row.get("product_name")) == wanted):
+        if not (code == barcode if code and barcode else bool(wanted) and plain(row.get("product_name")) == wanted):
             continue
         units = [str(row.get(key) or "").strip() for key in ("unit", "base_unit") if row.get(key)]
         if not unit or not units or unit in units or ticket_units.spelled(units, unit):
             return row["name"]
-        if not row.get("mine"):
-            other = other or row["name"]
+        other = other or row["name"]
     return other
 
 

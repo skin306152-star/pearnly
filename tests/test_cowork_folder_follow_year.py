@@ -101,11 +101,10 @@ class Push:
         self.submitted, self.failures, self.retargeted, self.views = [], [], [], []
         self.writer_state = "ready"
 
-    def choices_view(self, history, connection, account_set, posting_kind, fixed=None, ask_units=True):
-        assert ask_units is False  # 定时任务没人在场：票面单位对不上不问、照写（用户 12-23）
+    def choices_view(self, history, connection, account_set, posting_kind, fixed=None):
         # 12-05 起多仓账套没记过仓的行定时任务也停下进待处理（用户「a吧，进待处理就好了」），不再传 ask_location=False
         self.views.append(account_set)
-        return {"needed": list(getattr(self, "needed", {}).get(history, [])), "account_set": account_set}
+        return {"needed": list(getattr(self, "needed", {}).get(history, [])), "account_set": account_set, "wait": getattr(self, "wait", {}).get(history)}
 
     def assess(self, history, connection, account_set, posting_kind, **kwargs):
         """推 Express 之前的判定（第 3 期）：这里只看换账套，票都判成 A 类、照推。"""
@@ -209,6 +208,35 @@ class WarehouseStopTests(Base):
         self.assertEqual([(item[0], item[1]) for item in self.fake.failures], [(held, "choice_needed:location")])
         self.assertEqual(second["status"], "sent")
         self.assertNotEqual(first["status"], "sent")
+
+    def test_units_that_cannot_be_read_are_tried_again_before_that_ticket_alone_stops(self):
+        rule, held, other = self.rule(), self.ticket("H1", date(2025, 12, 20)), self.ticket("H2", date(2025, 12, 21))
+        self.fake.wait = {held: {"state": "failed", "catalog": True, "message": "read failed"}}
+        entry = types.SimpleNamespace(name="E1", filename="bill.pdf")
+        got = [self.push.push_one(entry, rule, held, attempt, final=False)["status"] for attempt in range(4)]
+        self.assertEqual(got, ["retry", "retry", "retry", "failed"])
+        self.assertEqual(self.send(rule, other)["status"], "sent")
+        self.fake.wait = {held: {"state": "failed", "message": "chart"}}   # 科目表读不到的照旧当场停
+        self.assertEqual(self.push.push_one(entry, rule, held, 0, final=False)["status"], "failed")
+
+    def test_a_ticket_whose_unit_does_not_fit_stops_alone_and_goes_on_once_answered(self):
+        """用户 12-30「把能进的进了，要定的进待处理，不耽误其它的」：一批夹一张票面单位对不上的，前后几张照推，只有它停在「要人选」
+        （choice_needed:unit）；待处理里能当场选；答过换算后同一个入口续写。"""
+        rule = self.rule()
+        names = [self.ticket(f"H{day}", date(2025, 12, day)) for day in (20, 21, 22)]
+        self.fake.needed = {names[1]: [{"kind": "unit", "subject": "unit|purchase|P1|โหล", "label": "Tea", "current": "",
+                                        "options": [{"code": "ชน"}, {"code": "factor", "entry": {}}]}]}
+        self.assertEqual([self.send(rule, name)["status"] for name in names], ["sent", "held", "sent"])
+        self.assertEqual([item[0] for item in self.fake.submitted], [names[0], names[2]])
+        ((history, reason, going),) = self.fake.failures
+        self.assertEqual((history, reason, going["account_set"]), (names[1], "choice_needed:unit", _key(T8)))
+        row = env.Row(name=names[1], last_push_reason=reason, last_push_status="", push_connection="C1", push_account_set=T8)
+        self.assertEqual(pending.classify(row, None), "choice_needed")
+        self.assertEqual(pending.choice_kinds(reason), ["unit"])
+        self.assertEqual(folder_contracts.ticket_state({"status": "held", "reason": reason}, ""), ("stopped", "choice:unit"))
+        self.fake.needed = {}  # 答了换算：同一张同一个入口接着推
+        self.assertEqual(self.send(rule, names[1])["status"], "sent")
+        self.assertEqual([item[0] for item in self.fake.submitted], [names[0], names[2], names[1]])
 
 
 

@@ -166,7 +166,7 @@ def _reported(data) -> dict:
     # 读回之后写成回执带回的新建主档行（:func:`add_new_masters`）：读回目录里没有的码追加在后面
     written = report_rules.sanitize_new_masters(data.get(WRITTEN))
     for side, _keys in report_rules.NEW_MASTER_LISTS:
-        merged = report_rules.merge_new_rows(out["reported_" + side], written.get(side) or [])
+        merged = report_rules.merge_new_rows(out.get("reported_" + side), written.get(side) or [])
         if merged:
             out["reported_" + side] = merged
     return out

@@ -182,7 +182,7 @@ def _plan(payload: Dict, account_dir: Path, side: str) -> _Plan:
                            "account": account, "code": found or "", "repair": repair, "exempt": exempt,
                            # 载荷 21 的行键（版本 ≤ 20 的行上没有，guided.items 已去掉）：这一行自己的科目组盖过整单的，分类、允许负库存照给的
                            "acccod": str(item.get("acccod") or ""), "stkgrp": str(item.get("stkgrp") or ""),
-                           "negallow": str(item.get("negallow") or "")})
+                           "negallow": str(item.get("negallow") or ""), **({"unit_new": True} if item.get("unit_new") else {})})
     return plan
 
 
@@ -200,9 +200,10 @@ def _ambiguous_error(side: str) -> str:
 
 def _create(plan: _Plan, account_dir: Path, docdat: _dt.date, userid: str, rec) -> List[Dict]:
     """把要建的记进记录器 ``rec``：对方档 → 商品档（同一张单后建的看得见先建的）。不落盘；由调用方一次提交、读回。"""
-    from .. import master_create, product_master
+    from .. import master_create, product_master, unit_code
 
     created = []
+    unit_code.create_missing(account_dir, plan.lines, rec)
     if plan.party_create:
         if plan.side == "purchase":
             plan.party_code = master_create.ensure_supplier(account_dir, plan.entry, created_date=docdat, userid=userid,
@@ -243,16 +244,17 @@ def _create(plan: _Plan, account_dir: Path, docdat: _dt.date, userid: str, rec) 
 def _verifier(account_dir: Path, rec, created: List[Dict]):
     """提交后的读回（:func:`shared_write.commit` 的 ``verify``）：新建的对方档、商品、科目映射都落了且按码索引恰好一条，补过形状的品
     补上了。不符抛错（``commit`` 按撤销日志撤回后原样再抛）。清单在提交前从记录器取（提交后记录器里的是已写的）。"""
-    from .. import dbf_writer, master_create, product_master
+    from .. import dbf_writer, master_create, product_master, unit_code
 
     parties = master_create.created_parties(rec)
     nonstock, stock = product_master.created_codes(rec)
-    accounts = product_master.created_accounts(rec)
+    accounts, units = product_master.created_accounts(rec), unit_code.created_codes(rec)
     repaired = {item["code"]: item for item in created if item["kind"] == "repaired"}
 
     def verify(_applied) -> None:
         err = (master_create.verify_created(account_dir, parties)
                or product_master.verify_created(account_dir, nonstock, stock, accounts)
+               or unit_code.verify_created(account_dir, units)
                or master_create.indexed_once(account_dir, "STMAS", "STKCOD", list(repaired)))
         if err:
             raise dbf_writer._WriteError(err, dbf_writer.ERR_INDEX if "index lookup missed" in err else dbf_writer.ERR_VERIFY)

@@ -573,6 +573,29 @@ class SwitchedOn(unittest.TestCase):
                 doc(**stopped)
                 self.assertIs(push.answer(PURCHASE, "PUR-1", [{**given[0], "value": "99"}]), False)
 
+    def test_what_only_shows_after_an_answer_is_asked_at_once(self):
+        """答完一轮才判得出的下一题（选完单位问换算）：当场停在下一题，不先交后台；没有题、或巡检已领走的照旧。"""
+        from unittest import mock
+
+        stopped = dict(ledger_state="held", ledger_target="mrerp", ledger_reason=contracts.CHOICE,
+                       ledger_needed=json.dumps([{"kind": "mrerp_menu", "subject": "purchase", "options": [{"code": "70", "name": "ซื้อ 2"}]}]))
+        given, more = [{"kind": "mrerp_menu", "subject": "purchase", "value": "70"}], [{"kind": "unit", "subject": "u", "options": []}]
+        asks = {"hold": contracts.CHOICE, "needed": more, "book": {"key": "15:1"}}
+
+        def taken(*_args):   # 判的这会儿巡检领走了
+            DB.table(PURCHASE)["PUR-1"].update(ledger_reason=contracts.IMPORTING)
+            return asks
+
+        with mock.patch.object(push.choices, "choose", lambda *a: True), mock.patch.object(push, "send_answered") as sent:
+            for found, state, times in ((lambda *a: asks, "held", 0), (lambda *a: {"payload": {}}, "queued", 1), (taken, "queued", 2),
+                                        (mock.Mock(side_effect=ValueError), "queued", 3)):
+                doc(**stopped)
+                with mock.patch.object(push, "prepare", found):
+                    self.assertTrue(push.answer(PURCHASE, "PUR-1", given, document))
+                row = DB.table(PURCHASE)["PUR-1"]
+                self.assertEqual((row["ledger_state"], sent.call_count), (state, times))
+                self.assertEqual(json.loads(row["ledger_needed"] or "[]"), more if state == "held" else [])
+
     def test_a_menu_choice_stops_on_the_document_and_answering_queues_it_again(self):
         doc(ledger_state="queued", ledger_target="mrerp")
         observed = {"impaptran": [{"idmenu": "68", "label": "ซื้อ", "linked": True},

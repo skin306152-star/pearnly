@@ -52,8 +52,68 @@ def _accept(account_dir, code: str) -> str:
     return code if len(code.encode(S.CODEPAGE, "replace")) <= width else ""
 
 
+NEW = "unit_new"  # 明细行键（载荷 32）：票面单位这本账的单位表里没有,人答了新建物料——连单位一起建
+
+
+def create_missing(account_dir, items, rec) -> List[str]:
+    """带 :data:`NEW` 的行,票面单位在这本账的单位表里还没有的:照原生的样子追加一行(ISTAB 20 段),返回新码。记进记录器,和单据同一次写入、同一次撤回。
+
+    原生 627 行样本:短名、全名都是单位自己,码 1–2 位,倍数栏多数是 0,其余栏空。码从单位的字母里取,和用过的(含删掉的)都不重。
+    写不进这张表的(字符不在代码页里)不建,留给调用方按「定不出单位」停下。"""
+    from . import master_create
+
+    made: List[str] = []
+    for item in items:
+        unit = " ".join(str(item.get("unit") or "").split()) if isinstance(item, dict) and item.get(NEW) else ""
+        if not unit or resolve(account_dir, unit) or not _writable(account_dir, unit):
+            continue
+        used = {str(code).strip().upper() for code in master_create.used_codes(Path(account_dir), "ISTAB", "TYPCOD", rec)}
+        code = next((code for code in _codes(unit) if code.upper() not in used), "")
+        if not code:
+            continue
+        rec.append("ISTAB", {"TABTYP": _UNIT_TABTYP, "TYPCOD": code, "SHORTNAM": dbf_meta.fit(unit, dbf_meta.field_width(account_dir, "ISTAB", "SHORTNAM")),
+                             "TYPDES": unit}, native=False)
+        made.append(code)
+    return made
+
+
+def verify_created(account_dir, codes) -> str:
+    """APPLY 之后:本次新建的单位码在单位表里恰好一条。同一刻 Express 也建了同码的抛 ``CodeTakenMeanwhile``(整单撤回重写)。"""
+    from . import master_create
+
+    held = legal_codes(account_dir)
+    for code in codes:
+        if held.count(code) > 1:
+            raise master_create.CodeTakenMeanwhile("ISTAB", code, [])
+        if code not in held:
+            return f"ISTAB unit {code} readback failed"
+    return ""
+
+
+def created_codes(rec) -> List[str]:
+    return [str(row.get("TYPCOD") or "").strip() for row in rec.pending("ISTAB") if str(row.get("TABTYP")) == _UNIT_TABTYP]
+
+
+def _writable(account_dir, unit: str) -> bool:
+    try:
+        return len(unit.encode(S.CODEPAGE)) <= dbf_meta.field_width(account_dir, "ISTAB", "TYPDES")
+    except UnicodeEncodeError:
+        return False
+
+
+def _codes(unit: str):
+    """两位的候选码:单位里的辅音 / 拉丁字母两两相配(先用头一个字),再是头一个字配数字。"""
+    letters = [ch.upper() for ch in unit if "ก" <= ch <= "ฮ" or (ch.isascii() and ch.isalpha())] or ["U"]
+    for first in range(len(letters)):
+        for second in range(first + 1, len(letters)):
+            yield letters[first] + letters[second]
+    for letter in dict.fromkeys([*letters, "U"]):
+        for tail in "123456789":
+            yield letter + tail
+
+
 def _unit_rows(account_dir) -> List[Tuple[str, str, str]]:
-    """ISTAB 单位段 → [(TYPCOD, SHORTNAM, TYPDES)]。表缺失/读不动 → 空表,调用方回落模板。"""
+    """ISTAB 单位段 → [(TYPCOD, SHORTNAM, TYPDES)],连同本单待追加的。表缺失/读不动 → 空表,调用方回落模板。"""
     path = Path(account_dir) / "ISTAB.DBF"
     if not path.is_file():
         return []
@@ -67,6 +127,9 @@ def _unit_rows(account_dir) -> List[Tuple[str, str, str]]:
             code = _gv(r, "TYPCOD")
             if code:
                 out.append((code, _gv(r, "SHORTNAM"), _gv(r, "TYPDES")))
+        from . import shared_write as W
+
+        out.extend((str(row["TYPCOD"]), str(row["SHORTNAM"]), str(row["TYPDES"])) for row in W.pending("ISTAB", t) if str(row["TABTYP"]) == _UNIT_TABTYP)
         return out
     finally:
         t.close()

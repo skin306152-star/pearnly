@@ -43,7 +43,16 @@ def api_purchase_records(params=None, start=0, limit=20, sort_by=None, sort_orde
 def api_purchase_document(name):
     from pearnly_erp_portal.purchasing import records
 
-    return records.get(name)
+    return _to_change(records.get(name))
+
+
+def _to_change(data):
+    """还能接着改的（草稿、「修改」的原单）：物料早被改写成另一件的行，表单上空着重新选（D-271）。"""
+    from pearnly_erp_portal.products import line_memory
+
+    if data.get("status") in ("draft", "submitted"):
+        line_memory.mark_doubtful(data)
+    return data
 
 
 @frappe.whitelist()

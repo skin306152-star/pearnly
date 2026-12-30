@@ -32,8 +32,11 @@ DUE = "printed_due"
 DUE_GIVEN = "due_given"
 PARTY_KEYS = ("supplier_name", "supplier_tax_id", "supplier_branch_no")
 LINE_COLUMNS = ("description", "qty", "unit_price")
+CHOSEN = "item_chosen"   # = `products.line_memory.CHOSEN`
+PICKED = "picked"    # = `integrations.line_items.PICKED`
 ADDED = "added_here"  # 修改时加的那几行：拼载荷时用完即去（`integrations.intake.build_payload`）
 UNIT_SHOWN = "unit_shown"  # 原单这一行的单位，只给复核卡看：不叫 ``unit``，不然判定会当成要问单位的行，答了又不作数（照原单写）
+REPICKED = (ADDED, CHOSEN, "product", "code", "barcode", "item_type", "new_item")   # 改选物料只动这几栏，不动金额
 SRC = "src"          # 明细这一行来自原单第几行（加的行没有）
 RECOGNIZED = "recognized"   # 原单带识别标记（写账前核票面合计）
 HEAD_OFFICE = "00000"
@@ -169,6 +172,12 @@ def payload(name, result, chosen, since="") -> dict:
             for column in LINE_COLUMNS:
                 if not _same(line.get(column), row.get(column), numeric=column != "description"):
                     line[column] = row.get(column)
+            choice = choices[index] if index < len(choices) else None
+            if choice and choice.get(PICKED):   # 人在卡上另选过的盖过原单挂的；原来那件的编码、条码、类别不带
+                for key in ("product", "code", "barcode"):
+                    line.pop(key, None)
+                line.update(item_type=choice.get("item_type") or "goods", **{ADDED: 1})   # 单位同加的行一样照答过的换
+                line.update({"product": choice["product"], CHOSEN: 1} if choice.get("product") else {"new_item": since or 1} if choice.get("new") else {})
             lines.append(line)
             continue
         line = {**{column: row.get(column) for column in LINE_COLUMNS}, ADDED: 1}
@@ -182,12 +191,14 @@ def payload(name, result, chosen, since="") -> dict:
             if line["item_type"] == "goods" and (chosen or {}).get("warehouse"):
                 line["warehouse"] = chosen["warehouse"]
         lines.append(line)
-    if lines != originals:
+    # 只换了挂哪件物料的行金额没动：人改过的合计照留
+    changed = [{key: value for key, value in line.items() if key not in REPICKED} for line in lines] != [{key: value for key, value in line.items() if key not in REPICKED} for line in originals]
+    if changed:
         for key in FIXED_TOTALS:
             out.pop(key, None)
     if result.get(RECOGNIZED):
         out.update(_marks(out["ocr_review"], result))
-    elif lines != originals:
+    elif changed:
         out.pop("printed_total", None)  # 手工单不核票面合计：明细变了就不留旧数
     out["lines"] = lines
     return out

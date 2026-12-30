@@ -465,6 +465,7 @@ class Refresh(Base):
         self.enterContext(patch.object(book_match, "mrerp_waiting", return_value=False))
         self.enterContext(patch.object(line_items, "_book", return_value=BOOK))
         self.enterContext(patch.object(frappe, "db", Mock(get_value=Mock(side_effect=self.get_value)), create=True))
+        self.enterContext(patch("pearnly_erp_portal.products.rewritten.in_old", return_value=set()))   # 没有改过名的物料
         self.enterContext(patch.object(line_memory, "remembered", return_value=None))
         self.enterContext(patch.object(line_memory, "agreed", return_value=None))
         self.enterContext(patch("pearnly_erp_portal.products.service.find", return_value=None))
@@ -488,6 +489,68 @@ class Refresh(Base):
         self.assertEqual(waiting, "")  # 第二行账套里也没有（资料刚读回）：照旧交回新建
         self.assertEqual(saved["lines"][0], {**OPEN, "product": "PRD-05-ACER-52X", "decided": True})
         self.assertFalse(saved["lines"][1]["decided"])
+
+    def test_a_remembered_item_that_became_another_one_leaves_the_line_open(self):
+        """D-271：记住的物料早被改写成另一件：识别时、写入前再认时都不定，等人选；账套里认不认得出这个名称，照没见过的品名一样等读回。"""
+        doc = _doc([])
+        with patch.object(line_memory, "remembered", return_value={"product": "PRD-OLD", "item_type": "goods"}), \
+                patch.object(line_memory, "_answers", return_value=[]), \
+                patch("pearnly_erp_portal.products.rewritten.find", side_effect=lambda pairs: (set(pairs), "2026-12-30 20:00:00")):
+            lines = line_items.prepare(doc, {**json.loads(doc.result), "lines": [{"description": "ซีดีรอม ACER 52X"}, "?"]})["lines"]
+            self.assertEqual(lines, [{**OPEN, "namesake": "", "was": "PRD-OLD"}, None])
+            waiting, saved = self.run_refresh(lines)
+            self.assertEqual((waiting, saved["lines"]), ("", lines))
+            self.saved[BOOK["key"]] = time.time() - book_match.FRESH - 5
+            self.assertEqual(self.run_refresh(lines)[0], book_match.READING)
+
+    def test_only_what_a_person_answered_is_handed_in_as_chosen(self):
+        """题上答的、LINE 同一批沿用的答案，交单时带「人选的」记号（D-271，入账那一头没有记号的可疑物料不收）；自动带出的不带。"""
+        with patch.object(line_items, "remember_express_items"), patch.object(line_items, "_subjects", return_value=["K1", "K2"]):
+            doc = _doc([{**OPEN, "decided": True, "product": "PRD-1"}, dict(OPEN)])
+            line_items._set_rows(doc, {}, [1], item_type="goods", product="PRD-2", new=False)
+            rows = [{"description": "ซีดีรอม ACER 52X", "product": "PRD-1"}, {"description": "Brand new thing", "product": "PRD-2"},
+                    {"description": "Brand new thing", "product": "PRD-9"}]
+            line_items.mark_chosen(doc, rows)
+            self.assertEqual([row.get(line_memory.CHOSEN) for row in rows], [None, 1, None])
+            doc = _doc([dict(OPEN), dict(OPEN)])
+            line_items.adopt(doc, {line_items.BATCH_ITEMS: {"K1": {"item_type": "goods", "product": None, "new": True}}})
+            self.assertTrue(line_items.choices_of(doc)["lines"][0][line_items.PICKED])
+
+    def test_a_ticket_read_before_the_upgrade_is_asked_about_again(self):
+        """D-271：升级前识别、还没提交的票，自动带出的物料早被改写成另一件：写入前再认时改回没定，人答过的不动；只看的那一次不写。"""
+        auto, told = ({**OPEN, "decided": True, "product": "PRD-OLD", **more} for more in ({}, {line_items.PICKED: True}))
+        reopened = {**auto, "product": None, "decided": False, "was": "PRD-OLD", "namesake": ""}
+        with patch("pearnly_erp_portal.products.rewritten.in_old", side_effect=lambda doc, pairs: {("ซีดีรอม ACER 52X", "PRD-OLD")} & set(pairs)), \
+                patch.object(line_items, "_rematch", return_value=False):
+            _waiting, saved = self.run_refresh([dict(auto), dict(told)])
+            self.assertEqual(saved["lines"], [reopened, told])
+            self.stored.clear()
+            self.current = {"lines": [dict(told)], "warehouse": None}   # 卡上刚答的：不盖
+            line_items.refresh(_doc([dict(auto)]))
+            self.assertEqual(self.stored["LI-1"]["lines"], [told])
+            self.stored.clear()
+            with patch("pearnly_core.write_precheck.peek.active", return_value=True):
+                doc = _doc([dict(auto)])
+                line_items.refresh(doc)
+            self.assertEqual((self.stored, line_items.choices_of(doc)["lines"]), ({}, [reopened]))
+
+    def test_line_offers_the_item_remembered_before(self):
+        """D-271：LINE 按行问时也列原来记住的那件，按钮写它现在的名称；点了就是它，算人答的。"""
+        row = {**OPEN, "namesake": "", "was": "PRD-OLD"}
+        doc = _doc([row])
+        frappe.db.get_value.side_effect = lambda doctype, name, field=None, *a, **k: "ยางลบ" if field == "product_name" else frappe._dict()
+        with patch.object(line_items, "_recommended", return_value={}), patch.object(line_items, "_", side_effect=lambda text: text):
+            asked = line_items._question(doc, {"step": "row", "i": 0, "q": "Q", "intake": "LI-1"})
+        button = [item["action"] for item in asked["quickReply"]["items"] if "v=was" in item["action"]["data"]][0]
+        self.assertEqual(button["label"], "ยางลบ")
+        payload = {line_items.ASKING: {"step": "row", "i": 0, "q": "Q", "intake": "LI-1"}}
+        with patch.object(line_items, "_current", return_value=(payload, doc)), patch.object(line_items, "_advance") as after, \
+                patch.object(line_items, "remember_express_items"), patch.object(line_items, "_subjects", return_value=["K1"]):
+            line_items.answer("U", "u", button["data"], "T")
+        after.assert_called_once()
+        chosen = line_items.choices_of(doc)["lines"][0]
+        self.assertEqual((chosen["product"], chosen["decided"], chosen[line_items.PICKED]), ("PRD-OLD", True, True))
+        self.assertIsNone(line_items.offered_before({**row, "namesake": "PRD-NEW"}))   # 有可推荐的就不列
 
     def test_masters_arriving_later_are_matched_at_the_next_check(self):
         self.saved.clear()

@@ -121,6 +121,7 @@ def _choices_of(doc):
 sys.modules["pearnly_erp_portal.integrations"].line_items = _module(
     "pearnly_erp_portal.integrations.line_items", choices_of=_choices_of,
     _party=lambda doc, result: (result.get("supplier_tax_id") or "", result.get("supplier_name") or ""),
+    chosen_line=lambda found: {**{key: found.get(key) for key in ("item_type", "product", "decided")}, "new": False},
     _place=lambda doc, value, payload: value.update(warehouse=value.get("warehouse") or "WH-1"))
 _module("pearnly_erp_portal.products").__path__ = [str(ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/products")]
 _module("pearnly_erp_portal.products.line_memory", suggest=lambda row, **kw: RELINED.append((row["description"], kw["party_name"])) or

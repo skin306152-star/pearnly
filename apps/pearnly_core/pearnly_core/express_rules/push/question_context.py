@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, Iterable, List, Mapping, Optional
 
+from pearnly_core.express_rules.push.book_questions import norm
 from pearnly_core.express_rules.push.choices import (DETAIL, LOCATION, REFUND, REVENUE_SUBJECT, UNIT, is_document_subject,
                                                        item_norm, supplier_subject, without_blank_lines)
 from pearnly_core.tax_documents.amounts import quantity
@@ -88,10 +89,12 @@ def _line(item: Mapping[str, Any], fields: Mapping[str, Any], direction: str) ->
     hits = [index for index, row in enumerate(rows) if item_norm(_text(row.get("name"))[:50]) == target]
     if not hits:
         return None
-    row = rows[hits[0]]
+    # 单位题说的是写着那个单位的那一行（归类键最后一段，12-30 真机：同名两行，问第二行的换算却写着第一行的数量）
+    asked = next((index for index in hits if kind == UNIT and _text(rows[index].get("unit")) and subject.endswith("|" + norm(rows[index]["unit"]))), hits[0])
+    row = rows[asked]
     return {"name": _text(row.get("name")), "qty": quantity(row.get("qty")),
             "price": _text(row.get("price") if row.get("price") not in (None, "") else row.get("unit_price")),
-            "row": hits[0] + 1, "same_name": len(hits)}
+            "row": asked + 1, "same_name": len(hits)}
 
 
 # 描述句（用户 12-17 定稿）：题型（对方档按方向分客户 / 供应商）+ 出题原因 → 词条键 ``choice.why.<键>``，四语在共用层术语表

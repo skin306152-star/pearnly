@@ -15,9 +15,9 @@ from pearnly_core.express_rules.push import book_questions, choices as choice_ru
 from pearnly_core.write_precheck import choice_pages, contracts as card, remembered
 
 from pearnly_erp_portal.access import guard
-from pearnly_erp_portal.express import book_choice, choices, contracts, conversation, facts, masters, pending, pos_day, prepare, push, stock_keep, target, waiting, withdraw as withdrawing
+from pearnly_erp_portal.express import book_choice, choices, contracts, conversation, facts, item_codes, masters, pending, pos_day, prepare, push, stock_keep, target, waiting, withdraw as withdrawing
 from pearnly_erp_portal.masters import company as companies
-from pearnly_erp_portal.mrerp import choices as mrerp_choices, contracts as mrerp_contracts, push as mrerp_push
+from pearnly_erp_portal.mrerp import choices as mrerp_choices, contracts as mrerp_contracts, items as mrerp_items, push as mrerp_push
 
 CAPABILITIES = {push.SALES: ("sales.read", "sales.write"), push.PURCHASE: ("purchase.read", "purchase.write"),
                 push.STOCK: ("stock.read", "stock.write"), push.POS_DAY: ("cashier.read", "cashier.write"),
@@ -103,7 +103,7 @@ def _mrerp_view(doctype, row):
     # 新物料的单位那一题自带品名与上下文（`mrerp.push.new_units_of`）
     needed = [dict(item, label=mrerp_label(item))
               if item["kind"] in (mrerp_choices.MENU, mrerp_choices.DEFAULT) else item
-              for item in _needed(row)] if row.ledger_state == contracts.HELD and reason == mrerp_contracts.CHOICE else []
+              for item in mrerp_items.with_options(row.company, _needed(row))] if row.ledger_state == contracts.HELD and reason == mrerp_contracts.CHOICE else []
     writer = guard.has(CAPABILITIES[doctype][1])
     # 是不是在等选过的那本账套回来（`mrerp.push.awaits_chosen`）
     waits = {"ledger_awaits_set": frappe.db.get_value(doctype, row.name, "ledger_awaits_set")} if reason == mrerp_contracts.CHOICE else {}
@@ -151,6 +151,9 @@ def _books_now(row, item) -> dict:
 ENTRY_NAMES = {"factor": "guide.option.unit.factor", "given": "guide.option.cost_basis.given"}
 
 
+SAME_NAME = "name"   # 选项的 ``hint``：因为同名而推荐，不是按历史（`precheck._option` 不写「按历史」那句）
+
+
 def _options(item, data):
     """一项能选的值：写账规则给了就用给的，没给的（存货、费用科目、部门）从这份账套的主档里取。"""
     if item.get("options"):
@@ -177,9 +180,15 @@ def _options(item, data):
         return [{"code": row["code"], "name": row["name"]} for row in choice_rules.customer_options(
             [row for row in facts.reported(data).get("reported_customers") or [] if row.get("code")])]
     # 一批单一起判定时同一份账套同一类的选项只整理一次（整份科目表、物料目录各几千条）
-    return list(reuse.once(("erp_options", id(data), kind, choice_rules.item_range(item) if kind == "item" else "",
+    rows = list(reuse.once(("erp_options", id(data), kind, choice_rules.item_range(item) if kind == "item" else "",
                             item["subject"] if kind in ("account", "receipt", "refund") else ""),
                            lambda: (data, _reported_options(item, data)))[1])
+    first = item.get("first") or ()
+    if not first:
+        return rows
+    # 单上挂的物料早被改写成另一件的题（D-271）：同名的那件标推荐，和单上原来那件一起排最前
+    ahead = [{**row, **({"hint": SAME_NAME} if code == item.get("same") else {})} for code in first for row in rows if row["code"] == code]
+    return [*ahead, *(row for row in rows if row["code"] not in first)]
 
 
 def _reported_options(item, data):
@@ -539,7 +548,7 @@ def answer(doctype, name, answers):
     row = _document(doctype, name, write=True)
     if doc_ledger(row) == LEDGER_MRERP:
         answers = frappe.parse_json(answers) if isinstance(answers, str) else answers
-        kept = mrerp_push.answer(doctype, name, answers) if isinstance(answers, list) and answers else False
+        kept = mrerp_push.answer(doctype, name, answers, push.document) if isinstance(answers, list) and answers else False
         if kept is False:
             frappe.throw(_("Invalid request"))  # 只认停在单据上的那几项、这一项能选的值（记在公司上后再推一次）
         if kept is None:
@@ -608,6 +617,7 @@ def _record(doctype, name, answers) -> bool | None:
         # overwrite-ok: 人答的，几个人答同一题以后到的为准（D-169）
         choices.remember(row.company, item["kind"], item.get("record_subject") or item["subject"], value,
                          options[value] or value or item.get("label") or "", book=row.ledger_book or "")
+        item_codes.keep(row.company, item, value, options[value] or "", row.ledger_book or "")  # overwrite-ok: 同上，人刚答的值
     for subject, value, label in ticks:
         choices.remember(row.company, new_item_negallow.KIND, subject, value, label, book=row.ledger_book or "")  # loop-query: 一张单几件新建物料
     if blocked:

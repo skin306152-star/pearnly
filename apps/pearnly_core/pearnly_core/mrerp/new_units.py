@@ -6,7 +6,8 @@ MR.ERP 物料导入表（`impstkmas`）每件一行，四个单位栏按单位�
 
 - 来源（ERP）定好包装换算的：数量交之前已换成基本单位，单位也用基本单位（`pack_lines`，12-23 D-61）；
 - 票面单位在这份账套的单位表里：用票面的；整张单位表只有一个单位：用它；
-- 没写、或表里没有、或同一件的几行写了不同单位：请人选一次，不预选，按物料记住（归类键同存货题 `choices.item_subject`）；
+- 同一件的几行写了不同单位、都在表里：建成一件，用第一行的；别的单位问一次换算（用户 12-30）；
+- 没写、或表里没有：请人选一次，不预选，按物料记住（归类键同存货题 `choices.item_subject`）；
 - MR.ERP 里已经有的物料不问（建不了第二次，答了没用）：同名的（MR.ERP 不许同名），或以前按品名自动建过的。物料清单与单位表是同一次
   读回（`item_marks`）；没读到过的判不了，不问，由导入那一步核（`push.defaults`）；
 - 费用采购用的那一件通用费用物料不在这里（取这家公司的单位默认值）。
@@ -19,7 +20,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from pearnly_core.express_rules.push import book_questions, pack_lines
 from pearnly_core.express_rules.push.choices import UNIT, item_subject
-from pearnly_core.mrerp import masters
+from pearnly_core.mrerp import item_units, masters
 from pearnly_core.mrerp.push.xlsx.lookups import _build_product_lookup, _resolve_product_code
 
 MAPPING = "_mrerp_new_units"  # 冻结进载荷的 ``{自建物料代码: 单位代码}``
@@ -114,11 +115,24 @@ def line_name(item: Mapping[str, Any]) -> str:
 
 
 def printed_unit(table: List[Dict[str, str]], texts: Iterable[Any]) -> str:
-    """同一件物料几行的票面单位 → 单位代码；有一行认不出、几行不一样都回空串。单位表只有一个单位就是它。"""
+    """同一件物料几行的票面单位 → 单位代码：每一行都认得出时按第一行的建成一件，别的单位由 :func:`rows_of` 问换算（用户 12-30）；有一行认不出、没写回空串，
+    请人选。单位表只有一个单位就是它。"""
     if len(table) == 1:
         return table[0]["code"]
-    found = {book_questions.resolve_unit({"units": table}, text) for text in texts}
-    return found.pop() if len(found) == 1 else ""
+    found = [book_questions.resolve_unit({"units": table}, text) for text in texts]
+    return found[0] if found and all(found) else ""
+
+
+def rows_of(items: Iterable[Mapping[str, Any]], units: Mapping[str, str], table: Iterable[Mapping[str, Any]]) -> List[tuple]:
+    """随单新建的行 → `item_units.judge` 的 ``rows``。``units``：定好的 ``{自建代码: 单位代码}``。票面写着别的单位的行（同名第二行，或 MR.ERP 的单位表里没有、
+    选了另一个的）要人填换算，不照票面数写。MR.ERP 的导入建不了单位（导入表只核单位代码），所以不跟着新建。"""
+    names, out = {str(row.get("code") or ""): str(row.get("name") or "") for row in table or ()}, []
+    for item in items or ():
+        name = line_name(item)
+        code = product_code(name) if name else ""
+        if code in units and not item.get(EXPENSE_LINE):
+            out.append((item, code, name, item_units.uniform(units[code], names.get(units[code], ""))))
+    return out
 
 
 def _party(fields: Mapping[str, Any], direction: str) -> Tuple[Any, Any]:
@@ -165,4 +179,4 @@ def judge(fields: Mapping[str, Any], direction: str, *, observed: Optional[Mappi
     return units, needed
 
 
-__all__ = ["EXPENSE_LINE", "MAPPING", "STOP", "existing", "goods_items_of", "is_known", "item_mark", "item_marks", "items_of", "judge", "known_items", "line_name", "printed_unit", "product_code", "subjects"]
+__all__ = ["EXPENSE_LINE", "MAPPING", "STOP", "existing", "goods_items_of", "is_known", "item_mark", "item_marks", "items_of", "judge", "known_items", "line_name", "printed_unit", "product_code", "rows_of", "subjects"]

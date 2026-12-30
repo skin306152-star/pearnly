@@ -96,7 +96,7 @@ class EachBookHasItsOwn(Books, base.Base):
         """审查查出的：甲本 01 = กล่อง，新品答了 01；乙本 01 = ชิ้น，同名新品写乙本要重新问，不直接带 01。"""
         for key, found, name in ((self.here, HERE, "กล่อง"), (self.there, THERE, "ชิ้น")):
             self.masters(key, **{**found, "units": [{"code": "01", "name": name}], "facts": {"accounts": base.ACCOUNTS, "mapping": base.MAPPING, "catalog": {"isacc_candidates": [{"code": "ST01", "desc": "Stock", "fit": True}]}}})
-        body = self.ticket(said="ของใหม่", name="", code="", unit="ลัง")
+        body = self.ticket(said="ของใหม่", name="", code="", unit="")
         subject = C.item_subject("purchase", "", "ร้านลุงดำ", "ของใหม่")
         for key in (self.here, self.there):
             self.keep(key, "item", subject, C.NEW)

@@ -81,7 +81,9 @@ _module("pearnly_erp_portal.integrations.line_out")
 _module("pearnly_erp_portal.integrations.line_flow", MAX_CHOICES=10, FALLBACK="__fallback__", FROM_DOCUMENT="__document__",
         FALLBACK_LABELS={}, choices=lambda user: {})
 _module("pearnly_erp_portal.products.line_rules", GOODS="goods")
-_module("pearnly_erp_portal.products.line_memory",
+_module("pearnly_erp_portal.products.rewritten", in_old=lambda doc, pairs=None: {(row.get("description"), row.get("product")) for row in doc.get("lines") or ()
+                                                                                 if row.get("description") in STATE.get("changed", ())})
+_module("pearnly_erp_portal.products.line_memory", CHOSEN="item_chosen", PICK="pick_item", namesake=lambda name, company: "",
         suggest=lambda row, **kw: STATE["suggested"].append((row["description"], kw["party_name"])) or
         {"item_type": "goods", "product": "PRD-" + row["description"], "decided": False})
 _module("pearnly_erp_portal.masters.company", document_company=lambda company: company or "CO-1")
@@ -203,6 +205,20 @@ class Amend(Base):
                                                "unit_price": 50.0, "discount": 5.0, "vat_rate": 7, "wht_rate": 3, "category": "CAT-1",
                                                "warehouse": "WH-2"})
 
+    def test_a_line_whose_item_became_another_one_is_asked_about_and_the_answer_used(self):
+        """D-271：原单挂的物料早被改写成另一件：卡上问，不记成已定；人选的盖过原单挂的那件。"""
+        STATE["changed"] = ("Rice",)
+        self.addCleanup(STATE.pop, "changed")
+        doc = self.made()
+        value = line_items.choices_of(doc)
+        self.assertEqual(value["lines"][0], {"item_type": "goods", "product": None, "decided": False, "new": False, "was": "PRD-A", "namesake": ""})
+        self.assertTrue(value["lines"][1]["decided"])   # 别的行照原单
+        value["lines"][0].update(product="PRD-B", decided=True, picked=True)
+        doc.line_choices = json.dumps(value)
+        with mock.patch.object(intake, "_ticket_units", lambda lines, *a: lines):   # 单位换算另有用例
+            line = intake.build_payload(doc)["lines"][0]
+        self.assertEqual((line["product"], line["item_chosen"], line["qty"], line["warehouse"]), ("PRD-B", 1, 2.0, "WH-2"))
+
     def test_only_cells_changed_on_the_card_are_overridden(self):
         doc = self.made()
         face = json.loads(doc.result)
@@ -235,6 +251,19 @@ class Amend(Base):
         doc.result = json.dumps(face)
         payload = intake.build_payload(doc)
         self.assertEqual([key for key in fixed if key in payload], [])
+
+    def test_picking_another_item_keeps_the_totals_fixed_on_the_original(self):
+        """只重新选了挂哪件物料、金额没动：人改过的合计、票面合计照留（审查 12-30）。"""
+        fixed = {"amount_override": 1, "override_vat": 7, "override_grand": 107, "printed_total": 107}
+        ORIGINAL.update(fixed)
+        self.addCleanup(lambda: [ORIGINAL.pop(key) for key in fixed])
+        doc = self.made()
+        value = json.loads(doc.line_choices)
+        value["lines"][0] = {**value["lines"][0], "product": "PRD-2", "item_type": "goods", "new": False, "decided": True, "picked": True}
+        doc.line_choices = json.dumps(value)
+        with mock.patch.object(intake, "_ticket_units", lambda lines, *a: lines):   # 单位换算另有用例
+            payload = intake.build_payload(doc)
+        self.assertEqual(({key: payload.get(key) for key in fixed}, payload["lines"][0]["product"]), (fixed, "PRD-2"))
 
     def test_the_due_date_on_the_card_starts_from_the_original_and_a_change_goes_into_the_new_document(self):
         """复核卡的「到期日」（12-22）：原单票面写了的带出来；表单按设置带出的默认不当成票面写的；改了的写进新单并记进标记。"""

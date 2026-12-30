@@ -16,6 +16,7 @@
 		let choices = [], listed_for = null, revision = 0, value_revision = 0, sync_revision = 0, applied = "", pending = Promise.resolve();
 		// 同税号几个对方档（12-14）：栏空着时下拉按这个税号列出那几个档（`require`）
 		let hint = "";
+		let printed = ""; // 物料没定的行（`ask`）：票面品名，选了物料也留在行上，下次同名的票才认得
 		// Search/focus refreshes must not cancel a valid scan. Only a changed value,
 		// a new scan, an OCR refill or a master refresh supersedes its result.
 		const current = own => own === value_revision && control.$wrapper[0].isConnected;
@@ -38,6 +39,7 @@
 				if (!valid()) return;
 				if (row) {
 					await on_select(row);
+					if (valid() && printed) await form.set_value(title, printed);
 					if (valid()) {
 						applied = row[field];
 						await control.set_value(applied);
@@ -177,6 +179,19 @@
 			async show() {
 				++revision; ++value_revision; ++sync_revision; choices = [];
 				applied = form.get_value(title) || "";
+				await control.set_value(applied);
+				update_arrow();
+			},
+			// 服务端没定下物料的行（`pick_item`，D-271）：票面品名留着，栏里空着、原生必填，下拉按品名列；不选、不打字交不了。
+			// `optional`（只记账的行）：不带物料也能交，栏里照旧显示品名。行上原来挂着物料的，它的编码、条码一起去掉——留着会按编码认回去；
+			// 识别来的行没挂物料，编码是票面印的，留着
+			async ask({optional = false} = {}) {
+				const text = form.get_value(title) || "", linked = Boolean(form.get_value(reference));
+				hint = printed = text;
+				++revision; ++value_revision; ++sync_revision; choices = [];
+				applied = optional ? text : "";
+				if (!optional) form.set_df_property("entry_choice", "reqd", 1);
+				await form.set_values({[reference]: "", ...(linked ? Object.fromEntries(["code", "barcode"].filter(key => form.fields_dict[key]).map(key => [key, ""])) : {})});
 				await control.set_value(applied);
 				update_arrow();
 			},

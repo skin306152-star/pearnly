@@ -12,7 +12,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "apps/pearnly_core"))
 
 from pearnly_core.express_rules.push.choices import item_subject  # noqa: E402
-from pearnly_core.mrerp import masters, needs, new_units  # noqa: E402
+from pearnly_core.mrerp import item_units, masters, needs, new_units  # noqa: E402
 
 TAX, NAME = "0105550000001", "Synthetic Supplier"
 UNITS = [{"code": "PCS", "name": "ชิ้น"}, {"code": "BOX", "name": "กล่อง"}]
@@ -49,7 +49,14 @@ class Judge(unittest.TestCase):
             self.assertEqual(labels(judge(("Mug", ""), direction=direction, remembered={key: "GONE"})[1]), ["Mug"])
 
     def test_lines_of_one_item_that_disagree_are_asked(self):
-        self.assertEqual(labels(judge(("Mug", "กล่อง"), ("Mug", "ชิ้น"))[1]), ["Mug"])
+        """用户 12-30：都在表里的建成一件，用第一行的单位；第二行问一次换算，答过照用。有一行没写的照旧请人选。"""
+        units, needed = judge(("Mug", "กล่อง"), ("Mug", "ชิ้น"))
+        self.assertEqual((list(units), needed), ([new_units.product_code("Mug")], []))
+        items = [{"name": "Mug", "unit": unit, "qty": "2"} for unit in ("กล่อง", "ชิ้น")]
+        rows = new_units.rows_of(items, units, UNITS)
+        answers, asked = item_units.judge(rows, "purchase", {})
+        self.assertEqual((answers, [question["label"] for question in asked]), ({}, ["Mug"]))
+        self.assertEqual(item_units.judge(rows, "purchase", {asked[0]["subject"]: "per:12"}), ({asked[0]["subject"]: "per:12"}, []))
         self.assertEqual(labels(judge(("Mug", "กล่อง"), ("Mug", ""))[1]), ["Mug"])
 
     def test_items_mrerp_already_has_are_not_asked(self):

@@ -110,6 +110,9 @@ def create_purchase(*, supplier_name, doc_date, lines, supplier=None, doc_kind="
     company = companies.document_company(company)
     lines = [positions.prepare({**line, "item_type": "service" if doc_kind == "service" else line.get("item_type", "goods")},
                                company=company) for line in lines]
+    from pearnly_erp_portal.products import line_memory
+
+    line_memory.require_picked(lines, company=company, direction="purchase")
     has_vat = has_vat in (True, 1, "1", "true")
     config = settings.read_settings()
     supplier, supplier_name = _resolve_supplier(supplier, supplier_name)

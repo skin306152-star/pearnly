@@ -148,7 +148,7 @@ def _unit_line(account_dir, index: int, item: dict, mode: str, strict: bool) -> 
     code = explicit or (unit_code.resolve(account_dir, text) if text else "")
     if found is None:
         # 要随单新建的库存品：单位定不出 → 让人选一次（12-22 用户定，所有入口）
-        return None if code else {"line": index, "name": name, "stkcod": "", "units": []}
+        return None if code or item.get(unit_code.NEW) else {"line": index, "name": name, "stkcod": "", "units": []}
     stkcod = str(found["stkcod"]).strip()
     if not (strict or explicit):
         return None
@@ -260,7 +260,8 @@ def unit_refusal(account_dir, lines: List[dict]) -> Refusal:
 
 
 def _unit_of(account_dir, item: dict) -> str:
-    return unit_code.resolve(account_dir, str(item.get("unit_code") or item.get("unit") or ""))
+    text = str(item.get("unit_code") or item.get("unit") or "")
+    return unit_code.resolve(account_dir, text) or (text if item.get(unit_code.NEW) else "")
 
 
 def _new_item_key(account_dir, item: dict, per_item_vat: bool) -> tuple:

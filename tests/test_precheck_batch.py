@@ -139,7 +139,7 @@ class Batch(unittest.TestCase):
         head = {"seller_name": "ABC", "seller_tax": "0105561000021", "seller_branch": "00000", "document_type": "tax_invoice",
                 "subtotal": "100", "vat": "7", "total_amount": "107", "date": "2026-06-09"}
         line = {"name": "ของใหม่ 1", "qty": "1", "subtotal": "100", "posting_kind": "stock"}
-        tickets = [{**head, "items": [{**line, "unit": unit}]} for unit in ("", "ลังใหญ่", "ชิ้น", "ลังใหญ่")]
+        tickets = [{**head, "items": [{**line, "unit": unit}]} for unit in ("", "箱", "ชิ้น", "箱")]
         key = choices.item_subject("purchase", head["seller_tax"], head["seller_name"], line["name"])
         for remembered in ({}, {"item": {key: choices.NEW}}, {"item": {key: choices.NEW}, "unit": {key: "02"}}):
             judge = lambda fields: choices.resolve(copy.deepcopy(fields), direction="purchase", posting_kind=None,  # noqa: E731,B023
@@ -149,7 +149,7 @@ class Batch(unittest.TestCase):
                 self.assertEqual([judge(fields) for fields in tickets], alone)
             asked = [[row["options"] for row in made["needed"] if row["kind"] == "unit"] for made in alone]
             if remembered.get("unit"):
-                self.assertEqual(asked, [[], [], [], []])
+                self.assertEqual([[len(rows) for rows in one] for one in asked], [[], [2], [], [2]])   # 箱 建不进这本账：选了 BOX 还要填换算
                 self.assertEqual([list(made["applied"].get("units", {}).values()) for made in alone], [["02"], ["02"], [], ["02"]])
             else:
                 rows = [{"code": "01", "name": "ชิ้น"}, {"code": "02", "name": "BOX"}, {"code": "03", "name": ""}]

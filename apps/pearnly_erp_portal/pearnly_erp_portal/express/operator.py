@@ -21,6 +21,7 @@ from pearnly_erp_portal.access import guard
 from pearnly_core.cc_desktop import jobs
 from pearnly_core.cc_desktop.wire import unknown_rules
 from pearnly_core.express_operator import contracts as operator_contracts, in_turn, isolate, limits
+from pearnly_core.express_rules.push import book_questions, choices as choice_rules
 from pearnly_erp_portal.express import contracts, push, walk_in
 from pearnly_erp_portal.masters import company as companies
 
@@ -643,8 +644,8 @@ def assume_on(company, doc, answers) -> tuple:
                 line = {"item_type": "service", "product": None, "new": False}
             elif value == card_new():
                 line = {"item_type": "goods", "product": None, "new": True}
-            elif frappe.db.exists("ERP Product", value):
-                line = {"item_type": "goods", "product": value, "new": False}
+            elif product := frappe.db.exists("ERP Product", value):  # loop-query: 一张收单的几行
+                line = {"item_type": "goods", "product": product, "new": False}
             else:
                 continue
             chosen["lines"][index] = {**chosen["lines"][index], **line, "decided": True}
@@ -685,7 +686,6 @@ def same_line_once(asked, express_items, given=None) -> list:
     （`line_items.remember_express_items`，评估 ④），账本那边按它定；选了没挂 Express 码的已有物料时下一轮再问对应哪件。按品名（前 50 字、
     规范化，同共用写账规则的存货对照）认同一行。依赖那一题的（新物料的单位，``when``）跟着一起先不出，除非按暂答 ``given`` 已经成立：
     被依赖的题不在卡上时共用层当它成立，会在人还没说是哪件物料时就要答（12-22 审查）。"""
-    from pearnly_core.express_rules.push import choices as choice_rules
 
     own = {choice_rules.item_norm(str(item.get("label") or "")[:50]) for item in asked
            if item.get("kind") == "item" and str(item.get("subject") or "").startswith(INTAKE_SUBJECT)}
@@ -768,7 +768,6 @@ def _customer_first(doc, asked, found) -> dict:
 
 def _whatever_is_answered(item) -> bool:
     """Express 那侧这一题与行怎么定、进哪个仓无关：写哪本账套、对方档、销售的收入科目。"""
-    from pearnly_core.express_rules.push import choices as choice_rules
     from pearnly_erp_portal.express import choices
 
     return item.get("kind") in ("party", choices.ACCOUNT_SET) \
@@ -893,7 +892,6 @@ def intake_mrerp_view(company, doc_id, row) -> dict:
     import json
 
     from pearnly_core.write_precheck import contracts as card
-    from pearnly_core.express_rules.push import choices as choice_rules
     from pearnly_erp_portal.express import choices, contracts as express_contracts, precheck as write_precheck
     from pearnly_erp_portal.integrations import intake as chat_intake
     from pearnly_erp_portal.products import ticket_units
@@ -1124,9 +1122,10 @@ def intake_items(company, doc, result) -> list:
                 "label": description, "search": "own_products",
                 # 描述句（用户 12-17）：ERP 物料里没对上这一行，请选、新建或只记账（同 LINE 按行问的那一句）
                 "context": {"ask": "erp_item", "why": "choice.why.erp_intake"}, **quiet}
-        value, source, note = line_proposal(item, doc.direction, result, accounts, history.get(line_key(description)), line)
+        before = hinted(line, history.get(line_key(description)))
+        value, source, note = line_proposal(item, doc.direction, result, accounts, before, line)
         # 这家这件以前记成的那一项：只标「推荐」、不预选（用户 12-17「保留推荐但不预选」）
-        hint = line_hint(history.get(line_key(description)))
+        hint = line_hint(before)
         if note == "guide.why.history" and ledger != "express":
             note = "guide.why.suggested"  # 依据是 ERP 自己以前的单，这家没接 Express，不说「按 Express 历史单据」
         name = (_new_label(doc.direction) if value == card_new() else _("Record only") if value == RECORD_ONLY
@@ -1137,6 +1136,9 @@ def intake_items(company, doc, result) -> list:
         if hint and hint not in (card_new(), RECORD_ONLY):
             # 推荐的是一件已有物料：排在最前（已有档在前、新建在后），点它就选它；其余已有的照旧走搜索
             fixed.insert(0, {"code": hint, "ref": "", "name": frappe.db.get_value("ERP Product", hint, "product_name") or hint})  # loop-query: 一张收单的几行
+        before = intake_lines.offered_before(line)  # loop-query: 只有记住的物料不作数、又没有可推荐的那几行
+        if before:
+            fixed.append({"code": before[0], "ref": "", "name": before[1]})
         options = [{**row, "note": _(note)} if note and row["code"] == value else row for row in fixed]
         if hint:
             options = [{**row, "hint": True} for row in options if row["code"] == hint] + [row for row in options if row["code"] != hint]
@@ -1257,13 +1259,15 @@ def _line_history(company, direction, result, descriptions) -> dict:
             WHERE s.company = %s AND {match} AND s.status = 'submitted' AND l.description IN ({marks})
             ORDER BY s.creation DESC LIMIT {LINE_HISTORY_ROWS}"""
     rows = frappe.db.sql(query, (company, *value, *names), as_dict=True)
-    found = {}
+    from pearnly_erp_portal.products import rewritten
+
+    found, changed = {}, rewritten.suspects((row.description, row.product) for row in rows)   # 早被改写成另一件的不推荐（D-271）
     for row in rows:
         key = line_key(row.description)
         if key in found:
             continue  # 最近一次为准
         kind = "service" if row.item_type == "service" else "goods"
-        usable = kind == "goods" and row.product and bool(row.product_active)
+        usable = kind == "goods" and row.product and bool(row.product_active) and (row.description, row.product) not in changed
         found[key] = {"kind": kind, "product": row.product if usable else ""}
     return found
 
@@ -1273,6 +1277,11 @@ def line_hint(history) -> str:
     from pearnly_core.write_precheck import preselect
 
     return preselect.history_hint(history, RECORD_ONLY)
+
+
+def hinted(line, history):
+    """这一行推荐用的历史：记住的物料不作数的行（``namesake``，D-271）推荐 ERP 里叫这个名称的那件。"""
+    return {"kind": "goods", "product": line["namesake"]} if (line or {}).get("namesake") else history
 
 
 def line_choice(company, direction, result, rows) -> dict:
@@ -1285,9 +1294,10 @@ def line_choice(company, direction, result, rows) -> dict:
     # 物料题不预选（12-16）；LINE 按钮只把这家以前记成的那一项排第一当推荐（用户 12-17「保留推荐但不预选」）
     found = {}
     for index, name, line in rows:
-        hint = line_hint(history.get(line_key(name)))
+        before = hinted(line, history.get(line_key(name)))
+        hint = line_hint(before)
         found[index] = (hint, "history", "") if hint else line_proposal(
-            {"kind": "item", "subject": str(index), "label": name}, direction, result, accounts, history.get(line_key(name)), line)
+            {"kind": "item", "subject": str(index), "label": name}, direction, result, accounts, before, line)
     return found
 
 
@@ -1343,7 +1353,6 @@ def printed_payment(direction, result) -> str:
 
 def receipt_payment(direction, result) -> str:
     """销售收据、简易税票没写付款的直接按现销，不问（用户 12-23，同 Cowork `choices.resolve`）；印着「未付」的、没读到客户又有赊账迹象的回空，照旧要人定。"""
-    from pearnly_core.express_rules.push import choices as choice_rules
     from pearnly_core.express_rules.push.payment import receipt_is_paid
     from pearnly_erp_portal.integrations import intake as chat_intake
 
@@ -1446,7 +1455,6 @@ def payment_values(direction, value) -> dict:
 
 
 def card_new():
-    from pearnly_core.express_rules.push import choices as choice_rules
 
     return choice_rules.NEW
 
@@ -1474,10 +1482,21 @@ def _units_asked(company, doc, lines, chosen) -> list:
     不预选，按「物料 × 票面单位」记住（`products.ticket_units`）。"""
     from pearnly_erp_portal.products import ticket_units
 
+    from pearnly_erp_portal.express import choices
+    from pearnly_erp_portal.masters.selection import plain
+
     out, seen, day, session_id = [], set(), _face_day(doc), str(getattr(doc, "session_id", None) or "")
+    where = _answer_book(company, doc, {"doc_date": day})
     for index, line in enumerate(chosen.get("lines") or []):
         face = lines[index] if index < len(lines) else {}
         product, unit = (line or {}).get("product"), str(face.get("unit") or "").strip()
+        if line and line.get("new") and not product and line.get("decided") and unit:
+            base = _new_base(lines, chosen, index)
+            key = (plain(face.get("description")), unit)
+            if base and key not in seen and not choices.chosen(company, ticket_units.KIND, ticket_units.new_subject(face.get("description"), unit, base), where):  # loop-query: 同名两行、单位不同的才查
+                seen.add(key)
+                out.append(_unit_item(doc, index, face, unit, ticket_units.options([], unit, base)))
+            continue
         if not product or not unit or not line.get("decided") or (line.get("item_type") or "goods") != "goods" or (product, unit) in seen:
             continue
         seen.add((product, unit))
@@ -1486,12 +1505,33 @@ def _units_asked(company, doc, lines, chosen) -> list:
         item = frappe.get_doc("ERP Product", product)  # loop-query: 同上
         if not ticket_units.settle(company, item, unit, day, session_id)[1]:  # loop-query: 单位对不上的几行才查答案
             continue
-        name = str(face.get("description") or item.product_name or "")
-        out.append({"kind": ticket_units.KIND, "subject": f"{INTAKE_SUBJECT}{doc.name}:{index}{UNIT_TAIL}", "label": name,
-                    "value": "", "source": "", "direction": doc.direction, "options": ticket_units.options(ticket_units.allowed(company, item, unit, day, session_id), unit, ticket_units.base_of(item)),  # loop-query: 只有要出题的那几行
-                    "context": {"why": "choice.why.unit_existing", "line": {"name": name, "qty": str(face.get("qty") or ""),
-                                                                            "unit": unit, "row": index + 1}}})
+        out.append(_unit_item(doc, index, {"description": getattr(item, "product_name", ""), **face}, unit,
+                              ticket_units.options(ticket_units.allowed(company, item, unit, day, session_id), unit, ticket_units.base_of(item))))  # loop-query: 只有要出题的那几行
     return out
+
+
+def _unit_item(doc, index, face, unit, options) -> dict:
+    name = str(face.get("description") or "")
+    return {"kind": choice_rules.UNIT, "subject": f"{INTAKE_SUBJECT}{doc.name}:{index}{UNIT_TAIL}", "label": name, "value": "", "source": "",
+            "direction": doc.direction, "options": options,
+            "context": {"why": "choice.why.unit_existing", "line": {"name": name, "qty": str(face.get("qty") or ""), "unit": unit, "row": index + 1}}}
+
+
+def _new_base(lines, chosen, index) -> str:
+    """答了「新建」的第 ``index`` 行，前面已有同名、也要新建的行时，那件物料按哪个单位建（最前面写了单位的那一行）；没有、或单位就是同一个回空。"""
+    from pearnly_erp_portal.masters.selection import plain
+    from pearnly_erp_portal.products import ticket_units
+
+    face, rows = lines[index], chosen.get("lines") or []
+    name, code = plain(face.get("description")), str(face.get("barcode") or "").strip()
+    for at in range(index):
+        row, before = rows[at], lines[at] if at < len(lines) else {}
+        other = str(before.get("barcode") or "").strip()
+        if row and row.get("new") and not row.get("product") and name and not (code and other and code != other) \
+                and plain(before.get("description")) == name:
+            base = str(before.get("unit") or "").strip() or ticket_units.default_unit()   # 前面那行没写单位：物料先按系统默认的单位建
+            return "" if book_questions.same_unit(base, face.get("unit")) else base
+    return ""
 
 
 def unit_left(company, doc) -> bool:
@@ -1526,6 +1566,11 @@ def _unit_answer(answer, face, chosen, tail, doc):
         return None
     product, unit = (chosen["lines"][int(index)] or {}).get("product"), str(face["lines"][int(index)].get("unit") or "").strip()
     value = str(answer.get("value") or "").strip()
+    if not product and (chosen["lines"][int(index)] or {}).get("new"):
+        base = _new_base(face["lines"], chosen, int(index))
+        if not base or not book_questions.told_factor(value) or ticket_units.problem([], value):
+            return None
+        return ticket_units.new_subject(face["lines"][int(index)].get("description"), unit, base), value
     item = frappe.get_doc("ERP Product", product) if product and unit else None
     where = (face.get("doc_date"), str(getattr(doc, "session_id", None) or ""))
     if item is None or ticket_units.problem(ticket_units.allowed(doc.company, item, unit, *where), value):
@@ -1588,11 +1633,11 @@ def apply_intake_answers(company, name, answers) -> list:
                 line = {"item_type": "service", "product": None, "new": False}
             elif value == card_new():
                 line = {"item_type": "goods", "product": None, "new": True}
-            elif frappe.db.exists("ERP Product", value):
-                line = {"item_type": "goods", "product": value, "new": False}
+            elif product := _picked_item(company, doc, value):  # loop-query: 一张收单的几行
+                line = {"item_type": "goods", "product": product, "new": False}
             else:
                 frappe.throw(_("Invalid request"))
-            chosen["lines"][index] = {**chosen["lines"][index], **line, "decided": True}
+            chosen["lines"][index] = {**chosen["lines"][index], **line, "decided": True, "picked": True}   # `line_items.PICKED`
             answered.add(index)
             if answer.get("remember") is not False:
                 kept.add(index)  # 写入计划交来的预选只用这一张，不记（同付款）
@@ -1650,6 +1695,20 @@ def apply_intake_answers(company, name, answers) -> list:
     return rest
 
 
+def _picked_item(company, doc, value) -> str | None:
+    """物料题上选的那件 → ERP 物料档名（要写的那本里有、ERP 没有在用档的当场启用或补建，`book_match.take`）。"""
+    from pearnly_erp_portal.express import book_match
+
+    return book_match.take(company, _book_of_intake(company, doc) if str(value or "").startswith(book_match.SHELF) else None, value)
+
+
+def _book_of_intake(company, doc) -> dict | None:
+    """这条收单要写的那本 Express 账套（同 `line_items._book`）。"""
+    from pearnly_erp_portal.express import book_match
+
+    return book_match.book_for(company, _face_day(doc), str(getattr(doc, "session_id", None) or ""))
+
+
 def intake_search(company, doc_id, search, txt="", start=0, page_length=20) -> dict:
     """卡片里收单记录那几行的物料搜索（``own_products``）：这家公司能用的 ERP 物料（同物料页列表，服务端分页），第一页前面是「新建」
     「只记账」。Express 那些搜索（存货、科目、对方）按这条记录提交时会写进的账套搜（同已存的单，`precheck.search`）。"""
@@ -1685,7 +1744,12 @@ def intake_search(company, doc_id, search, txt="", start=0, page_length=20) -> d
                                                             if part)} for item in rows]
         fixed = [{"code": card_new(), "name": _new_label(row.direction)}, {"code": RECORD_ONLY, "name": _("Record only")}] \
             if not start and not str(txt or "").strip() else []
-        return {"options": fixed + options[:size], "more": len(options) > size,
+        shelf = []
+        if not start:   # 要写的那本里有、ERP 里选不到的（现用的就是那本时没有）：列在第一页最前，不然人只能点「新建」
+            from pearnly_erp_portal.express import book_match
+
+            shelf = book_match.shelf(company, _book_of_intake(company, frappe.get_doc(chat_intake.DOCTYPE, row.name)), str(txt or "").strip(), size)
+        return {"options": fixed + shelf + options[:size], "more": len(rows) > size,
                 "similar": link_search.similar("ERP Product", [item["name"] for item in rows[:size]], txt)}
     doc = frappe.get_doc(chat_intake.DOCTYPE, row.name)
     return write_precheck.search_rows(intake_book(company, doc), row.direction, search, txt, start, size)

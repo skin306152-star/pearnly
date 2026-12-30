@@ -61,6 +61,7 @@ from . import stock_recost
 from . import stock_template
 from . import stock_sale
 from . import stock_units
+from . import unit_code
 from .consistency import account_company_matches
 from .guided_keys import NEGALLOW_VALUES
 from .dbf_writer import (
@@ -437,15 +438,15 @@ def write_stock_entry(
 def _created(rec: W.Recorder):
     """本单随单新建的存货、科目服务品（``product_master`` 记在记录器里的）：写后按码读回、同码只能一条。"""
     nonstock, stock = product_master.created_codes(rec)
-    return nonstock, stock, product_master.created_accounts(rec)
+    return nonstock, stock, product_master.created_accounts(rec), unit_code.created_codes(rec)
 
 
 def _verify_created(account_dir, created) -> None:
-    nonstock, stock, accounts = created
+    nonstock, stock, accounts, units = created
     if not (nonstock or stock or accounts):
         return
-    problem = product_master.verify_created(account_dir, nonstock, stock, accounts)
-    if problem is not None:
+    problem = product_master.verify_created(account_dir, nonstock, stock, accounts) or unit_code.verify_created(account_dir, units)
+    if problem:
         raise _WriteError(problem, ERR_VERIFY, {"kind": "readback_verify", "table": "STMAS"})
 
 
@@ -525,6 +526,7 @@ def create_new_items(account_dir, items, found, *, userid, acccod="", rec: W.Rec
     （建档先按品名找）。``acccod``：人在 ERP 里为这份账套选的存货科目组（载荷 ``stock_acccod``）；没选、账套里用得最多的那组又判不出
     是存货科目时报 ``STOCK_ACC_GROUP_UNFIT``，同采购，ERP 让人选一次。``rec``（照写）：建档记进记录器、不落盘，认回时也看记录器里
     本单待追加的新品（同一张单同名两行只建一次）。"""
+    unit_code.create_missing(account_dir, [item for index, item in enumerate(items) if found[index] is None], rec)
     for index, item in enumerate(items):
         if found[index] is None:
             try:

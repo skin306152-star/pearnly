@@ -29,6 +29,8 @@ from pearnly_erp_portal.masters import access as master_access
 
 # 行、对方上跟着编码一起交来的，只在这里比，不进载荷：ERP 档自己的名称、条码、基本单位，与行上换算之前的数量、单位
 NAME, BARCODE, BASE, QTY, UNIT = KEYS = ("code_name", "code_barcode", "code_base", "code_qty", "code_unit")
+DOUBT = "code_doubt"   # 这一行挂的 ERP 物料早被旧版改写成另一件，要人定（`prepare.settle_doubts` 用完即去，D-271）
+FACTOR = "code_factor"   # 作废掉的换算率（按 ERP 那件的库存单位）
 WIDTH = 50   # Express 的品名栏只放得下这么多字：只比前面这一段
 _MASTERS = {"item": ("ERP Product", "product_name"), "customer": ("ERP Customer", "customer_name"),
             "supplier": ("ERP Supplier", "supplier_name"), "warehouse": ("ERP Warehouse", "warehouse_name"),
@@ -116,7 +118,7 @@ def same_party(name, tax, row) -> bool:
 
 
 def settle(company_row, book, data, pages, doc) -> tuple:
-    """发票类单据（采购 / 销售 / 收银日汇总）的票面：编码换成这本里的（改 ``pages`` 与 ``doc`` 上的部门），:data:`KEYS` 用完去掉。
+    """发票类单据（采购 / 销售 / 收银日汇总）的票面：编码换成这本里的（改 ``pages`` 与 ``doc`` 上的部门），:data:`KEYS` 留给 `item_codes.settle`，由它的 ``strip`` 去掉。
     回 ``(停下的原因, 要人选的题)``：缺主档时停下；仓库、部门在这本里没有对应的出题；都好了回 ``("", [])``。"""
     fields, stop, needed = pages[0]["fields"], "", []
     items = fields["items"]
@@ -135,9 +137,6 @@ def settle(company_row, book, data, pages, doc) -> tuple:
             asked = settle_department(company_row, book, data, doc)
             needed = [*needed, *asked]
     fields.pop("party_" + NAME, None)
-    for item in items:
-        for key in KEYS:
-            item.pop(key, None)
     return stop, needed
 
 
@@ -145,6 +144,9 @@ def as_printed(item) -> None:
     """换算是按 ERP 那件物料（来自别的一本）做的，这本里单位不同：退回行上原来的数量、单位，由写账规则按这本的单位核。
     单位认不出的哪个入口都要问（`line_basis.ASK`，12-30 D-276）；行上没有单位的不问。"""
     item[line_basis.ASK] = 1
+    was = contracts.d(item.get("factor")) or (contracts.d(item.get("qty")) / contracts.d(item[QTY]) if item.get("converted") and contracts.d(item.get(QTY)) else 0)
+    if was:
+        item[FACTOR] = format(was, "f")   # 在这一本里新建时还用得上（`item_codes.settle`）
     for key in ("factor", "converted", pack_lines.KEY):
         item.pop(key, None)
     qty = contracts.d(item.get(QTY))
@@ -176,6 +178,41 @@ def settle_items(lines, data) -> list:
         if line.get(BASE) and (given and not code or code and not _same_base(line[BASE], rows[code], units)):
             off.append(line)
     return off
+
+
+def code_here(company_row, line, data) -> str:
+    """单行上挂的那件 ERP 物料在这本里的编码（不改 ``line``）；没有对应的回空串。只有一本的照 ERP 档上的。"""
+    line = dict(line)
+    if several(company_row) and not unread(data, ("products",)):
+        settle_items([line], data)
+    return str(line.get("code") or "")
+
+
+def has(data, code, stock) -> bool:
+    """这本里有没有这个编码的库存品（``stock``）/ 非库存品。"""
+    row = _rows(data, "products").get(code)
+    return row is not None and (str(row.get("kind") or "stock") == "stock") == stock
+
+
+def stock_rows(data) -> dict:
+    """``{编码: 那一行}``，只要库存品。"""
+    rows = _rows(data, "products")
+    return reuse.derived(rows, "book_stock", lambda: {code: row for code, row in rows.items() if str(row.get("kind") or "stock") == "stock"})
+
+
+def only_named(data, name) -> dict | None:
+    """这本里叫这个名称的唯一一件库存品（写账规则照名认的就是它）。"""
+    return stock_rows(data).get(code_named(data, name, True))
+
+
+def same_base(base, row, data) -> bool:
+    return _same_base(base, row, contracts.unit_names(data))
+
+
+def code_named(data, name, stock) -> str:
+    """这本里叫这个名称的唯一一件的编码；没有、有几件回空串。"""
+    found = _names(_rows(data, "products"), stock).get(item_key(name)) or []
+    return found[0] if len(found) == 1 else ""
 
 
 def code_in(company, day, product) -> str:
@@ -351,4 +388,4 @@ def _master_names(company, kind, codes) -> dict:
     return found
 
 
-__all__ = ["ask_warehouse", "books_of", "both_main", "item_key", "party_key", "KEYS", "NAME", "WIDTH", "as_printed", "code_in", "unit_known", "unit_in", "unread", "own", "settle", "settle_department", "same_item", "same_name", "same_party_name", "same_party", "settle_items", "settle_party", "settle_warehouses", "several"]
+__all__ = ["ask_warehouse", "books_of", "both_main", "item_key", "party_key", "KEYS", "NAME", "WIDTH", "DOUBT", "as_printed", "only_named", "same_base", "stock_rows", "code_here", "code_in", "code_named", "has", "unit_known", "unit_in", "unread", "own", "settle", "settle_department", "same_item", "same_name", "same_party_name", "same_party", "settle_items", "settle_party", "settle_warehouses", "several"]

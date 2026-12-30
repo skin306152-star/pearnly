@@ -235,6 +235,7 @@ class AccountDefaults:
         direction, lookup = "sales" if sales else "purchase", _build_product_lookup(mappings)
         generic = str((mappings or {}).get("_mrerp_generic_product") or "").strip()
         answers = (mappings or {}).get(item_units.ANSWERS) or {}
+        names = {row["code"]: row.get("name") or "" for row in self._options("unit") or ()} if fresh else {}
         listing = self.reader.listbox("artran" if sales else "aptran")
         listed = {str(row[1]).strip(): row for row in (listing or {}).get("txtcode[]") or []
                   if isinstance(row, list) and len(row) >= 5 and row[1]}
@@ -245,7 +246,7 @@ class AccountDefaults:
             if not code or code == generic or not item_units.printed(item)[0]:
                 continue
             if code in fresh:
-                units = item_units.uniform(fresh[code], str(item.get("unit") or ""))
+                units = item_units.uniform(fresh[code], names.get(fresh[code], ""))   # 票面写着别的单位的行要有人填过换算，不照票面数写
             elif listing is not None and code not in listed:
                 continue  # MR.ERP 没有这个代码：照交，由它自己回「没有这个物料」
             else:

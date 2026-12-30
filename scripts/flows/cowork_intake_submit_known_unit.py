@@ -5,7 +5,7 @@
 1. 网页（采购一张、销售一张）点页头「提交」：单位题列它的两个单位加两个写明方向的「填换算」、不预选；选了才出数字框；填 12、保存 → 弹窗收起，不问第二次；
 2. LINE（产品自己的出题函数，不发 LINE）：同一道题，点「1 ลัง = ? ชิ้น」、打 24 → 这张出卡；另一张同单位的不再问；
 3. CC（写账前置判定接口）：同一道题，选包装单位；
-4. 没人在场（文件夹定时任务的取题与推送）：没记过的单位不停、照票面；记过的带上换算。
+4. 没人在场（文件夹定时任务的推送）：没记过的单位停下要人选（用户 12-30），不照票面写；记过的带上换算。
 verify：答案按「方向 × 物料 × 票面单位」记下；各张写账件的数量、单位、换算、行金额；同一份交给旧版电脑是个数、交给新版是票面的。
 不连 Express、不发 LINE、不调模型。
 """
@@ -20,7 +20,7 @@ from cowork_intake_submit_service_new import DIALOG, _open_and_submit  # noqa: E
 from cowork_operator_lib import BASE, CLEANUP, LABEL, SELLER_TAX, TAX  # noqa: E402
 from erp_lib import JS, js_value  # noqa: E402
 
-TITLE = "Cowork：已有物料、票面单位对不上，网页 / LINE / CC 问一次并记住，定时任务照写不停，换算带进写账件（12-23）"
+TITLE = "Cowork：已有物料、票面单位对不上，网页 / LINE / CC 问一次并记住，没人在场的停下，换算带进写账件（12-23、12-30）"
 MY_LABEL = "Flow intake known unit"
 MY_TAX = "0994000777061"
 NAME = "Flow item sold in pieces"
@@ -183,7 +183,6 @@ for side, names in {{side: params for side, params in {[(s, params[s]) for s in 
     precheck_source.remember(company, {{names["cc"]: [{{"kind": "unit", "subject": items[0]["subject"], "value": "พค", "label": items[0]["label"]}}]}})
     frappe.db.commit()
     row["cc"] = line_of(names["cc"])
-    row["alone_needed"] = units_of(needed(names["alone"], ask_units=False))
     row["alone"] = line_of(names["alone"], unattended=True)
     row["alone_known"] = line_of(names["again"], unattended=True)
     row["alone_seen"] = units_of(needed(names["alone"]))
@@ -211,7 +210,7 @@ print(json.dumps({{**out, "saved": [[r.subject, r.value] for r in saved]}}, defa
             {"case": f"{side} CC：同一道题带「填换算」；不合的值拒收；选包装单位后写账件带单位码", "seen": [row["cc_asked"], row.get("wrong"), cc],
              "ok": row["cc_asked"] == [[f"unit|{side}|STK01|ถุง", [["ชน", False], ["พค", False], ["per", True], ["factor", True]]]] and not row.get("wrong")
              and cc["line"] == printed("ถุง", None, "พค")},
-            {"case": f"{side} 没人在场：不出单位题、照票面写不停；记过的带上换算；人来看时照问", "seen": [row["alone_needed"], alone, row["alone_known"], row["alone_seen"]],
-             "ok": row["alone_needed"] == [] and alone["status"] == "prepared" and alone["line"] == printed("ม้วน")
+            {"case": f"{side} 没人在场：没记过的停下要人选单位、没有写账件；记过的带上换算；人来看时照问", "seen": [alone, row["alone_known"], row["alone_seen"]],
+             "ok": alone["status"] == "manual" and alone["reason"] == "choice_needed:unit" and alone["line"] == [None] * 6
              and row["alone_known"]["line"] == printed("โหล", "12") and len(row["alone_seen"]) == 1}]
     return cases

@@ -29,7 +29,7 @@ from pearnly_core import site_time
 from pearnly_core.desk import text_search
 from pearnly_core.express_rules.push import question_context
 from pearnly_core.express_rules.push.choices import UNIT
-from pearnly_core.mrerp import item_units
+from pearnly_core.mrerp import item_units, new_units
 from pearnly_core.mrerp.push import again
 from pearnly_core.transaction import conflicts
 
@@ -145,8 +145,9 @@ def prepare(doctype, name, document) -> dict:
     menu_view, master_view = choices.views(row, book)
     party_field = "supplier" if body["direction"] == "purchase" else "customer"
     found = frappe.db.get_value(doctype, name, ["doc_kind", "payment_method", party_field, "ocr_review"], as_dict=True) or {}
-    settled, party = units_of(row, book, body, found.get("doc_kind")), party_of(row, body, book)
-    needed = [*contracts.needed(menu_view, master_view, body["direction"]), *party["needed"], *settled["needed"]]  # 一次问齐
+    body, unsure = items_of(row, book, body, found.get("doc_kind"))
+    settled, party = units_of(row, book, body, found.get("doc_kind"), unsure), party_of(row, body, book)
+    needed = [*contracts.needed(menu_view, master_view, body["direction"]), *party["needed"], *unsure, *settled["needed"]]  # 一次问齐
     if needed:
         return {"hold": contracts.CHOICE, "needed": needed, "book": book}
     flat = contracts.history(body, company_name=row.company_name, doc_kind=found.get("doc_kind") or "",
@@ -213,17 +214,29 @@ def _synced_parties(company, direction) -> list:
                                     fields=["express_code", f"{name} as name_text", "tax_id", "branch_no"], limit_page_length=0)]
 
 
-def units_of(row, book, body, doc_kind) -> dict:
-    """这张单各行在 MR.ERP 的单位：随单新建的用哪个（``units``），已有物料换不过去时人答过的（``answers``），要人选的（``needed``）。"""
+def items_of(row, book, body, doc_kind) -> tuple:
+    """没认出的行是 MR.ERP 里的哪一件（`mrerp.items.settle`）→ ``(单据, 要问的题)``。费用采购不逐件对物料。"""
+    from pearnly_erp_portal.mrerp import items
+
+    body = for_mrerp(body)
+    if body["direction"] == "purchase" and doc_kind in contracts.EXPENSE_KINDS:
+        return body, []
+    return items.settle(row.name, choices.place(row, book)[1], body, choices.observed(row, book))
+
+
+def units_of(row, book, body, doc_kind, unsure=()) -> dict:
+    """这张单各行在 MR.ERP 的单位：随单新建的用哪个（``units``），已有物料换不过去时人答过的（``answers``），要人选的（``needed``）。
+    ``unsure``：还在问是哪一件的（:func:`items_of`），它们的单位等答了再问。"""
     body = for_mrerp(body)
     if body["direction"] == "purchase" and doc_kind in contracts.EXPENSE_KINDS:
         return {"units": {}, "answers": {}, "needed": []}
     units, asked = new_units_of(row, book, body)
-    answers, more = _line_units_of(row, book, body)
-    return {"units": units, "answers": answers, "needed": [*asked, *more]}
+    answers, more = _line_units_of(row, book, body, units)
+    waiting = {str(question["label"]) for question in unsure}
+    return {"units": units, "answers": answers, "needed": [question for question in (*asked, *more) if str(question.get("label") or "")[:50] not in waiting]}
 
 
-def _line_units_of(row, book, body) -> tuple:
+def _line_units_of(row, book, body, units=None) -> tuple:
     """已有物料、票面单位与它在 MR.ERP 的单位换不过去的 → (答过的, 要人选的)（`pearnly_core.mrerp.item_units`，D-80，与 Cowork 同一份）。
     单位取这本账套推送时读过的，没读过的按同步来的物料；都没有的不在这里问，导入那一步现读，定不了就停下、记下，回来再问。"""
     from pearnly_core.mrerp.push.xlsx.lookups import _build_product_lookup, _resolve_product_code
@@ -234,6 +247,7 @@ def _line_units_of(row, book, body) -> tuple:
     stored = {**_synced_units(row.name, body, observed.get("unit") or ()), **(observed.get(item_units.ITEM_UNITS) or {})}
     items = contracts.history(body, company_name="")["fields"]["items"]
     rows = item_units.rows_of(items, lambda name: _resolve_product_code(name, lookup), stored)
+    rows += new_units.rows_of(items, units or {}, observed.get("unit") or ())   # 随单新建的：同名几行写着别的单位、或票面单位 MR.ERP 没有的，问换算
     subjects = [item_units.subject(code, item_units.printed(item)[0], units) for item, code, _label, units in rows]
     remembered = express_choices.chosen_many(row.name, UNIT, subjects, choices.place(row, book)[1]) if subjects else {}
     answers, needed = item_units.judge(rows, direction, remembered)
@@ -278,7 +292,6 @@ def _synced_units(company, body, table) -> dict:
 def new_units_of(row, book, body) -> tuple:
     """这张单随单新建到 MR.ERP 的物料用哪个单位 → (``{自建代码: 单位}``, 要人选的)；判法在共用层（`pearnly_core.mrerp.new_units`，与 Cowork
     同一份）。选过的记在公司的选择里（同 Express 的 ``unit``）。"""
-    from pearnly_core.mrerp import new_units
     from pearnly_erp_portal.express import choices as express_choices  # 同 :func:`prepare`
 
     direction = body["direction"]
@@ -420,6 +433,36 @@ def _claim(doctype, name):
     return row
 
 
+def _stopped(prepared) -> dict:
+    """准备停下的结论 → 记在单据上的几栏。"""
+    return {"ledger_state": express_contracts.FAILED if "failed" in prepared else express_contracts.HELD,
+            "ledger_reason": prepared.get("failed") or prepared.get("hold"),
+            "ledger_book": (prepared.get("book") or {}).get("key") or None,
+            # 停在没有账套、或等选过的那本回来的（D-213）：从这版起记下，账套补上后巡检自己写（:func:`_account_set_found`）；以前停下的没有这个记号
+            "ledger_awaits_set": int(bool(prepared.get("awaits_set") or prepared.get("hold") == express_contracts.NO_BOOK)),
+            "ledger_needed": json.dumps(prepared.get("needed") or [], ensure_ascii=False) if "hold" in prepared else None}
+
+
+def _asks_more(doctype, name, document) -> bool:
+    """答完一轮当场再判一次（不连网）：答了才判得出的下一题（选完物料问单位、选完单位问换算）接着停在单据上，页面同一次接着弹，不等后台那一趟。
+    回还有没有题；判不了的照旧交后台。"""
+    try:
+        prepared = prepare(doctype, name, document)
+    except Exception:  # noqa: BLE001 — 答案已记下：后台导入那一趟会再判、照实记原因
+        frappe.db.rollback()
+        frappe.clear_messages()
+        return False
+    row = _row(doctype, name, ["ledger_state", "ledger_reason"], for_update=True) if prepared.get("needed") else None
+    if not row or row.ledger_state != express_contracts.QUEUED or row.ledger_reason:
+        frappe.db.commit()   # 没有题，或这会儿巡检已领走、人已撤回
+        return False
+    values = _stopped(prepared)
+    with stock_keep.booked(doctype, name, values):
+        _set(doctype, name, values)
+    frappe.db.commit()
+    return True
+
+
 def run(doctype, name, document, link=None):
     """（后台任务，经 `express.push.mrerp_run`）领一张、准备、导入（不持行锁）、记结论。重复排队无副作用。``link``：写成后把 MR.ERP 里
     实际用的代码挂回单据上的物料与对方（`express.push.link_mrerp`，本域不反向导入 express.push）。"""
@@ -437,13 +480,7 @@ def run(doctype, name, document, link=None):
     prepared = prepare(doctype, name, document)
     book = prepared.get("book") or {}
     if "failed" in prepared or "hold" in prepared:
-        values = {"ledger_state": express_contracts.FAILED if "failed" in prepared else express_contracts.HELD,
-                  "ledger_reason": prepared.get("failed") or prepared.get("hold"),
-                  "ledger_book": book.get("key") or None,
-                  # 停在没有账套、或等选过的那本回来的（D-213）：从这版起记下，账套补上后巡检自己写（:func:`_account_set_found`）；以前停下的没有这个记号
-                  "ledger_awaits_set": int(bool(prepared.get("awaits_set") or prepared.get("hold") == express_contracts.NO_BOOK)),
-                  "ledger_needed": json.dumps(prepared.get("needed") or [], ensure_ascii=False)
-                  if "hold" in prepared else None}
+        values = _stopped(prepared)
         with stock_keep.booked(doctype, name, values):
             _set(doctype, name, values)
         frappe.db.commit()
@@ -718,14 +755,14 @@ def _audit(doctype, name, before, values):
                                   else "not entered") + f" (was {before})"}).insert(ignore_permissions=True)
 
 
-def answer(doctype, name, answers) -> bool | None:
+def answer(doctype, name, answers, document=None) -> bool | None:
     """单据上选要人选的 MR.ERP 项（``[{kind, subject, value}]``，只认停在单据上的那几项、这一项能选的值）：记在公司上后再排。
     权限由调用方核（同 `express.api.answer`）。全部认得回真，有认不得的回假；已经不用答了（别人先答掉、换了别的题、撤回了）回 None（D-186）。"""
     from pearnly_core.transaction import conflicts
 
     frappe.db.commit()  # 只读过。记答案这一步撞上死锁、等锁整笔重来（D-184）
     kept = conflicts.attempt(_record, doctype, name, answers, busy=True)
-    if kept:
+    if kept and not (document and _asks_more(doctype, name, document)):
         send_answered(doctype, name)
     return kept
 
@@ -782,6 +819,9 @@ def _record(doctype, name, answers):
         options = {option["code"]: option.get("name") or "" for option in (item or {}).get("options") or []}
         if not item or value not in options:
             return False
+        if item["kind"] == "item":
+            express_choices.remember(row.company, "item", item["subject"], value, options[value] or item.get("label") or "", book=where)  # loop-query: 一张单没认出的几行
+            continue
         if item["kind"] == "party":
             # 同税号几个档只记在这张单自己的键上（``record_subject``），其余按这一家记（同写 Express）
             express_choices.remember(row.company, "party", item.get("record_subject") or item["subject"], value,  # loop-query: 一张单一个对方
@@ -805,6 +845,9 @@ def _as_of_now(doctype, name, company, needed) -> list:
     """停下时存的「账套」那一题按此刻的名单出（页面显示的也是它，`express.book_choice.as_of_now`）。"""
     from pearnly_erp_portal.express import choices as express_choices  # 同 :func:`prepare`
 
+    from pearnly_erp_portal.mrerp import items
+
+    needed = items.with_options(company, needed)   # 「选择物料」的选项几千件，不存在单据上
     if not any(item["kind"] == express_choices.ACCOUNT_SET for item in needed):
         return needed
     from pearnly_erp_portal.express import book_choice

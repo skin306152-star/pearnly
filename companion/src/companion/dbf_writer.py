@@ -44,6 +44,7 @@ from . import shared_write as W
 from . import stock_chain
 from . import stock_location
 from . import stock_template
+from . import unit_code
 from . import write_verify
 from .consistency import account_company_matches
 from .write_result import DbfWriteResult  # noqa: F401  re-export · dbf_sales 与测试从本模块取
@@ -371,6 +372,7 @@ def _write_purchase_shared(account_dir, entry, payload, docdat, vatprd, base, va
     costing: dict = {}
     try:
         with W.recording(rec):  # 记录期间按码读主档(新供应商的分店号、新品的单位)也看得见本单待追加的行
+            unit_code.create_missing(account_dir, payload.get("items") or (), rec)
             entry.supplier_code = master_create.ensure_supplier(account_dir, entry, created_date=docdat, userid=userid,
                                                                 rec=rec)
             created_supplier = bool(not existing_code)
@@ -383,7 +385,7 @@ def _write_purchase_shared(account_dir, entry, payload, docdat, vatprd, base, va
             price_digits.check_quantities(account_dir, rec)
         parties = master_create.created_parties(rec)
         nonstock, stock = product_master.created_codes(rec)
-        accounts = product_master.created_accounts(rec)
+        accounts, units = product_master.created_accounts(rec), unit_code.created_codes(rec)
     except Exception as e:  # 记录阶段一个字节都没写
         clock.lap("failed_step")
         clock.log(docnum, "refused")
@@ -403,6 +405,7 @@ def _write_purchase_shared(account_dir, entry, payload, docdat, vatprd, base, va
         check_remarks(account_dir, docnum, remarks)
         problem = master_create.verify_created(account_dir, parties) \
             or product_master.verify_created(account_dir, nonstock, stock, accounts) \
+            or unit_code.verify_created(account_dir, units) \
             or pay_method.problem(account_dir, entry.pay, docnum, total, _written(applied))
         if problem:
             raise _WriteError(problem, ERR_VERIFY)

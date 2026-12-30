@@ -25,7 +25,7 @@ HEAD_FIELDS = ("doc_no", "due_date", "currency", "fx_rate", "supplier_tax_id", "
                "requester_user", "notes", "source", "external_ref", "image_sha256", "printed_total", "ocr_review")
 LINE_FIELDS = ("item_type", "product", "product_ref", "description", "code", "barcode", "qty", "unit",
                "unit_price", "discount", "vat_rate", "wht_rate", "category", "subcategory",
-               "warehouse", "new_item", "unit_read")
+               "warehouse", "new_item", "unit_read", line_memory.CHOSEN)
 
 
 def flag(value, default=False):
@@ -297,6 +297,7 @@ def _post(payload, request_id, fingerprint, name, amended_from, allow_duplicate=
     line_memory.fill(open_rows, company=company, direction="purchase",
                      party_tax=payload.get("supplier_tax_id"), party_name=supplier_name, expense=kind in ("expense", "service"),
                      ledger=_ledger(company, day) if open_rows else None)
+    line_memory.require_picked(totals["lines"], original, doc if name else None, company=company, direction="purchase")
     rows, created = [], []
     for row in totals["lines"]:
         row = purchase_items.resolve(dict(row), create=flag(payload.get("auto_create_product"), True),  # overwrite-ok: 物料的单位在 `line_unit` 里锁住重读才写

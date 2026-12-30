@@ -7,9 +7,10 @@ mappings['_mrerp_auto_create_customer'/'_mrerp_auto_create_product']=False 可�
 """
 
 import re
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Dict, List
 
-from pearnly_core.express_rules.push import credit_days
+from pearnly_core.express_rules.push import book_questions, credit_days
 from pearnly_core.express_rules.push.primitives import parse_invoice_date
 from pearnly_core.mrerp import item_units, new_units
 from pearnly_core.mrerp.push.xlsx import fmt
@@ -235,8 +236,15 @@ def _provision_expense_item(adapter, mappings: Dict[str, Any]) -> None:
     adapter.create_products([{"code": code, "name": name, "price": 0}], {**mappings, **overrides}, expense=True)
 
 
-def _new_item_price(item: Dict[str, Any]) -> Any:
-    """随单新建的物料的售价:行上单价;来源按包装开单的(带票面单位,`item_units.PRINTED`)折成建档用的那个基本单位的价。"""
+def _new_item_price(item: Dict[str, Any], code: str = "", answers: Dict[str, str] | None = None) -> Any:
+    """随单新建的物料的售价:行上单价;来源按包装开单的(带票面单位,`item_units.PRINTED`)折成建档用的那个基本单位的价。票面写着别的单位、
+    人填过换算的(``answers``,`item_units.ANSWERS`)按换算折。"""
+    unit, qty = item_units.printed(item)
+    told = next((value for key, value in (answers or {}).items() if key.endswith(f"|{code}|{book_questions.norm(unit)}")), "") if code and unit else ""
+    factor = book_questions.told_factor(told)
+    if factor and item.get("amount") not in (None, ""):
+        pieces = book_questions.times(qty, book_questions.as_decimal(factor))
+        return format((book_questions._dec(item["amount"]) / pieces).quantize(Decimal("0.0001"), ROUND_HALF_UP), "f") if pieces else 0
     if item.get(item_units.PRINTED):
         item = dict(item)
         item_units.fit(item, item_units.uniform("base", str(item.get("unit") or "")), "purchase")
@@ -277,7 +285,7 @@ def provision_products(adapter, valid: List[Dict[str, Any]], mappings: Dict[str,
                 {
                     "code": code,
                     "name": name,
-                    "price": _new_item_price(item),
+                    "price": _new_item_price(item, code, mappings.get(item_units.ANSWERS)),
                     "unit": (mappings.get(new_units.MAPPING) or {}).get(code) or "",
                     "printed_units": [],
                 },

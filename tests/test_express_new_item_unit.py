@@ -13,7 +13,7 @@ from datetime import date
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "apps/pearnly_core"))
 
-from pearnly_core.express_rules.push import choices, question_context  # noqa: E402
+from pearnly_core.express_rules.push import choices, common, line_basis, question_context  # noqa: E402
 from pearnly_core.express_rules.push.mapper import build_express_payload  # noqa: E402
 from pearnly_core.write_precheck import contracts as card, guide  # noqa: E402
 
@@ -45,7 +45,7 @@ class Resolve(unittest.TestCase):
         return {"item": {key(name, direction): choices.NEW for name in names}}
 
     def test_a_new_item_without_a_usable_unit_is_asked_once_from_the_whole_unit_table(self):
-        out = resolve(fields(("Box", ""), ("Box", ""), ("Mug", "โหล")), self.new("Box", "Mug"))
+        out = resolve(fields(("Box", ""), ("Box", ""), ("Mug", "箱")), self.new("Box", "Mug"))
         asked = units_of(out)
         self.assertEqual([(q["subject"], q["label"], q["current"]) for q in asked], [(key("Box"), "Box", ""), (key("Mug"), "Mug", "")])
         self.assertEqual([row["code"] for row in asked[0]["options"]], ["ชน", "กล"])
@@ -57,6 +57,47 @@ class Resolve(unittest.TestCase):
         self.assertEqual((units_of(out), out["applied"].get("units")), ([], None))
         # 同一件新物料几行里有一行认不出：电脑逐行核会停，所以问
         self.assertEqual(len(units_of(resolve(fields(("Box", "กล่อง"), ("Box", "")), self.new("Box")))), 1)
+
+    def test_a_printed_unit_the_book_does_not_have_is_made_with_the_item(self):
+        """用户 12-30：按票面新建，单位用票面的，账套里没有就连单位一起建；不让人从现有单位里硬选一个、数量照抄。"""
+        ticket = fields(("Mug", "โหล"), ("Mug", "โหล"))
+        out = resolve(ticket, self.new("Mug"))
+        self.assertEqual((units_of(out), out["applied"]["new_units"]), ([], {choices.item_norm("Mug"): "โหล"}))
+        payload = {"direction": "purchase", "items": [{"name": "Mug", "unit": "โหล", "qty": "2", "amount": "24", "item_mode": "stock_item"}]}
+        made = common.finalize_payload(choices.apply_to_payload(payload, out["applied"]))
+        self.assertEqual((made["items"][0]["unit_new"], made["items"][0]["unit"], made["items"][0]["qty"], made["payload_version"]), (True, "โหล", "2", 32))
+        self.assertEqual(units_of(resolve(fields(("Mug", "โหล")))), [])   # 物料题还没答：单位也不用问
+
+    def test_a_unit_that_cannot_be_made_is_picked_and_then_converted(self):
+        """账套写不进去的单位（泰文码页没有的字、太长）：选了别的单位还要填换算，数量不照抄。"""
+        for unit in ("箱", "กล่องใหญ่พิเศษมาก"):
+            with self.subTest(unit=unit):
+                ticket, told = fields(("Mug", unit)), self.new("Mug")
+                self.assertEqual([q["subject"] for q in units_of(resolve(ticket, told))], [key("Mug")])
+                told["unit"] = {key("Mug"): "ชน"}
+                question, = units_of(resolve(ticket, told))
+                self.assertEqual([option["code"] for option in question["options"]], ["per", "factor"])
+                told["unit"][question["subject"]] = "factor:6"
+                out = resolve(ticket, told)
+                self.assertEqual(units_of(out), [])
+                payload = {"direction": "purchase", "items": [{"name": "Mug", "unit": unit[:10], "qty": "2", "amount": "24", "item_mode": "stock_item"}]}
+                item = choices.apply_to_payload(payload, out["applied"])["items"][0]
+                self.assertEqual((item["unit_code"], item["unit"], item["qty"], item.get("factor")), ("ชน", "ชน", "12", None))
+
+    def test_two_lines_of_one_new_item_in_different_units_ask_the_conversion_once(self):
+        """用户 12-30：建成一件，第一行的单位当它的单位，第二行问一次换算、按换算记数量。"""
+        ticket, told = fields(("Mug", "ชิ้น"), ("Mug", "กล่อง"), ("Mug", "กล่อง")), self.new("Mug")
+        question, = units_of(resolve(ticket, told))
+        self.assertEqual([option["name"] for option in question["options"]], ["1 ชิ้น = ? กล่อง", "1 กล่อง = ? ชิ้น"])
+        self.assertEqual(units_of(resolve(ticket))[0]["when"], {"kind": "item", "subject": key("Mug"), "value": choices.NEW})
+        told["unit"] = {question["subject"]: "factor:12"}
+        out = resolve(ticket, told)
+        rows = [{"name": "Mug", "unit": unit, "qty": "2", "amount": "24", "item_mode": "stock_item"} for unit in ("ชิ้น", "กล่อง", "กล่อง")]
+        items = choices.apply_to_payload({"direction": "purchase", "items": rows}, out["applied"])["items"]
+        self.assertEqual([(item["qty"], item.get("factor")) for item in items], [("2", None), ("24", None), ("24", None)])
+        self.assertEqual({item["unit"] for item in items[1:]}, {"ชน"})
+        self.assertEqual(line_basis.unit_answer({"products": {}}, question["subject"], "factor:12"), "factor:12")   # Cowork 收答案那处
+        self.assertEqual(line_basis.unit_answer({"products": {}}, question["subject"], "กล"), "")
 
     def test_it_comes_with_the_item_question_and_only_stands_when_new_is_picked(self):
         out = resolve(fields(("Box", "")))

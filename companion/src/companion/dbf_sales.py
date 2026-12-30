@@ -41,6 +41,7 @@ from . import write_verify
 from . import stock_guard, stock_location
 from . import stock_sale
 from . import stock_template
+from . import unit_code
 from . import cdx_lookup
 from . import docno
 from . import cdx_reindex
@@ -486,6 +487,7 @@ def _record_sale(account_dir, entry, payload, docdate_be, docdat, vatprd, base, 
         )
         # 记录期间按码读主档(新客户的分店号 / 科目 / 账期、新品的单位)也看得见本单待追加的行(``shared_write.recording``)
         with W.recording(rec):
+            unit_code.create_missing(account_dir, payload.get("items") or (), rec)
             entry.customer_code = master_create.ensure_customer(account_dir, entry, created_date=docdat, userid=userid, rec=rec)
             created_customer = bool(not existing_code) or (
                 cash_missing and entry.customer_code == master_create.CASH_CUSTOMER
@@ -515,7 +517,7 @@ def _record_sale(account_dir, entry, payload, docdate_be, docdat, vatprd, base, 
             price_digits.check_quantities(account_dir, rec)
         parties = master_create.created_parties(rec)
         nonstock, stock = product_master.created_codes(rec)
-        accounts = product_master.created_accounts(rec)
+        accounts, units = product_master.created_accounts(rec), unit_code.created_codes(rec)
     except Exception as e:  # 记录阶段一个字节都没写
         clock.lap("failed_step")
         clock.log(docnum, "refused")
@@ -540,6 +542,7 @@ def _record_sale(account_dir, entry, payload, docdate_be, docdat, vatprd, base, 
                                                  rows=written))
         problem = master_create.verify_created(account_dir, parties) \
             or product_master.verify_created(account_dir, nonstock, stock, accounts) \
+            or unit_code.verify_created(account_dir, units) \
             or pay_method.problem(account_dir, entry.pay, docnum, total, written)
         if problem:
             raise _WriteError(problem, ERR_VERIFY)

@@ -28,7 +28,7 @@ LINE_DOCTYPE = "ERP Sales Document Line"
 HEAD_FIELDS = ("customer", "party_type", "address", "source", "source_file", "note", "due_date",
                "image_sha256", "printed_total", "ocr_review")
 LINE_FIELDS = ("item_type", "product", "description", "qty", "unit", "unit_price", "discount",
-               "discount_pct", "vat_applicable", "warehouse", "new_item", "unit_read")
+               "discount_pct", "vat_applicable", "warehouse", "new_item", "unit_read", line_memory.CHOSEN)
 
 BLOCKED = "This document cannot be recorded yet"
 
@@ -304,6 +304,7 @@ def _post(payload, request_id, fingerprint, name, allow_duplicate=False, pick_pa
     ticket_units.mark_written(open_rows)
     line_memory.fill(open_rows, company=company, direction="sales", party_tax=party_tax, party_name=buyer_name,
                      ledger=ledger)
+    line_memory.require_picked(payload["lines"], doc if name else None, company=company, direction="sales")
     created = []
     # 认不到物料的出库行随单新建（同 LINE，评估 12 节 #2）；报价单不出库，只认不建
     create = contracts.should_post_stock(kind, contracts.SUBMITTED)

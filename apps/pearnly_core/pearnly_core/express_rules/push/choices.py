@@ -1165,11 +1165,11 @@ def resolve(fields: Mapping[str, Any], *, direction: str, posting_kind: Optional
     if negallow:
         applied[new_item_negallow.KIND] = negallow
     units = _new_item_units(rows_all, posting_kind, kinds, items, config, products, needed,
-                            lambda label: item_subject(direction, tax, name, label), chosen, used)
+                            lambda label: item_subject(direction, tax, name, label), chosen, used, direction, book, applied)
     if units:
         applied["units"] = units
     if line_asks and rows_all:
-        applied.update(line_basis.decide(
+        _merge(applied, line_basis.decide(
             zip(rows_all, line_kinds(rows_all, posting_kind, kinds)), facts=config.get("book_facts"), direction=direction, picked=items,
             item_asked=[question["subject"] for question in needed if question.get("kind") == "item"], allowed=negallow,
             subject_of=lambda label: item_subject(direction, tax, name, label), norm_of=item_norm, chosen=chosen, used=used, needed=needed,
@@ -1342,12 +1342,14 @@ def _unit_table(config):
     return reuse.derived(rows, "units", build)
 
 
-def _new_item_units(rows_all, posting_kind, kinds, items, config, products, needed, subject_of, chosen, used) -> Dict[str, str]:
+def _new_item_units(rows_all, posting_kind, kinds, items, config, products, needed, subject_of, chosen, used, direction, book, applied) -> Dict[str, str]:
     """随单新建的库存物料的单位（见文件头 `unit`）：定不了的加进 ``needed``，人选过的回 ``{规范品名: 单位码}``（只放人选的：票面单位认得出的
     CC 桌面版自己按票面定，不带键、不升载荷版本）。
 
     新建的判法同 :func:`_new_item_negallow`；存货题这一轮正在问的行还不知道是不是新建，题带 ``when``（存货题答「新建」才成立）。
     单位表或物料目录没报上来：判不了，不问。"""
+    from pearnly_core.express_rules.push import common
+
     codes, options, facts = _unit_table(config)
     if not rows_all or not isinstance(config.get("reported_products"), list) or not codes:  # 读到了、一件物料都没有：都是新的
         return {}
@@ -1376,16 +1378,53 @@ def _new_item_units(rows_all, posting_kind, kinds, items, config, products, need
         # 来源定好包装换算的行说的是基本单位（`pack_lines`，12-23 D-61）
         texts = [pack_lines.unit_text(row) for row in rows_all
                  if item_norm(str(row.get("name") or "").strip()[:50]) == norm and _row_kind(row) != "service"]
-        if all(reuse.derived(facts, ("unit", text), lambda text=text: book_questions.resolve_unit(facts, text)) for text in texts):
+        found = [reuse.derived(facts, ("unit", text), lambda text=text: book_questions.resolve_unit(facts, text)) for text in texts]
+        # 票面单位 → 单位码；表里没有、能照原样建的，建物料时连单位一起建（用户 12-30）
+        stated = {text: code or (f"{common.UNIT_NEW}:{text}" if common.unit_creatable(text) else "") for text, code in zip(texts, found) if text}
+        if stated and all(stated.values()) and all(texts):   # 有一行没写单位的说不准，照旧问
+            first = next(iter(stated))
+            if question is None and stated[first].startswith(common.UNIT_NEW):
+                applied.setdefault("new_units", {})[norm] = first
+            _other_units(stated, stated[first], first, norm, label, direction, book, question, key, needed, chosen, used, applied)
             continue
         value = chosen(UNIT, key)
         if value in codes and question is None:
             out[norm] = value
             used(UNIT, key)
+            # 票面写着别的单位的行：选的不是它，数量要按人填的换算记，不照票面数写
+            _other_units(stated, value, next((row["name"] for row in options if row["code"] == value), value), norm, label, direction, book, question, key,
+                         needed, chosen, used, applied)
             continue
         needed.append({"kind": UNIT, "subject": key, "label": label, "current": "", "options": [dict(row) for row in options],
                        **({"when": {"kind": "item", "subject": key, "value": NEW}} if question is not None else {})})
     return out
+
+
+def _merge(applied, more) -> None:
+    for key, value in more.items():
+        applied[key] = {**applied[key], **value} if isinstance(value, dict) and isinstance(applied.get(key), dict) else value
+
+
+def _other_units(units, base, base_name, norm, label, direction, book, question, key, needed, chosen, used, applied) -> None:
+    """随单新建的一件，按 ``base``（名称 ``base_name``）建；同名的行写着别的单位（``units``：``{票面单位: 单位码}``）的要人填换算——账本里照名只会有一件，
+    不照票面数写（用户 12-30）。按「账套 × 方向 × 品名 × 票面单位」记住；定下的写进 ``applied``，`line_basis.apply` 换成 ``base`` 的数量交。"""
+    from pearnly_core.express_rules.push import common
+
+    for text, code in units.items():
+        if code == base:
+            continue
+        subject = "|".join(part for part in (book, book_questions.unit_subject(direction, {"key": line_basis.NEW_ITEM + norm, "name": label, "unit": text})) if part)
+        options = book_questions.conversion_options(text, base_name)
+        value = chosen(UNIT, subject)
+        if value and question is None and not book_questions.answer_problem({"options": options}, value):
+            at = line_basis.unit_key(line_basis.line_key("", norm), text[:common.UNIT_WIDTH])   # 载荷里单位的截法
+            applied.setdefault("line_units", {})[at] = value
+            applied.setdefault("unit_bases", {})[at] = base_name if base.startswith(common.UNIT_NEW) else base
+            applied.setdefault(line_basis.FRESH, []).append(at)
+            used(UNIT, subject)
+        else:
+            needed.append({"kind": UNIT, "subject": subject, "label": label, "current": "", "options": options, "existing": True,
+                           **({"when": {"kind": "item", "subject": key, "value": NEW}} if question is not None else {})})
 
 
 def new_items_in_base_units(payload, applied, products) -> Dict[str, Any]:
@@ -2172,6 +2211,10 @@ def apply_to_payload(payload: Dict[str, Any], applied: Mapping[str, Any], partie
             if value and not str(item.get("code") or "").strip() and str(item.get("item_mode") or "") in common.STOCK_ITEM_MODES:
                 item["unit_code"] = value
     line_basis.apply(payload.get("items"), applied, item_norm, common.STOCK_ITEM_MODES)
+    fresh = applied.get("new_units") or {}
+    for item in payload.get("items") or [] if fresh else ():
+        if item_norm(item.get("name")) in fresh and not str(item.get("code") or "").strip() and str(item.get("item_mode") or "") in common.STOCK_ITEM_MODES:
+            item[common.UNIT_NEW] = True
     services = applied.get("services") or {}
     for item in payload.get("items") or [] if services else ():
         # 销售服务行人怎么定的物料（载荷 25，`_sales_service_lines`）：只写到不动库存、没有行科目、没有自带码的服务行上

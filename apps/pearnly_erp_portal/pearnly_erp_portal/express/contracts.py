@@ -442,6 +442,13 @@ def _printed_tax(party) -> str:
 
 
 CODE_KEYS = ("code_name", "code_barcode", "code_base", "code_qty", "code_unit")   # 同 `book_codes.KEYS`
+CODE_DOUBT = "code_doubt"   # = `book_codes.DOUBT`
+PRODUCT_KEYS = ("code_product", "code_local")   # 明细行上的 ERP 物料名、它还没有过任何账本的编码（`item_codes`、`mrerp.items`）
+
+
+def item_key(product) -> str:
+    """「选择物料」的答案记在 ERP 物料名下的归类键（出入库单、采购 / 销售、MR.ERP 同一个）。"""
+    return f"stock|{product}"
 
 
 def document(*, ref: str, direction: str, doc_date: str, number: str, company: dict, party: dict, paid: bool,
@@ -465,7 +472,7 @@ def document(*, ref: str, direction: str, doc_date: str, number: str, company: d
         code = str(line.get("code") or "").strip()
         items.append({"name": str(line.get("name") or code or "-").strip()[:200], "code": code[:20],
                       # 挂的那件 ERP 物料自己的名称、条码、单位，与换算前的数量：这个编码在要写的那本里还是不是它，按它核（`book_codes`，D-257）
-                      **({key: str(line[key]).strip()[:140] for key in CODE_KEYS if str(line.get(key) or "").strip()}),
+                      **({key: str(line[key]).strip()[:140] for key in (*CODE_KEYS, CODE_DOUBT, *PRODUCT_KEYS) if str(line.get(key) or "").strip()}),
                       "unit": str(line.get("unit") or "").strip()[:20], "qty": format(qty.normalize(), "f"),
                       "price": format((amount / qty).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP), "f"),
                       "amount": money(amount),
@@ -529,8 +536,9 @@ def rows(value) -> list:
 
 
 def unit_names(data: dict) -> dict:
-    """单位码 → 名称（Express ISTAB 20）。"""
-    return {str(row["code"]).strip(): str(row.get("name") or row["code"]).strip() for row in rows(data.get("units"))}
+    """单位码 → 名称（Express ISTAB 20），连同写成回执带回、还没重读的新单位（`facts.WRITTEN`）。"""
+    written = data.get("written_masters") if isinstance(data.get("written_masters"), dict) else {}
+    return {str(row["code"]).strip(): str(row.get("name") or row["code"]).strip() for row in (*rows(written.get("units")), *rows(data.get("units")))}
 
 
 PRENAME_JOIN = " "  # 前缀与核心名之间（Express 打印口径，真机冒烟核；改它不会引起整批改名，见 masters.same_name）
@@ -674,7 +682,7 @@ def pages(doc: dict) -> list:
         **({"buyer_customer_no": party.get("customer_no") or ""} if doc["direction"] != "purchase" else {}),
         "items": [{"name": item["name"], "qty": item["qty"], "price": item["price"], "subtotal": item["amount"],
                    "unit": item["unit"], "code": item["code"], "loccod": item["loccod"],
-                   **{key: item[key] for key in CODE_KEYS if item.get(key)},
+                   **{key: item[key] for key in (*CODE_KEYS, CODE_DOUBT, *PRODUCT_KEYS) if item.get(key)},
                    **({"converted": True} if item.get("converted") else {}),
                    **({"factor": item["factor"]} if item.get("factor") else {}),
                    **({pack_lines.KEY: item[pack_lines.KEY]} if pack_lines.of(item) else {}),

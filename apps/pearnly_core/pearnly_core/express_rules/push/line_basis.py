@@ -18,7 +18,10 @@ from pearnly_core.express_rules.push import book_questions as rules, pack_lines
 
 UNIT, COST = rules.UNIT, rules.COST
 ASK = "ask_unit"  # 行上的记号：来源的换算作废了，单位认不出时电脑会照数写（2 打写成 2 个），所以不分入口都要问
+KNOWN = "known"  # :data:`ASK` 的值：来源的换算没作废，只是哪个入口都要问（用户 12-30）
 UNREAD = "unit_unread"
+FRESH = "fresh_units"  # 随单新建的行（:data:`apply` 的键）：电脑建档时不看换算率，一律换成库存单位的数量
+NEW_ITEM = "new:"  # 单位题归类键里代替物料码：同名几行都新建、单位不同的那一题（`choices._second_units`），后面是规范品名，只能填换算
 COST_OFF, COST_ASK = "", "ask"  # 出库成本：不碰（代录、收银）/ 问（写单时用答过的）
 
 
@@ -80,10 +83,12 @@ def unit_answer(facts, subject: str, value: str) -> Optional[str]:
     if at is None or len(parts) < at + 4:
         return None
     product = ((facts or {}).get("products") or {}).get(parts[at + 2])
-    if product is None:
-        return ""
     code, sep, number = str(value or "").strip().partition(":")
     kept = f"{code}:{rules._num(rules._dec(number))}" if sep else code
+    if parts[at + 2].startswith(NEW_ITEM):
+        return kept if sep and not rules.answer_problem({"options": rules.conversion_options(parts[at + 3], "")}, kept) else ""
+    if product is None:
+        return ""
     return "" if rules.answer_problem({"options": _unit_options(facts, product, parts[at + 3])}, kept) else kept
 
 
@@ -127,7 +132,9 @@ def decide(rows: Iterable[tuple], *, facts: Optional[Mapping[str, Any]], directi
         text = unit_text(line)
         # 单位表没读回：对到已有物料的（答「新建」而有同名的也算）出不了题。真正新建的不停；编码在这本里是非库存品的照旧交电脑核
         if line.get(ASK) and text and not (waiting or rules._has_factor(line) or facts.get("units")) and (product or not sure):
-            unread = unread or not (product and rules.same_unit(text, product["unit"]))
+            # :data:`KNOWN` 的行只在看得出对不上时停：账本那件报了单位、单位表却没有。物料没报单位的（老资料）判不了，照旧
+            if line[ASK] != KNOWN or product and product["unit"]:
+                unread = unread or not (product and rules.same_unit(text, product["unit"]))
         if not sure:
             continue  # 码不在这份资料里：交电脑照旧核
         when = {"when": {"kind": "item", "subject": key, "value": choice or new}} if choice or waiting else {}
@@ -147,7 +154,7 @@ def decide(rows: Iterable[tuple], *, facts: Optional[Mapping[str, Any]], directi
                     if value.startswith((rules.PER + ":", rules.FACTOR_PREFIX)):
                         bases[unit_key(at, text)] = product["unit"]
                     used(UNIT, subject)
-                elif (asking or line.get(ASK)) and (UNIT, subject) not in done:
+                elif (asking or line.get(ASK) and (line[ASK] != KNOWN or product["unit"])) and (UNIT, subject) not in done:
                     done.add((UNIT, subject))
                     needed.append({"kind": UNIT, "subject": subject, "label": label, "current": "", "options": options, "existing": True, **when})
         if direction != "sales" or cost == COST_OFF:
@@ -179,6 +186,11 @@ def apply(items: Iterable[Dict[str, Any]], applied: Mapping[str, Any], norm_of: 
         if str(item.get("item_mode") or "") not in stock_modes:
             continue
         at = line_key(str(item.get("code") or "").strip(), norm_of(item.get("name")))
+        packed = {} if item.get("code") else pack_lines.of(item)
+        if packed and unit_key(at, str(packed["unit"])[:10]) in (applied.get(FRESH) or ()):   # 来源定好包装的新物料：先换成它的基本单位，再照人填的换
+            base = pack_lines.in_base(item, str(packed["unit"])[:10], packed["factor"])
+            item.clear()
+            item.update(base)
         key = unit_key(at, str(item.get("unit") or ""))
         code, _sep, number = str(units.get(key) or "").partition(":")
         if code in (rules.PER, rules.FACTOR) and not item.get("factor"):
@@ -186,7 +198,7 @@ def apply(items: Iterable[Dict[str, Any]], applied: Mapping[str, Any], norm_of: 
             converted = pack_lines.in_base(item, bases.get(key) or "", factor)
             if not rules.storable(rules._dec(converted["qty"])):
                 raise QuantityUnfit(rules.unfit_reason(rules.UNFIT, row, item.get("qty"), item.get("unit"), converted["qty"], converted["unit"], item.get("name")))
-            if code == rules.PER or not rules.storable(factor):
+            if code == rules.PER or not rules.storable(factor) or key in (applied.get(FRESH) or ()):
                 item.clear()
                 item.update(converted)
             else:
@@ -200,4 +212,4 @@ def apply(items: Iterable[Dict[str, Any]], applied: Mapping[str, Any], norm_of: 
             item.update({"cost_choice": code, **({"cost": number} if code == rules.COST_GIVEN else {})})
 
 
-__all__ = ["ASK", "COST", "COST_ASK", "COST_OFF", "QuantityUnfit", "UNIT", "UNREAD", "apply", "cost_prefix", "decide", "line_key", "same_named", "unit_answer", "unit_key", "unit_text"]
+__all__ = ["ASK", "COST", "COST_ASK", "COST_OFF", "FRESH", "KNOWN", "NEW_ITEM", "QuantityUnfit", "UNIT", "UNREAD", "apply", "cost_prefix", "decide", "line_key", "same_named", "unit_answer", "unit_key", "unit_text"]

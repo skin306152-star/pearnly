@@ -252,6 +252,35 @@ def product(line, company, book) -> tuple:
     return {"product": name, "express_non_stock": not item["stock"]}, 1
 
 
+SHELF = "ledger:"   # 物料题的选项值：要写的那本里有、ERP 里没有在用档的那一件，后面是它在那本里的编码
+
+
+def shelf(company, book, text="", limit=20) -> list:
+    """要写的那本不是现用的：那本里有、ERP 里没有同名在用档的库存品 ``[{"code", "ref", "name"}]``，按打的字找（名称、编码）。选不到它们，人就只能点「新建」，
+    账本里会多建一件。现用的那本里的都在 ERP 里，不用列。"""
+    from pearnly_core.desk import text_search
+    from pearnly_erp_portal.express import book_codes, book_switch
+    from pearnly_erp_portal.masters import access as master_access
+
+    if not book or book["key"] == book_switch.last_landed(company):
+        return []
+    found = [row for code, row in book_codes.stock_rows(data_of(book) or {}).items() if not text or text_search.matches([code, row.get("name") or ""], text)][:limit * 5]
+    names = [str(row.get("name") or "") for row in found]
+    used = {book_codes.item_key(row.product_name) for row in frappe.get_all("ERP Product", filters={master_access.OWNER: company, "is_active": 1, "product_name": ["in", names]},
+                                                                             fields=["product_name"], limit_page_length=0)} if names else set()  # bounded: 上面那几件
+    return [{"code": f"{SHELF}{row['code']}", "ref": "", "name": f"{row['code']} {row.get('name') or ''}".strip()} for row in found if book_codes.item_key(row.get("name")) not in used][:limit]
+
+
+def take(company, book, value) -> str | None:
+    """物料题上选的：ERP 物料原样回；:func:`shelf` 里的在 ERP 里启用或补建一条，回它的档名；都不是回 None。"""
+    value = str(value or "")
+    if not value.startswith(SHELF):
+        return value if value and frappe.db.exists("ERP Product", value) else None
+    if value[len(SHELF):] not in _index(data_of(book) or {}, "products")[0]:
+        return None
+    return (product({"code": value[len(SHELF):]}, company, book)[0] or {}).get("product")
+
+
 def matcher(company, book):
     """交给 `products.line_memory` 的「按本单账套认」回调；没有账套回 None（照旧只认 ERP）。"""
     if not book:

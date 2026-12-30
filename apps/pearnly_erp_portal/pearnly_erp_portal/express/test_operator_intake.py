@@ -19,6 +19,8 @@ import frappe
 from pearnly_erp_portal.express import choices, contracts, operator
 from pearnly_erp_portal.integrations import intake
 
+LINE_HISTORY = operator._line_history   # 真的那个：:class:`Base` 里换成了没有历史
+
 
 def _same(text, *args, **kwargs):
     return text
@@ -181,6 +183,35 @@ class Precheck(Base):
         self.assertEqual([(i["kind"], i["value"]) for i in items], [("payment", operator.UNPAID)])  # 定了的行、定了的仓不再问
         with patch("pearnly_erp_portal.express.choices.chosen", return_value="transfer"):
             self.assertEqual(operator.intake_items("CO-1", decided, face)[0]["value"], "transfer")  # 这个对方记住的优先
+
+    def test_a_line_left_open_recommends_the_item_of_that_name(self):
+        """D-271：记住的物料早被改写成另一件的行，推荐 ERP 里叫这个名称的那件。"""
+        line = {"decided": False, "item_type": "goods", "product": None, "namesake": "P-RIGHT"}
+        doc = self.doc(lines=[line])
+        with patch("pearnly_erp_portal.inventory.warehouses.names_of", return_value=["WH-1"]):
+            asked = [item for item in operator.intake_items("CO-1", doc, json.loads(doc.result)) if item["kind"] == "item"][0]
+        self.assertEqual([(option["code"], option.get("hint")) for option in asked["options"]][0], ("P-RIGHT", True))
+        self.assertEqual(operator.line_choice("CO-1", "purchase", {}, [(0, "Paper A4", line)])[0][0], "P-RIGHT")
+        self.assertEqual(operator.hinted({"namesake": ""}, {"product": "P-1"}), {"product": "P-1"})
+
+    def test_the_item_remembered_before_can_still_be_picked(self):
+        """D-271：没有可推荐的时，原来记住的那件列成普通选项，写它现在的名称、不标推荐（旧版期间正常改过名的货，免得顺手新建出重复的）。"""
+        for like, listed in (("", True), ("P-RIGHT", False)):
+            doc = self.doc(lines=[{"decided": False, "item_type": "goods", "product": None, "namesake": like, "was": "P-OLD"}])
+            with self.subTest(like=like), patch("pearnly_erp_portal.inventory.warehouses.names_of", return_value=["WH-1"]), \
+                    patch.object(self.db, "get_value", side_effect=lambda doctype, name, field, *a, **k: "Paper A4 new" if doctype == "ERP Product" else None):
+                asked = [item for item in operator.intake_items("CO-1", doc, json.loads(doc.result)) if item["kind"] == "item"][0]
+            old = [option for option in asked["options"] if option["code"] == "P-OLD"]
+            self.assertEqual(old, [{"code": "P-OLD", "ref": "", "name": "Paper A4 new"}] if listed else [])
+
+    def test_history_does_not_recommend_an_item_that_became_another_one(self):
+        """以前的单上挂的也是被改写的那件：不按历史推荐它。"""
+        rows = [frappe._dict(description="Paper A4", item_type="goods", product="P-CHANGED", product_active=1),
+                frappe._dict(description="Pen", item_type="goods", product="P-2", product_active=1)]
+        with patch.object(frappe, "db", Mock(sql=Mock(return_value=rows))), \
+                patch("pearnly_erp_portal.products.rewritten.suspects", return_value={("Paper A4", "P-CHANGED")}):
+            found = LINE_HISTORY("CO-1", "purchase", {"supplier_name": "ACME"}, ["Paper A4", "Pen"])
+        self.assertEqual([found[operator.line_key(name)]["product"] for name in ("Paper A4", "Pen")], ["", "P-2"])
 
     def test_lines_and_the_warehouse_are_preselected_by_the_shared_dispatch(self):
         """12-04 真机（运输费票「ค่าขนส่งสินค้า」）：ERP 物料题只有「新建并入库 · 推荐」和「其他」，没有「只记账」；两个仓都不推荐。

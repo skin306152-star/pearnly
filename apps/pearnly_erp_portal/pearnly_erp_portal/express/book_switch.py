@@ -160,7 +160,8 @@ class Landing:
         """ERP 挂着 ``code`` 的这条（``name``、``barcode``、库存单位 ``unit``，编码是 ``claimed_from`` 那本挂的）和这本里这一行 ``raw`` 不是同一件。
         名称算同一件、库存单位来自别的那本的也不是：结存、均价的单位都变了，接着用数就错。"""
         if not self.active and not self._away(claimed_from):
-            return False
+            # 只有一本：这个编码以前是它、删掉以后给了另一件（:data:`GONE`）的才不是同一件；别的名称对不上是账本自己改名
+            return bool(self.company_row) and not book_codes.same_item(name, barcode, raw) and not self._called(self.data, table, code, name) and self._called(self.data, table, code, name, GONE)
         if not book_codes.same_item(name, barcode, raw) and self.foreign(table, code, name, raw, claimed_from):
             return True
         here = self._map(self.data, "stock_units").get(code) if unit else ""
@@ -242,10 +243,13 @@ class Landing:
         if self._records is None:
             self._records = book_records.load(self.company, self.book_key)
             self._doubted = self.last_key == UNKNOWN or book_records.doubted(self.company, self.book_key)
+        # 存下对照以后，这一本的回执让对照上的那条让出编码、挂到了另一条在用的上（D-274）：以挂上的为准，不照旧对照换回去
+        hung = {str(row["express_code"]) for row in rows.values() if row.get("express_code") and row.get("is_active")
+                and self.book_key and row.get("express_claimed_from") == self.book_key} if table == "products" else {}
         found, taken, taxes = {}, set(), self._taxes(table)
         for code, (name, made, title, unit, tax) in (self._records.get(table) or {}).items():
             here, row = self._map(self.data, table).get(code), rows.get(name)
-            if not here or name in taken or not row or str(row.get("creation")) != made or not self._still(table, code, title, here):
+            if not here or name in taken or not row or code in hung and row.get("express_claimed_from") == gave_away(self.book_key, code) or str(row.get("creation")) != made or not self._still(table, code, title, here):
                 continue
             if tax and taxes.get(code) and tax != taxes[code] or self._doubted and not self._still(table, code, row.get(book_records.TABLES[table][1]), here):
                 continue
