@@ -755,6 +755,8 @@ class WhichBook(Sim):
                     with mock.patch.object(self.masters, "queue", queued.append), mock.patch.object(target, "masters_choice", lambda *a: None), mock.patch.object(target, "current", lambda *a: book), \
                             mock.patch.object(self.masters.requests, "find", lambda *a: {"status": "queued"}):
                         self.masters._check_one(Row(name=CO))
+                        self.table("ERP Company")[CO]["express_sync_state"] = "failed"   # 失败了的不每轮重读
+                        self.masters._check_one(Row(name=CO))
                     self.assertEqual(queued, [CO] if want and note and led == "Express" else [])
 
     def test_a_broken_record_does_not_stop_the_company(self):

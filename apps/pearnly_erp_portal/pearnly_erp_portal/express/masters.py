@@ -232,8 +232,8 @@ def _check_one(row, ask=True) -> bool:
     book = None if target.masters_choice(row, nowdate()) else target.current(row, nowdate())  # loop-query: 每家公司一次（10 分钟一轮），同 current 读同一份账套名单
     if book is None:
         return False
-    if ask and own_book.outdated(row.name, book, written_documents(row.name)):  # loop-query: 每家公司一次（10 分钟一轮）
-        queue(row.name)   # 账套名单变了，主档没变也要重新对齐结存（D-277）；正在读、在落库的不排，下一轮再看
+    if ask and frappe.db.get_value(COMPANY, row.name, "express_sync_state") != FAILED and own_book.outdated(row.name, book, written_documents(row.name)):  # loop-query: 每家公司一次（10 分钟一轮）
+        queue(row.name)   # 账套名单变了，主档没变也要重新对齐结存（D-277）；正在读、在落库的不排，下一轮再看；失败了的照旧等兜底那次，不每轮重读
     key = "erp_marks:" + book["key"]
     made = requests.find(MARK_KIND, key)
     if made is not None and made["status"] != "done":
