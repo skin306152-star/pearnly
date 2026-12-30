@@ -27,6 +27,7 @@ from pearnly_erp_portal.express import book_codes, book_records, contracts, fact
 WAS = "names_before"   # 存在账套资料里：``{表: {编码: [这本里以前用过的名称…]}}``，最早的一个一直留着
 KEPT = 5
 GONE = "names_gone"    # 同一个样子：编码从这本里消失以前用的名称。之后编码给了另一件，这些名称不算「改过名」，只说明编码曾是它的
+LAST = "names_last"    # 同一个样子：消失的编码最后那一件自己的几个名称（:data:`GONE` 里还有更早占过这个编码的）。它回来时只搬回自己的，更早的那件不能跟着算「改过名」
 GONE_CODES = 5000      # 每张表最多记这么多个消失的编码，超出删最早的
 TABLES = ("products", "customers", "suppliers", "warehouses", "departments", "stock_units")
 AWAY = "away:"         # 换本时停用的（让出编码的、这本里没有的）在 ``express_claimed_from`` 上记 ``away:<原来那本的账套键>``：同写入前认领来的分得开。让出编码的
@@ -73,26 +74,34 @@ def note_renames(old, new) -> None:
     """这本账套重读回来（改 ``new``）：换了名称的编码记下原来的名称（:data:`WAS`）；没有了的，连同以前的名称挪到 :data:`GONE`，回来时还是
     原来的名称才挪回去——给了另一件的不算改名。"""
     copy = lambda key: {table: {code: list(names) for code, names in found.items()} for table, found in ((old or {}).get(key) or {}).items()}  # noqa: E731
-    was, gone = copy(WAS), copy(GONE)
+    was, gone, last, returned = copy(WAS), copy(GONE), copy(LAST), set()
     for table in TABLES:
         now, before = _names(new, table), _names(old, table)
-        renamed, left = was.setdefault(table, {}), gone.setdefault(table, {})
+        renamed, left, own = was.setdefault(table, {}), gone.setdefault(table, {}), last.setdefault(table, {})
         for code, name in before.items():
             if not now.get(code):
                 names = left.pop(code, [])   # 重新放到最后：超出上限时先删最早消失的
-                for one in (*renamed.pop(code, ()), name):
+                own[code] = [*renamed.pop(code, ()), name]
+                for one in own[code]:
                     _add(names, one)
                 left[code] = names
             elif now[code] != name:
                 _add(renamed.setdefault(code, []), name)
-        for code in [code for code in left if now.get(code) and code not in before and now[code] == left[code][-1]
-                     and (table != "stock_units" or code not in gone["products"])]:   # 单位碰巧一样的另一件不算回来
-            names = left.pop(code)[:-1]
-            if names:
-                renamed[code] = names
+        for code in [code for code in own if now.get(code) and code not in before]:
+            names = own.pop(code)
+            if now[code] != names[-1] or table == "stock_units" and code not in returned:   # 给了另一件；单位碰巧一样的另一件也不算回来
+                continue
+            if table == "products":
+                returned.add(code)
+            if names[:-1]:
+                renamed[code] = names[:-1]
+            left[code] = [name for name in left.get(code) or () if name not in names]
+            if not left[code]:
+                del left[code]
         for code in list(left)[:max(0, len(left) - GONE_CODES)]:
             del left[code]
-    for key, found in ((WAS, was), (GONE, gone)):
+            own.pop(code, None)
+    for key, found in ((WAS, was), (GONE, gone), (LAST, last)):
         found = {table: codes for table, codes in found.items() if codes}
         if found:
             new[key] = found
@@ -165,7 +174,8 @@ class Landing:
         here = contracts.display_name((raw or {}).get("prename"), (raw or {}).get("name"))
         source = next((found for _key, found in self.others() if self._explains(found, table, code, name)), None)
         if source is not None:
-            return not self._called(source, table, code, here)   # 那本里也叫过现在这个名称：两本里是同一件，各自改的名
+            # 那本里也叫过现在这个名称：两本里是同一件，各自改的名。ERP 上这个名称只是那本以前删掉的另一件的，不算
+            return not (self._now_or_before(source, table, code, name) and self._called(source, table, code, here))
         return self.changed or away or self._called(self.data, table, code, name, GONE)   # 没换过本、没有记号的：这本把编码删了、又给了另一件
 
     @staticmethod
@@ -179,8 +189,21 @@ class Landing:
         return AWAY + UNKNOWN if self.company_row and not row.get("is_active") and other and other != self.label else ""
 
     def _explains(self, data, table, code, name) -> bool:
-        """这本里这个编码叫（或以前叫过）这个名称。"""
-        return self._same(table, self._map(data, table).get(code), name) or self._called(data, table, code, name) or self._called(data, table, code, name, GONE)
+        """这本里这个编码叫（或以前叫过）这个名称，包括已经删掉的那几件。"""
+        return self._now_or_before(data, table, code, name) or self._called(data, table, code, name, GONE)
+
+    def _now_or_before(self, data, table, code, name) -> bool:
+        """这本里这个编码此刻那一件叫（或以前叫过）这个名称。"""
+        return self._same(table, self._map(data, table).get(code), name) or self._called(data, table, code, name)
+
+    def still(self, code, name, barcode="", unit="") -> bool:
+        """这本里这个编码此刻还是这件物料（名称、条码或这本自己以前的叫法对得上，库存单位一样）。"""
+        here = self._map(self.data, "products").get(code)
+        if not here:
+            return False
+        raw = next(row for row in contracts.rows(self.data.get("products")) if str(row["code"]).strip() == code)
+        return (book_codes.same_item(name, barcode, raw) or self._called(self.data, "products", code, name)) and \
+            Pool._same_unit(unit, self._map(self.data, "stock_units").get(code))
 
     @staticmethod
     def _same(table, one, other) -> bool:
@@ -244,7 +267,10 @@ class Landing:
         """这本里没有、要停用的那条：换本这一次记下它是哪一本的（编码留着，换回去照旧认）。已有记号、认领来的不动。"""
         if not self.changed or row.get("express_claimed_from"):
             return {}
-        return {"express_claimed_from": AWAY + self.source(table, str(row.get("express_code") or ""), name)}
+        code, unit = str(row.get("express_code") or ""), row.get("base_unit") if table == "products" else ""
+        # 先看是不是正在落的这本自己的：换到一半断了又换回去时，这本的新档停用着、没有记号，之后这本把编码删了
+        mine = self.book_key and self._explains(self.data, table, code, name) and (not unit or self._explains(self.data, "stock_units", code, unit))
+        return {"express_claimed_from": AWAY + (self.book_key if mine else self.source(table, code, name))}
 
     def returning(self, rows, code, name, barcode="", unit="") -> str | None:
         """这本里的这一行，是不是记着在这本里就是这个编码的那件（以前从这本让出编码的、写进这本时认领的；``rows``：``{(原编码): [(档名, 名称, 条码, 库存单位)]}``，旧的在前）：编码、名称（或这本以前叫过的
@@ -289,4 +315,4 @@ class Pool:
         return not one or not other or book_questions.same_unit(one, other)
 
 
-__all__ = ["AWAY", "GONE", "GONE_CODES", "KEPT", "Landing", "Pool", "UNKNOWN", "WAS", "gave_away", "last_landed", "left_with", "note_landed", "note_other_ledger", "note_renames", "with_code"]
+__all__ = ["AWAY", "GONE", "GONE_CODES", "KEPT", "LAST", "Landing", "Pool", "UNKNOWN", "WAS", "gave_away", "last_landed", "left_with", "note_landed", "note_other_ledger", "note_renames", "with_code"]

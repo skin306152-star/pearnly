@@ -728,7 +728,7 @@ def apply(company, book, data, stale=False, company_name="", ledger=EXPRESS, boo
     # 仓库码可能刚补上（Express 建了同名仓、这次认领）：停在「仓库在 Express 里没有对应的仓库」的单重新排队
     counts["requeued"] = push.requeue_unmapped(company)
     differences = stock_differences(data.get("products"), data.get("stock"))
-    counts["stock"] = STALE if stale else _stock(company, warehouses, data.get("stock"), differences, _left_places(company, warehouses, landing), book_key)
+    counts["stock"] = STALE if stale else _stock(company, warehouses, data.get("stock"), differences, _left_places(company, warehouses, landing), landing)
     values = {"express_book": book[:140], "express_synced_at": now_datetime(),
               "express_stock_diffs": _differences_json(data.get("products"), differences)}
     if data.get("mark"):  # 旧版 CC 桌面版读的没有标记：不清掉原来的（清掉了下一轮看标记必不同，又整套读一遍）
@@ -1135,7 +1135,7 @@ def _products(company, book, data, ledger=None, book_key="", landing=None):
                     del by_code[one]
             # 换了现用账套的（D-260）：同「Express 里没有了」一样停用，记下是哪一本的，按名称接得上的下面再启用
             away = {"express_code": None, **({"code": None} if row.get("code") == code else {}),
-                    **({CLAIMED_FROM: book_switch.with_code(book_switch.left_with(row.get(CLAIMED_FROM))[0], code)} if claimed_there else {"is_active": 0, CLAIMED_FROM: book_switch.gave_away(
+                    **({CLAIMED_FROM: book_switch.with_code(book_switch.left_with(row.get(CLAIMED_FROM))[0], code)} if claimed_there and row.get("is_active") else {"is_active": 0, CLAIMED_FROM: book_switch.gave_away(
                         book_switch.left_with(row.get(CLAIMED_FROM))[0] or landing.source("products", code, row.get("product_name")), code)})}
             changed += _upsert(PRODUCT, name, away, row)  # loop-query: 只有两本账套撞了编码的那几件
             row.update(away)
@@ -1281,8 +1281,10 @@ def _recorded_for(doctype, company, book, values, code) -> str | None:
         return None
     if row.express_code and row.express_code != code and any(str(raw["code"]).strip() == row.express_code for raw in contracts.rows((facts.load(key) or {}).get("products"))):
         return None   # 它现在挂着现用那本的编码，写账先按编码认：那个编码在这本里另有一件，会写成那一件
-    if not row.is_active:   # 换本时停用的又用上了：记回是这一本认领的，下一次同步不再停用
-        frappe.db.set_value(PRODUCT, name, {"is_active": 1, CLAIMED_FROM: key if row.express_code else book_switch.with_code(key, code)}, update_modified=False)  # overwrite-ok: 写的是这次认领的账套键与编码，不是由读出的值算的；同一编码的认领有 Redis 锁排队
+    if not row.is_active:   # 换本时停用的又用上了：记回是这一本认领的，下一次同步不再停用。身上还挂着别的那本的编码的去掉，不然会当成这一本的
+        same = row.express_code == code
+        frappe.db.set_value(PRODUCT, name, {"is_active": 1, CLAIMED_FROM: key if same else book_switch.with_code(key, code),
+                                            **({} if same else {"express_code": None})}, update_modified=False)  # overwrite-ok: 写的是这次认领的账套键与编码，不是由读出的值算的；同一编码的认领有 Redis 锁排队
     return name
 
 
@@ -1593,7 +1595,7 @@ def _left_places(company, warehouses, landing) -> list:
     return [row.name for row in rows if row.name not in set(warehouses.values()) and (landing.active or landing.left_behind(row))]
 
 
-def _stock(company, warehouses, stock_rows, differences=None, left=(), book_key=""):
+def _stock(company, warehouses, stock_rows, differences=None, left=(), landing=None):
     """ERP 结存对齐 Express：每个（Express 存货 × Express 仓库）差多少记一笔调整流水（库存只到仓库，11-19）。回调整的笔数。
     只认这家公司同步来的库存品（编码在公司内唯一）。``differences``（:func:`stock_differences`）里的存货 Express 自己对不上，
     不动 ERP 的数。"""
@@ -1605,11 +1607,12 @@ def _stock(company, warehouses, stock_rows, differences=None, left=(), book_key=
     for row in sorted(rows, key=lambda item: not item.is_active):
         products.setdefault(row.express_code, row.name)
     skipped = {row.name for row in rows if row.express_code in (differences or {})}
-    given_way = frappe.get_all(PRODUCT, filters=_given_way(company), fields=["name", CLAIMED_FROM], limit_page_length=0)  # bounded: 换账套让出编码的那几件
+    given_way = frappe.get_all(PRODUCT, filters=_given_way(company), fields=["name", "product_name", "barcode", "base_unit", CLAIMED_FROM], limit_page_length=0)  # bounded: 换账套让出编码的那几件
     others = {row.name: row.express_code for row in rows}
-    for row in given_way:   # 写进这本时另建、现在停用的那件，记着它在这本里的编码：它身上没写进账本的单也算在这个编码上
+    for row in given_way:   # 写进这本时另建、现在停用的那件，记着它在这本里的编码：编码此刻还是它的，它身上没写进账本的单也算在这个编码上
         there, code = book_switch.left_with(row.get(CLAIMED_FROM))
-        if book_key and there == book_key and code in products:
+        if landing and landing.book_key and there == landing.book_key and code in products and \
+                landing.still(code, row.get("product_name"), row.get("barcode"), row.get("base_unit")):  # loop-query: 不查库，看的是已读回的资料
             others[row.name] = code
     targets = contracts.stock_targets(stock_rows, _pending(company, products, warehouses, others))
     current = {}
