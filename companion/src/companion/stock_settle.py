@@ -26,7 +26,6 @@ log = get_logger(__name__)
 ZERO, _NEAR, _FINE = Decimal(0), Decimal("0.005"), Decimal("0.0001")
 CARD, PLACE, MASTER, LINES, HEADS = "STCRD", stock_location.TABLE, "STMAS", "GLJNLIT", "GLJNL"
 _ADDED = {PLACE: ("LOCBAL", "LOCVAL"), MASTER: ("TOTBAL", "TOTVAL")}   # 按增量加的栏（各期的 QTY / VAL 也是）
-CHUNK = 20   # 一次问索引几个值：查不到的值会连前导空格的写法一起补查，合起来超过 ``cdx_lookup.MAX_SPACED`` 就整表读了
 _CARD_FIELDS = (*stock_recost._FIELDS, "FLAG", "TFACTOR", "TQUCOD", "BALCHG")
 
 
@@ -76,14 +75,15 @@ class View:
         numbers: Dict[str, List[int]] = {value: [] for value in wanted}
         opened = stock_location._open(self.dir, table, dbf.READ_ONLY)
         try:
-            keys = sorted(wanted)
-            for at in range(0, len(keys), CHUNK):
-                for row in stock_location.rows_where(self.dir, opened, table, by, set(keys[at:at + CHUNK])):
-                    value = str(row[by] or "").strip()
-                    if value in numbers:
-                        number = dbf.recno(row) + 1
-                        self.disk.setdefault((table, number), {}).update({name: row[name] for name in names})
-                        numbers[value].append(number)
+            hits = cdx_lookup.find_long(self.dir, table, by, sorted(wanted))   # 几千张旧凭证也分几次问完；用不了索引照旧整表读
+            rows = stock_location.rows_where(self.dir, opened, table, by, wanted) if hits is None else \
+                cdx_lookup.records(opened, [number for found in hits.values() for number in found])
+            for row in rows:
+                value = str(row[by] or "").strip()
+                if value in numbers:
+                    number = dbf.recno(row) + 1
+                    self.disk.setdefault((table, number), {}).update({name: row[name] for name in names})
+                    numbers[value].append(number)
         finally:
             opened.close()
         self.found.update({(table, by, value): (set(names), found) for value, found in numbers.items()})
@@ -450,6 +450,9 @@ def _vouchers(view: View, results: Dict[tuple, stock_recost.Result], accounts: D
     for table, only in ((LINES, None), (HEADS, ("VOUCHER",))):   # 凭证也一次查齐，下面一张一张算
         if view.has(table):
             view.load(table, "VOUCHER", vouchers, only)
+    bare = {voucher for voucher in vouchers if not view.rows(LINES, "VOUCHER", {voucher}, ("VOUCHER",))} if view.has(LINES) and view.has("STTRN") else set()
+    if bare:   # 没有凭证的旧单可能要新建一张，部门从它的单头取
+        view.load("STTRN", "DOCNUM", bare, ("DOCNUM", "DEPCOD"))
     entries: List[dict] = []
     kept: set = set()   # 有旧凭证改不了的货：提示留着
     for voucher in sorted(vouchers):   # 一张一张算：一张没有原生样子的不连累别的

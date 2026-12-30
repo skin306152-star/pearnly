@@ -56,7 +56,8 @@ def read(account_dir, pending: Iterable[dict] = ()) -> StockDefaults:
     ISTAB 被人删过码的情况真实存在,写一个该账套认不出的单位比留空更糟。
     ``pending``:本单待追加的 STMAS 行(照写的记录器,键大写),排在盘上的行之后一起算(旧写法建完即落盘,同一张单后建的品看得见先建的)。
     """
-    qucods, stkgrps = _stock_columns(account_dir)
+    # 盘上的整张单只扫一遍（一张单建几百件时每件都来问）；下面要往后接本单待追加的，抄一份
+    qucods, stkgrps = (list(column) for column in S.reuse_file_value(Path(account_dir) / "STMAS.DBF", "stock columns", lambda: _stock_columns(account_dir)))
     for row in pending:
         if str(row.get("STKTYP")) == stock_lookup.STOCK_TYPE:
             qucods.append(_text(row.get("QUCOD")))

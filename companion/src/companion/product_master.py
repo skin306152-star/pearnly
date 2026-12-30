@@ -25,6 +25,7 @@ from typing import Dict, List, NamedTuple, Optional, Tuple
 
 import dbf
 
+from . import cdx_lookup
 from . import dbf_meta
 from . import dbf_schema as S
 from . import stock_defaults
@@ -112,6 +113,8 @@ def _pending_code(rec, name: str, types, exempt: Optional[bool] = None, account_
 def _append(account_dir: Path, table: str, row: Dict, rec) -> None:
     """一行追加记进记录器(同 dbf 库原样写,``native=False``)。"""
     rec.append(table, row, native=False)
+    if table == "STMAS":
+        cdx_lookup.not_on_disk("STKCOD", str(row.get("STKCOD") or "").strip())
 
 
 def recorder_for(account_dir, rec=None):
@@ -419,9 +422,11 @@ def verify_item_row(account_dir: Path, stkcod: str) -> Optional[str]:
 
     只看活行 —— 同码的软删旧档会让校验读到旧的 STKTYP,把新建的档判错(或放过错的)。
     """
+    from . import stock_location
+
     t = _open(account_dir, "STMAS", dbf.READ_ONLY)
     try:
-        for r in S.live_rows(t):
+        for r in stock_location.rows_where(account_dir, t, "STMAS", "STKCOD", [stkcod]):
             if _gv(r, "STKCOD") == stkcod:
                 typ = str(_gv(r, "STKTYP"))
                 if typ not in _NONSTOCK_TYPES:
@@ -871,9 +876,11 @@ def find_stock_item_code(account_dir: Path, name: str, *, exempt: Optional[bool]
 def _verify_stock_item_row(account_dir: Path, stkcod: str, zero_balance: bool = True) -> Optional[str]:
     """读回新建库存主档:码在 + STKTYP==0 + 余额为 0(新品)。ok 返 None;否则返错误。``zero_balance=False``:不看余额(照写时 APPLY 后
     才读回,同一张单的入库 / 出库已把结存记在这条新档上,余额由结存那一路的读回核)。"""
+    from . import stock_location
+
     t = _open(account_dir, "STMAS", dbf.READ_ONLY)
     try:
-        for r in S.live_rows(t):  # 同 verify_item_row:软删旧档不算数
+        for r in stock_location.rows_where(account_dir, t, "STMAS", "STKCOD", [stkcod]):  # 同 verify_item_row:软删旧档不算数
             if _gv(r, "STKCOD") == stkcod:
                 typ = str(_gv(r, "STKTYP"))
                 if typ != _STOCK_TYPE:
@@ -1051,6 +1058,7 @@ def verify_created(account_dir: Path, nonstock: List[str] = (), stock: List[str]
     """APPLY 之后读回本单新建的主档(同不带记录器时每建一件就读回的那几道:码在、类型对、新库存品余额 0、ISACC 映射在),再按码索引
     查一次(:func:`master_create.indexed_once`)。``accounts`` = {ACCCOD: 科目码}。全对回 None,否则回第一条错误;同码被别人同时建了
     抛 ``master_create.CodeTakenMeanwhile``(调用方撤回整单,按「等账套」稍后重写)。"""
+    cdx_lookup.expect("STKCOD", [*nonstock, *stock])   # 刚建的一次问齐
     for code in nonstock:
         err = verify_item_row(account_dir, code)
         if err:

@@ -401,7 +401,7 @@ def _file_bytes(filename: str, size: int):
             return cache[key], True
     with open_raw(filename, "rb", 4 * 1024 * 1024) as f:
         data = f.read()
-    if cache is not None and stamp is not None and sum(len(v) for v in cache.values()) + len(data) <= REUSE_MAX_BYTES:
+    if cache is not None and stamp is not None and sum(len(v) for v in cache.values() if isinstance(v, bytes)) + len(data) <= REUSE_MAX_BYTES:
         cache[key] = data
     return data, False
 

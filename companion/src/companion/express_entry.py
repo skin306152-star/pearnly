@@ -27,6 +27,8 @@ class entry:
                 from .dbf_schema import reuse_reads
 
                 with reuse_reads():
+                    if self.write:
+                        _expect(args[0] if args else kwargs.get("payload"))
                     return func(*args, **kwargs)
             finally:
                 if token is not None:
@@ -34,6 +36,16 @@ class entry:
 
         run._pearnly_entry = self.name
         return run
+
+
+def _expect(payload) -> None:
+    """写单的载荷里各行的存货码先说给取行那一层（:func:`cdx_lookup.expect`）：各写路逐行处理，第一次问到时整张单一次问齐。"""
+    lines = payload.get("items") if isinstance(payload, dict) else None
+    codes = {str(line.get("code") or "").strip() for line in lines if isinstance(line, dict)} if isinstance(lines, (list, tuple)) else ()
+    if codes:
+        from . import cdx_lookup
+
+        cdx_lookup.expect("STKCOD", codes)
 
 
 def current_entry() -> str:

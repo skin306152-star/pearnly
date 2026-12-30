@@ -46,6 +46,12 @@ def has_field(table, field: str) -> bool:
 
 
 def _first(account_dir, name: str):
+    """配置表的第一行；写单入口一次调用内只读一次（逐行写的单每行都来问主仓）。"""
+    found = S.reuse_file_value(Path(account_dir) / f"{name}.DBF", "first row", lambda: _read_first(account_dir, name))
+    return None if found is None else dict(found)
+
+
+def _read_first(account_dir, name: str):
     t = _open(account_dir, name)
     if t is None:
         return None

@@ -29,6 +29,7 @@ import datetime as _dt
 import re
 from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
+from pathlib import Path
 from typing import Dict, Iterable, List, NamedTuple, Optional, Tuple
 
 import dbf
@@ -181,6 +182,20 @@ def methods(account_dir, codes: Iterable[str], pending: Iterable[dict] = ()) -> 
         return {}
     info = account_rules._first(account_dir, "ISINFO") or {}
     default = _method(info.get("COSMTD")) or AVERAGE
+    groups = S.reuse_file_value(Path(account_dir) / "ISACC.DBF", "isacc-methods", lambda: _group_methods(account_dir))
+    of = {str(row.get("STKCOD") or "").strip(): str(row.get("ACCCOD") or "").strip() for row in pending}
+    master = stock_location._open(account_dir, "STMAS", dbf.READ_ONLY)
+    if master is not None:
+        try:
+            for rec in stock_location.rows_where(account_dir, master, "STMAS", "STKCOD", codes):
+                of.setdefault(stock_location._text(rec, "STKCOD"), stock_location._text(rec, "ACCCOD"))
+        finally:
+            master.close()
+    return {code: groups.get(of.get(code, ""), "") or default for code in codes}
+
+
+def _group_methods(account_dir) -> Dict[str, str]:
+    """各存货科目组的计价方法（ISACC.METHOD）。"""
     groups: Dict[str, str] = {}
     table = stock_location._open(account_dir, "ISACC", dbf.READ_ONLY)
     if table is not None:
@@ -191,15 +206,7 @@ def methods(account_dir, codes: Iterable[str], pending: Iterable[dict] = ()) -> 
                         groups.setdefault(str(rec["ACCCOD"] or "").strip(), _method(rec["METHOD"]))
         finally:
             table.close()
-    of = {str(row.get("STKCOD") or "").strip(): str(row.get("ACCCOD") or "").strip() for row in pending}
-    master = stock_location._open(account_dir, "STMAS", dbf.READ_ONLY)
-    if master is not None:
-        try:
-            for rec in stock_location.rows_where(account_dir, master, "STMAS", "STKCOD", codes):
-                of.setdefault(stock_location._text(rec, "STKCOD"), stock_location._text(rec, "ACCCOD"))
-        finally:
-            master.close()
-    return {code: groups.get(of.get(code, ""), "") or default for code in codes}
+    return groups
 
 
 def _method(raw) -> str:

@@ -485,3 +485,89 @@ def test_taking_thousands_of_rows_by_number_does_not_scan_what_was_taken(acct): 
         assert [dbf.recno(row) + 1 for row in rows] == [1, 2] and table._table._dead_check > 10 ** 9
     finally:
         table.close()
+
+
+# ── 整张单要用的值一次问齐（12-31：200 行的进货单逐行问，起两千多次随包程序）────────────────────────────
+
+
+@pytest.fixture
+def asked(acct, monkeypatch):  # noqa: F811
+    """按索引查的真入口都在，只把起程序那一步换成整表扫；记下每次起程序问了哪些键。"""
+    calls = []
+    (acct / "ARTRN.CDX").write_bytes(b"")
+    monkeypatch.setattr(cdx_lookup, "BATCHED", ("ARTRN",))
+    monkeypatch.setattr(cdx_lookup.cdx_reindex, "runner_available", lambda: True)
+
+    def run(account_dir, queries):
+        calls.append([bytes.fromhex(key).decode(S.CODEPAGE).strip() for _table, _field, key in queries])
+        return [_scan(account_dir, queries[0][0], queries[0][1], [value])[value] if not bytes.fromhex(key).startswith(b" ") else []
+                for value, (_t, _f, key) in zip(calls[-1], queries)], True
+
+    monkeypatch.setattr(cdx_lookup, "_run", run)
+    return calls
+
+
+def test_values_the_whole_document_needs_are_asked_for_once(acct, asked):  # noqa: F811
+    wanted = ["IVP42400239", "IVP42400240", "IVPAID"]
+    one_by_one = {value: cdx_lookup.find(acct, "ARTRN", "DOCNUM", value) for value in wanted}
+    assert all(one_by_one.values()) and len(asked) == 3
+    asked.clear()
+    with S.reuse_reads():
+        cdx_lookup.expect("DOCNUM", wanted)
+        assert {value: cdx_lookup.find(acct, "ARTRN", "DOCNUM", value) for value in wanted} == one_by_one
+        assert len(asked) == 1 and sorted(asked[0]) == sorted(wanted)
+        cdx_lookup.find(acct, "ARTRN", "DOCNUM", "IVP42400241")   # 没说过的照常单独问
+        assert asked[1] == ["IVP42400241"]
+
+
+def test_rows_somebody_added_meanwhile_and_rows_we_wrote_are_asked_for_again(acct, asked):  # noqa: F811
+    import os
+
+    with S.reuse_reads():
+        cdx_lookup.expect("DOCNUM", ["IVP42400239"])
+        first = cdx_lookup.find(acct, "ARTRN", "DOCNUM", "IVP42400239")
+        t = _open(acct)
+        t.close()
+        t.open(dbf.READ_WRITE)
+        t.append({"DOCNUM": "IVP42400239"})
+        t.close()
+        os.utime(acct / "ARTRN.DBF", ns=(1, 1))
+        assert len(cdx_lookup.find(acct, "ARTRN", "DOCNUM", "IVP42400239")) == len(first) + 1
+        S.reuse_clear()   # 写盘以后：说过的、记下的都不算
+        before = len(asked)
+        cdx_lookup.find(acct, "ARTRN", "DOCNUM", "IVP42400239")
+        assert len(asked) == before + 1
+
+
+def test_a_code_just_given_out_is_not_looked_for_on_disk(acct, asked):  # noqa: F811
+    with S.reuse_reads():
+        cdx_lookup.expect("DOCNUM", ["IVP42400239", "NEW1"])
+        cdx_lookup.not_on_disk("DOCNUM", "NEW1")
+        assert cdx_lookup.find(acct, "ARTRN", "DOCNUM", "NEW1") == [] and not asked
+        assert cdx_lookup.find(acct, "ARTRN", "DOCNUM", "IVP42400239") and asked == [["IVP42400239"]]
+
+
+def test_a_long_list_is_asked_in_parts_and_only_what_is_missing_is_looked_up_with_leading_spaces(acct, asked, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(cdx_lookup, "MAX_SPACED", 12)
+    values = ["IVP42400239", *(f"MISSING{n:02d}" for n in range(20))]
+    found = cdx_lookup.find_long(acct, "ARTRN", "DOCNUM", values)
+    assert list(found) == values and found["IVP42400239"] and not any(found[value] for value in values[1:])
+    assert max(len(call) for call in asked) <= 12 and not cdx_lookup.WHOLE_READS.get("ARTRN.DOCNUM@test_cdx_lookup")
+
+
+def test_a_row_added_while_the_drive_still_shows_the_old_size_and_time_is_seen(acct, asked, monkeypatch):  # noqa: F811
+    """网络盘的大小与修改时间可能是客户端缓存的旧值：隔一会儿核表头行数，对不上就重问。"""
+    monkeypatch.setattr(S, "reuse_file_value", lambda path, kind, compute: S.reuse_value((kind, str(path)), compute))
+    monkeypatch.setattr(cdx_lookup, "FRESH_SECONDS", 0.0)
+    with S.reuse_reads():
+        cdx_lookup.expect("DOCNUM", ["IVP42400239"])
+        first = cdx_lookup.find(acct, "ARTRN", "DOCNUM", "IVP42400239")
+        cdx_lookup.find(acct, "ARTRN", "DOCNUM", "IVP42400239")
+        assert len(asked) == 1   # 行数没变：不重问
+        raw = bytearray((acct / "ARTRN.DBF").read_bytes())
+        width, start = int.from_bytes(raw[10:12], "little"), int.from_bytes(raw[8:10], "little")
+        count, at = int.from_bytes(raw[4:8], "little"), start + (first[0] - 1) * int.from_bytes(raw[10:12], "little")
+        raw[start + count * width:] = raw[at:at + width] + b"\x1a"
+        raw[4:8] = (count + 1).to_bytes(4, "little")
+        (acct / "ARTRN.DBF").write_bytes(bytes(raw))
+        assert cdx_lookup.find(acct, "ARTRN", "DOCNUM", "IVP42400239") == [*first, count + 1] and len(asked) == 2

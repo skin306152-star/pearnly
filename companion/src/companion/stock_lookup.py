@@ -55,30 +55,31 @@ def find_rows(account_dir, name: str, types: Iterable[str]) -> List[Dict]:
     if not target:
         return []
     allow = tuple(str(t) for t in types)
+    named = S.reuse_file_value(Path(account_dir) / "STMAS.DBF", "items by name", lambda: _by_name(account_dir))
+    return [dict(row) for kind, row in named.get(target, ()) if kind in allow]
+
+
+def _by_name(account_dir) -> Dict[str, List[tuple]]:
+    """归一后的品名 → [(STKTYP, 这一行), …]（物理行序）。一张单几百行按名认物料，写单入口里整表只扫一遍。"""
     t = S.Table(str(Path(account_dir) / "STMAS.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     t.open(dbf.READ_ONLY)
     try:
-        out: List[Dict] = []
-        for r in S.all_rows(t):
-            if dbf.is_deleted(r) or str(_gv(r, "STKTYP")) not in allow:
-                continue
-            if norm(_gv(r, "STKDES")) != target:
-                continue
-            out.append(
-                {
-                    "stkcod": _gv(r, "STKCOD"),
-                    **balances(r),
-                    "acccod": _gv(r, "ACCCOD"),
-                    "vatcod": str(_gv(r, "VATCOD") or "").strip(),
-                }
-            )
+        out: Dict[str, List[tuple]] = {}
+        for r in S.live_rows(t):
+            out.setdefault(norm(_gv(r, "STKDES")), []).append((str(_gv(r, "STKTYP")), _row(r)))
         return out
     finally:
         t.close()
 
 
+def _row(r) -> Dict:
+    return {"stkcod": _gv(r, "STKCOD"), **balances(r), "acccod": _gv(r, "ACCCOD"), "vatcod": str(_gv(r, "VATCOD") or "").strip()}
+
+
 def find_rows_by_code(account_dir, code: str, types: Iterable[str]) -> List[Dict]:
     """按存货编码找 STMAS 行(复核时选定了 Express 存货 · 云端下发 `code`)。编码原样比(去首尾空白)。"""
+    from . import stock_location
+
     wanted = (code or "").strip()
     if not wanted:
         return []
@@ -86,18 +87,8 @@ def find_rows_by_code(account_dir, code: str, types: Iterable[str]) -> List[Dict
     t = S.Table(str(Path(account_dir) / "STMAS.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     t.open(dbf.READ_ONLY)
     try:
-        return [
-            {
-                "stkcod": _gv(r, "STKCOD"),
-                **balances(r),
-                "acccod": _gv(r, "ACCCOD"),
-                "vatcod": str(_gv(r, "VATCOD") or "").strip(),
-            }
-            for r in S.all_rows(t)
-            if not dbf.is_deleted(r)
-            and str(_gv(r, "STKTYP")) in allow
-            and str(_gv(r, "STKCOD")) == wanted
-        ]
+        return [_row(r) for r in stock_location.rows_where(account_dir, t, "STMAS", "STKCOD", [wanted])
+                if str(_gv(r, "STKTYP")) in allow and str(_gv(r, "STKCOD")) == wanted]
     finally:
         t.close()
 

@@ -138,13 +138,16 @@ def write_stock_in_lines(
         book = costing["book"] = stock_costing.Book(account_dir, docnum, docdat, master_fields={"LASUPD": docdat},  # 原生改主档最后变动日（11-22 实录）
                                                     rec=rec)
     main = account_rules.main_location(account_dir)
+    numbers = list(dbf_detail.line_numbers(items, seqs))
+    book.foresee(((str(it.get("code") or "").strip() or product_master.find_stock_item_code(account_dir, str(it.get("name") or ""), rec=rec) or ""),
+                  stock_location.location_at(locations, seq - 1) or main) for seq, it in zip(numbers, items))
     line_modes: List[Dict] = []
     in_by_account: Dict[str, Decimal] = {}
     st = S.Table(str(Path(account_dir) / "STCRD.DBF"), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     st.open(dbf.READ_ONLY)
     try:
         st_fields = {name.upper() for name in st.field_names}
-        for seq, it in zip(dbf_detail.line_numbers(items, seqs), items):
+        for seq, it in zip(numbers, items):
             name = str(it.get("name") or "")
             qty = Decimal(str(it.get("qty") or "0"))
             amount = _money(it.get("amount") or "0")

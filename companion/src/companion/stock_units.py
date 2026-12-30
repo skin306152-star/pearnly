@@ -78,18 +78,33 @@ def _master(account_dir, stkcod: str) -> Optional[dict]:
     path = Path(account_dir) / "STMAS.DBF"
     if not stkcod or not path.is_file():
         return None
+    # 一行明细要问好几次同一件货：盘上那份在写单入口里只读一次
+    held = S.reuse_file_value(path, f"unit row {stkcod}", lambda: _on_disk(account_dir, path, stkcod))
+    if held is not None:
+        return dict(held)
+    if W.current() is None:
+        return None
+    table = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+    table.open(dbf.READ_ONLY)
+    try:
+        names = {name.upper() for name in table.field_names}
+        for row in W.pending("STMAS", table):
+            if str(row["STKCOD"] or "").strip() == stkcod:
+                return {name: (row[name] if name in names else None)
+                        for name in _MASTER_FIELDS}
+    finally:
+        table.close()
+    return None
+
+
+def _on_disk(account_dir, path: Path, stkcod: str) -> Optional[dict]:
     table = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     table.open(dbf.READ_ONLY)
     try:
         names = {name.upper() for name in table.field_names}
         for rec in _by_code(account_dir, table, stkcod):
             if _text(rec, "STKCOD") == stkcod:
-                return {name: (rec[name] if name in names else None)
-                        for name in _MASTER_FIELDS}
-        for row in W.pending("STMAS", table):
-            if str(row["STKCOD"] or "").strip() == stkcod:
-                return {name: (row[name] if name in names else None)
-                        for name in _MASTER_FIELDS}
+                return {name: (rec[name] if name in names else None) for name in _MASTER_FIELDS}
     finally:
         table.close()
     return None

@@ -37,6 +37,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 import dbf
 
 from . import account_rules
+from . import cdx_lookup
 from . import dbf_remarks
 from . import dbf_schema as S
 from . import fiscal_period
@@ -848,6 +849,8 @@ def _rechain(account_dir: Path, docnum: str, transfer: bool, chain_rows: List[di
     master_from: Dict[str, Any] = {}
     remaining = _chain_rows(account_dir, list(before), voided)
     methods = stock_chain.methods(account_dir, {key[0] for key in before})
+    heads = [stock_chain.unmark(row["MLOTNUM"])[0] for row in chain_rows]
+    cdx_lookup.expect("DOCNUM", {head[9:21].strip() for head in heads})   # 逐条链要看它那一批的单作废了没有：一次问齐
     story = _Story(account_dir)
     cards = stock_chain.Cards(account_dir)  # 重放各条链共用的库存卡：同一件存货只读一次
     # 主档链只回没记着仓链的那些行（记着仓链的行写入时是把主档设成仓链、不按差额动主档）；先回主档、再让仓链抄主档，

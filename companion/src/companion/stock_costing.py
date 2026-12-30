@@ -25,6 +25,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 import dbf
 
 from . import account_rules
+from . import cdx_lookup
 from . import dbf_schema as S
 from . import price_digits
 from . import stock_chain
@@ -200,6 +201,12 @@ class Book:
         self.master_slot: Dict[str, Slot] = {}
         self.declined: set = set()   # 单据日之后有明细、却接不上的链（``stock_chain.back_rows``）
         self.extend(places, masters)
+
+    def foresee(self, lines: Iterable[Tuple[str, str]]) -> None:
+        """整张单各行的 (存货, 仓)，逐行写之前先说一声：盘上的状态一次读齐，后面逐行的 :meth:`extend` 不再去读。码不在账套里的不管，由认存货那一步报。"""
+        lines = {line for line in lines if line[0]}
+        cdx_lookup.expect("STKCOD", {code for code, _loc in lines})
+        self.extend(lines)
 
     def extend(self, places: Iterable[Tuple[str, str]], masters: Optional[Dict[str, Dict[str, Any]]] = None) -> None:
         """补进这张单要动的 (存货, 仓)：只读还没读过的（它们还没被本单动过，表里就是写前的状态）。销货、进货逐行认出存货，逐行补；
@@ -415,7 +422,7 @@ class Book:
             # 链头是具体一批的照记负数与标记（平均成本：真机 B48 的 SR0000001 行上 -3、批号带「-」，副本 5 行同样；先进先出没有实据，
             # 是照进货推的）。链头是 B/F 的：平均成本记「B/F」不带负标记、写前结存照记负数（副本 nlt 的 SR002400001 两行：-193、
             # -427，都是跨年退货）；先进先出没有样本，照旧记 0、B/F
-            if str(posopr) == S.STCRD_POSOPR_PURCHASE or (str(posopr) == STCRD_POSOPR_RETURN and before.head[:1].isdigit()):
+            if str(posopr) == S.STCRD_POSOPR_PURCHASE or (str(posopr) == STCRD_POSOPR_RETURN and before.head not in ("", stock_chain.EMPTY_HEAD)):
                 pass
             elif str(posopr) == STCRD_POSOPR_RETURN and self.methods[stkcod] == stock_chain.AVERAGE:
                 raw = before.head

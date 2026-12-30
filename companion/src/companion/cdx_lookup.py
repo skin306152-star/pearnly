@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -86,9 +87,104 @@ def _key(value: str, width: int) -> str:
     return raw.ljust(width, b" ").hex().upper()
 
 
+# 一张单里逐行处理的写路，每一行都来问这几张表里「这件货在第几行」，一问就要起一次随包程序：200 行的进货单起一两千次、光算就要三分钟（12-31）。
+# 写路先用 :func:`expect` 说一声整张单要哪些货，第一次问到时一并问齐，后面的从记下的里取。记下的跟着表文件的大小与修改时间走
+# （``S.reuse_file_value``）：别人这中间存了单就重问，写盘即清；不在写单入口里照常每次问。
+BATCHED = ("STMAS", "STLOC", "STCRD", "STTRN")
+
+
+def expect(field: str, values: Iterable[str]) -> None:
+    """这张单会用到的值（例：全部行的存货码）。"""
+    S.reuse_value(("expected rows", field.upper()), set).update(str(value) for value in values if str(value or "").strip())
+
+
+FRESH_SECONDS = 1.0   # 记下的行号隔这么久就再看一眼表头行数
+
+
+def _held(account_dir, table: str, kind: str) -> dict:
+    """这张表、这种问法记下的回答。跟着文件的大小与修改时间走之外，每隔 :data:`FRESH_SECONDS` 核一次表头里的行数：网络盘上文件的大小与
+    修改时间可能被客户端缓存几秒，别人刚追加的行要看得见（同 ``dbf_schema._file_bytes``）。"""
+    path = Path(account_dir) / f"{table}.DBF"
+    kept = S.reuse_file_value(path, kind, lambda: {"rows": {}, "count": None, "seen": 0.0})
+    now = time.monotonic()
+    if now - kept["seen"] >= FRESH_SECONDS:
+        try:
+            with S.open_raw(path) as handle:
+                count = handle.read(8)[4:8]
+        except OSError:
+            count = None
+        if count is None or count != kept["count"]:
+            kept["rows"] = {}
+        kept.update(count=count, seen=now)
+    return kept["rows"]
+
+
+def not_on_disk(field: str, value: str) -> None:
+    """随单新建、刚发的码：盘上还没有它的行，不用去问。"""
+    S.reuse_value(("rows not on disk", field.upper()), set).add(str(value))
+
+
 def find_many(account_dir, table: str, field: str, values: Iterable[str], *,
               deleted: bool = False, whole_on_miss: bool = True,
               prefix: Optional[Tuple[str, str]] = None) -> Optional[Dict[str, List[int]]]:
+    """:func:`_find_many`；整张单要用的值先说过的（:func:`expect`），一次问齐记下来。"""
+    values = list(dict.fromkeys(str(value) for value in values))
+    ask = lambda wanted: _find_many(account_dir, table, field, wanted, deleted=deleted, whole_on_miss=whole_on_miss, prefix=prefix)  # noqa: E731
+    if deleted or prefix or table.upper() not in BATCHED or not cdx_reindex.runner_available():
+        return ask(values)
+    fresh = S.reuse_value(("rows not on disk", field.upper()), set)
+    wanted = S.reuse_value(("expected rows", field.upper()), set)
+    asked = [value for value in values if value not in fresh]
+    if not asked and values:
+        return {value: [] for value in values}
+    if not whole_on_miss or not wanted.issuperset(asked):
+        found = ask(asked)
+        return None if found is None else {value: found.get(value, []) for value in values}
+    held = _held(account_dir, table, f"rows by {field.upper()}")
+    if any(value not in held for value in asked):
+        found = find_long(account_dir, table, field, sorted(wanted - fresh - set(held)))
+        if found is None:
+            return None
+        held.update(found)
+    return {value: list(held.get(value, ())) for value in values}
+
+
+def find_long(account_dir, table: str, field: str, values: Iterable[str]) -> Optional[Dict[str, List[int]]]:
+    """同 :func:`find_many`，值可以有几千个：先成批问原值，没命中的才小批补查前导空格的写法——每次起程序拿着索引读锁的时间都有上限，也不退回整表读。"""
+    values, out = list(dict.fromkeys(str(value) for value in values)), {}
+    for at in range(0, len(values), MAX_SPACED):
+        found = _find_many(account_dir, table, field, values[at:at + MAX_SPACED], whole_on_miss=False)
+        if found is None:
+            return None
+        out.update(found)
+    for part in _parts(account_dir, table, field, [value for value in values if not out[value]]):
+        found = _find_many(account_dir, table, field, part) if part else {}
+        if found is None:
+            return None
+        out.update(found)
+    return out
+
+
+def _parts(account_dir, table: str, field: str, values: Sequence[str]) -> List[List[str]]:
+    """一次问多少个：全都查不到时要补查的前导空格变体也不超过 :data:`MAX_SPACED`（超了会整表读）。"""
+    try:
+        width = _widths(Path(account_dir), table).get(field.upper()) or 0
+    except Exception:  # noqa: BLE001 —— 交给 _find_many 按原样处理
+        return [list(values)]
+    out, size = [[]], 0
+    for value in values:
+        spaced = max(0, width - len(value.encode(S.CODEPAGE, errors=S.UNICODE_ERRORS)))
+        if out[-1] and size + spaced > MAX_SPACED:
+            out.append([])
+            size = 0
+        out[-1].append(value)
+        size += spaced
+    return out
+
+
+def _find_many(account_dir, table: str, field: str, values: Iterable[str], *,
+               deleted: bool = False, whole_on_miss: bool = True,
+               prefix: Optional[Tuple[str, str]] = None) -> Optional[Dict[str, List[int]]]:
     """``field`` 等于每个值的行 → ``{值: [行号（1 起，升序）]}``；用不了索引回 ``None``（调用方整表读）。
 
     ``whole_on_miss``（默认）：有值一行都没命中时，在同一个账套上再按索引补查它的「前导空格」变体（补 1…栏宽−值长 个空格，一次批量查），
@@ -163,6 +259,27 @@ def find_many(account_dir, table: str, field: str, values: Iterable[str], *,
 
 
 def find_keys(account_dir, table: str, parts: Sequence[str], values: Iterable[str], where: str) -> Optional[Dict[str, List[Tuple[int, Tuple[str, ...]]]]]:
+    """:func:`_find_keys`；整张单要用的值先说过的，一次问齐记下来（同 :func:`find_many`）。"""
+    values = list(dict.fromkeys(str(value) for value in values))
+    fresh = S.reuse_value(("rows not on disk", parts[0].upper()), set)
+    wanted = S.reuse_value(("expected rows", parts[0].upper()), set)
+    asked = [value for value in values if value not in fresh]
+    if not asked and values:
+        return {value: [] for value in values}
+    if not cdx_reindex.runner_available() or not wanted.issuperset(asked):
+        found = _find_keys(account_dir, table, parts, asked, where)
+        return None if found is None else {value: found.get(value, []) for value in values}
+    held = _held(account_dir, table, f"keys {'+'.join(parts)} {where}")
+    if any(value not in held for value in asked):
+        for part in _parts(account_dir, table, parts[0], sorted(wanted - fresh - set(held))):
+            found = _find_keys(account_dir, table, parts, part, where)
+            if found is None:
+                return None
+            held.update(found)
+    return {value: list(held.get(value, ())) for value in values}
+
+
+def _find_keys(account_dir, table: str, parts: Sequence[str], values: Iterable[str], where: str) -> Optional[Dict[str, List[Tuple[int, Tuple[str, ...]]]]]:
     """Express 自带的那条键是 ``parts``（各栏，日期写 ``DTOS(栏)``）、筛选条件是 ``where``（去掉空格与括号）的标签里，第一栏等于每个值的行 →
     ``{值: [(行号, (各栏的值)), …]}``（行号升序，值已去两头空白）。键里就有的栏不用再读表，调用方据此只读真要用的几行（12-24 热门存货）。
 
@@ -373,4 +490,4 @@ def _clusters(table, numbers: List[int]) -> List[List[int]]:
     return out
 
 
-__all__ = ["find", "find_keys", "find_many", "find_prefix", "parse", "records"]
+__all__ = ["expect", "find", "find_keys", "find_long", "find_many", "find_prefix", "not_on_disk", "parse", "records"]

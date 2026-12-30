@@ -82,7 +82,7 @@ def pick(account_dir, clone_fields: Iterable[str], *, acccod: str = "", pending:
     assert_usable_group(account_dir, code)
     same = next((fields for c, fields in rows if c == code), None)
     if same is not None:
-        return same
+        return dict(same)
     # 所选的组下还没有库存品:结构抄众数那一类的真品,存货科目组换成所选(只借结构,同服务品回落)。
     fields = dict(next(f for c, f in rows if c == dominant))
     fields["ACCCOD"] = code
@@ -196,6 +196,16 @@ def _dominant_acccod(rows: List[Tuple[str, Dict]]) -> str:
 def _stock_rows(account_dir, clone_fields: Iterable[str], pending: Iterable[dict] = ()) -> List[Tuple[str, Dict]]:
     """全部带 ACCCOD 的 STKTYP=0 行 → [(ACCCOD, 克隆字段)],保持物理行序(本单待追加的排在后面)。"""
     fields = tuple(clone_fields)
+    # 盘上的整张单只扫一遍（一张单建几百件时每件都来挑模板）
+    out = list(S.reuse_file_value(Path(account_dir) / "STMAS.DBF", f"stock rows {fields}", lambda: _stock_rows_on_disk(account_dir, fields)))
+    for row in pending:
+        code = _pending_value(row, "ACCCOD")
+        if str(row.get("STKTYP")) == stock_lookup.STOCK_TYPE and code:
+            out.append((code, {f: _pending_value(row, f) for f in fields}))
+    return out
+
+
+def _stock_rows_on_disk(account_dir, fields: Tuple[str, ...]) -> List[Tuple[str, Dict]]:
     t = _open(account_dir, "STMAS")
     try:
         out: List[Tuple[str, Dict]] = []
@@ -206,13 +216,9 @@ def _stock_rows(account_dir, clone_fields: Iterable[str], pending: Iterable[dict
             if not code:  # 缺科目联动的档克隆出来也没法归 GL
                 continue
             out.append((code, {f: _gv(r, f) for f in fields}))
+        return out
     finally:
         t.close()
-    for row in pending:
-        code = _pending_value(row, "ACCCOD")
-        if str(row.get("STKTYP")) == stock_lookup.STOCK_TYPE and code:
-            out.append((code, {f: _pending_value(row, f) for f in fields}))
-    return out
 
 
 def _isacc_inventory(account_dir, acccod: str) -> str:

@@ -513,14 +513,18 @@ def test_a_table_express_holds_while_calculating_sends_the_document_back_to_wait
 
 def test_many_new_items_are_not_looked_up_and_long_lists_are_asked_in_parts(start, monkeypatch):  # noqa: F811
     """随单新建的货盘上没有行，不去问索引；要问的多了分批问，不至于退回整表读。"""
-    from companion import stock_location
-    asked, real = [], stock_location.rows_where
-    monkeypatch.setattr(stock_location, "rows_where", lambda where, table, name, field, values, **how: asked.append((name, len(values))) or real(where, table, name, field, values, **how))
+    from companion import cdx_lookup
+    asked = []
+    monkeypatch.setattr(cdx_lookup, "_find_many", lambda where, table, field, values, **how: asked.append((table, len(values))) or {value: [] for value in values})
+    monkeypatch.setattr(cdx_lookup.cdx_reindex, "runner_available", lambda: True)
+    monkeypatch.setattr(cdx_lookup, "MAX_SPACED", 20)
+    monkeypatch.setattr(cdx_lookup, "_widths", lambda *_a: {"VOUCHER": 12})
     view = stock_settle.View(start, shared_write.Recorder(start))
     view.none("STCRD", "STKCOD", {"NEW1", "NEW2"})
     assert view.rows("STCRD", "STKCOD", {"NEW1", "NEW2"}) == {} and not asked
     view.load("GLJNLIT", "VOUCHER", {f"JV{n:07d}" for n in range(45)})
-    assert asked == [("GLJNLIT", 20), ("GLJNLIT", 20), ("GLJNLIT", 5)]
+    assert asked[:3] == [("GLJNLIT", 20), ("GLJNLIT", 20), ("GLJNLIT", 5)]   # 原值成批问，没命中的再小批补查前导空格
+    assert max(size for _table, size in asked[3:]) * 3 <= 20
 
 
 def test_items_and_vouchers_of_one_document_are_asked_of_the_index_once(start, monkeypatch):  # noqa: F811

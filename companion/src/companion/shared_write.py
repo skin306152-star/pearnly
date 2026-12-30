@@ -2101,6 +2101,7 @@ def read_back(account_dir, names, check: Callable[[], None]) -> bool:
                     if not settled:
                         settled = True
                         time.sleep(SETTLE_SECONDS)
+                        S.reuse_clear()   # 再读一次就是重新问、重新读：第一遍记下的（连「没查到」）都不算
                         continue
                     exc.express_took_over = _took_over.get()   # 被占过再撤的先核行（:func:`undo`）
                     raise
@@ -2115,6 +2116,7 @@ def read_back(account_dir, names, check: Callable[[], None]) -> bool:
                     # 放开后补做的就是这一遍核对
                     _unread.checks = [*getattr(_unread, "checks", ()), (list(names), partial(_later, _verifying.get(), once))]
                     return False
+                S.reuse_clear()
     finally:
         _took_over.reset(token)
 
