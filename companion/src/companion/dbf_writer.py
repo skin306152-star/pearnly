@@ -372,7 +372,6 @@ def _write_purchase_shared(account_dir, entry, payload, docdat, vatprd, base, va
     costing: dict = {}
     try:
         with W.recording(rec):  # 记录期间按码读主档(新供应商的分店号、新品的单位)也看得见本单待追加的行
-            unit_code.create_missing(account_dir, payload.get("items") or (), rec)
             entry.supplier_code = master_create.ensure_supplier(account_dir, entry, created_date=docdat, userid=userid,
                                                                 rec=rec)
             created_supplier = bool(not existing_code)

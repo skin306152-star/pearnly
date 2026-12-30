@@ -954,11 +954,14 @@ def ensure_stock_item(
     exempt: Optional[bool] = None,
     stkgrp: str = "",
     negallow: str = _NEG_ALLOW_FOLLOW_BOOK,
+    unit_new: bool = False,
     rec=None,
 ) -> StockItem:
     """find-or-create 真库存商品主档(STKTYP=0),返回 StockItem。照写:只记进记录器(:func:`recorder_for`),读回见 :func:`verify_created`。
 
     ``stkgrp`` / ``negallow``(载荷 21 的行键):新建时写这个分类 / 「允许负库存」(空 = 跟账套);不给 = 分类取账套众数、允许负库存留空。
+
+    ``unit_new``(载荷 32 的行键):单位表里没有这个单位就连它一起建。只在这里建:认到已有物料的行走不到,不会留下没人用的单位。
 
     「选库存」但客户账里没这品时用:建一条 **0 余额** 的真库存目录档(克隆同账套真库存品的结构
     + 库存/成本科目联动),让商品出现在 Express 库存目录、且日后进货可复用/走 V2-b。全新品当次
@@ -986,6 +989,8 @@ def ensure_stock_item(
     # 账里没库存品则抄服务品档 + 传入的存货科目组。判不出存货科目就抛,交会计 —— 见 stock_template。
     tpl = stock_template.pick(account_dir, _STOCK_CLONE_FIELDS, acccod=acccod, pending=_pending(rec, "STMAS"))
     defaults = stock_defaults.read(account_dir, _pending(rec, "STMAS"))  # live_rows 读:记录期间已含本单待追加的
+    if unit_new:
+        unit_code.create_missing(account_dir, [{"unit": unit, unit_code.NEW: True}], rec)
     qucod = _stock_unit(account_dir, nm, unit)
     stkcod = _next_stkcod(account_dir, rec)
     # 主档审计列记**真实建档日**,不是发票日:这条档就是今天在这台机器上建出来的,写成发票日

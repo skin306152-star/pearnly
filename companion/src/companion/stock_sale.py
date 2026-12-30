@@ -43,6 +43,7 @@ from . import shared_write as W
 from . import stock_location
 from . import stock_lookup
 from . import stock_units
+from . import unit_code
 from .logger import get_logger
 
 log = get_logger(__name__)
@@ -308,7 +309,7 @@ def _sale_basis(
     made = product_master.ensure_stock_item(
         account_dir, name, userid=userid, unit=unit, acccod=str(line.get("acccod") or acccod),
         stkgrp=str(line.get("stkgrp") or ""), negallow=str(line.get("negallow") or ""),
-        rec=rec,
+        unit_new=bool(line.get(unit_code.NEW)), rec=rec,
     )
     return _SaleBasis(
         made.stkcod,

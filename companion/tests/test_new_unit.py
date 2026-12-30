@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """随单新建的物料，票面单位这本账的单位表里没有：连单位一起建（载荷 32 的行键 ``unit_new``，用户 12-30）。
 
-采购、销售、库存单、代录建档都走 ``unit_code.create_missing``：单位行与物料、单据同一次写入；读回恰好一条；没带键的照旧停下问。
+只在真新建物料那一步建（``product_master.ensure_stock_item``，采购、销售、库存单、代录建档都走它）：单位行与物料、单据同一次写入；读回恰好一条；
+没带键的照旧停下问；认到账本里已有同名物料的不建，免得留下没人用的单位。
 """
 
 from __future__ import annotations
@@ -86,6 +87,34 @@ def test_a_unit_the_code_page_cannot_hold_is_not_made_up(acct):
     done = _buy(acct, _purchase([_line(unit="箱")], supplier=_new_supplier(), payload_version=32))
     assert not done.ok and done.error_code == guided.ERR_UNIT_CHOICE
     assert _rows(acct, "ISTAB") == before
+
+
+@pytest.mark.parametrize("sale", (False, True))
+def test_no_unit_is_left_behind_when_the_item_turns_out_to_exist(acct, sale):
+    """交单以后别人先建了同名物料：写进那一件，按已给的换算；单位表不多一行。"""
+    first = _buy(acct, _purchase([_line(unit="ชิ้น", qty=20)], supplier=_new_supplier(), payload_version=32))
+    assert first.ok, first.error
+    before = _rows(acct, "ISTAB")
+    line = _line(factor="2")
+    done = _sell(acct, _sale([{**line, "item_mode": "stock_sale"}], payload_version=32)) if sale \
+        else _buy(acct, _purchase([line], supplier=_new_supplier(), payload_version=32, ref_no="PO-2"))
+    assert done.ok, done.error
+    assert _rows(acct, "ISTAB") == before
+    assert len(_rows(acct, "STMAS", STKDES="ของใหม่")) == 1
+
+
+def test_a_document_without_a_new_unit_does_not_read_the_table_back(acct, monkeypatch):
+    monkeypatch.setattr(unit_code, "_unit_rows", lambda *_a: pytest.fail("read for nothing"))
+    assert unit_code.verify_created(acct, []) == ""
+
+
+def test_the_table_on_disk_is_parsed_once_for_all_lines_of_a_document(acct, monkeypatch):
+    seen, real = [], unit_code._disk_rows
+    monkeypatch.setattr(unit_code, "_disk_rows", lambda path: seen.append(path) or real(path))
+    done = _buy(acct, _purchase([_line(f"ของใหม่ {i}") for i in range(12)], supplier=_new_supplier(), payload_version=32))
+    assert done.ok, done.error
+    assert len(_rows(acct, "ISTAB", TABTYP="20", TYPDES=PACK)) == 1
+    assert len(seen) <= 3   # 写前核一遍、记录一遍、写完读回一遍
 
 
 def test_codes_never_repeat_one_that_was_ever_used(acct):

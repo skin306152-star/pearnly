@@ -33,6 +33,7 @@ from . import product_master
 from . import stock_location
 from . import stock_sale
 from . import stock_units
+from . import unit_code
 from .dbf_detail import ITEM_MODE_STOCK  # item_mode 常量单一事实源在明细行路由那侧
 from .logger import get_logger
 
@@ -166,6 +167,7 @@ def write_stock_in_lines(
                 code=str(it.get("code") or ""),
                 stkgrp=str(it.get("stkgrp") or ""),
                 negallow=str(it.get("negallow") or ""),
+                unit_new=bool(it.get(unit_code.NEW)),
                 rec=rec,
             )
             stkcod = made.stkcod

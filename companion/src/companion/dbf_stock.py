@@ -526,13 +526,12 @@ def create_new_items(account_dir, items, found, *, userid, acccod="", rec: W.Rec
     （建档先按品名找）。``acccod``：人在 ERP 里为这份账套选的存货科目组（载荷 ``stock_acccod``）；没选、账套里用得最多的那组又判不出
     是存货科目时报 ``STOCK_ACC_GROUP_UNFIT``，同采购，ERP 让人选一次。``rec``（照写）：建档记进记录器、不落盘，认回时也看记录器里
     本单待追加的新品（同一张单同名两行只建一次）。"""
-    unit_code.create_missing(account_dir, [item for index, item in enumerate(items) if found[index] is None], rec)
     for index, item in enumerate(items):
         if found[index] is None:
             try:
                 made = product_master.ensure_stock_item(account_dir, str(item.get("name") or ""), userid=userid,
                                                         unit=str(item.get("unit_code") or item.get("unit") or ""), acccod=acccod,
-                                                        negallow=_negallow(item), rec=rec)
+                                                        negallow=_negallow(item), unit_new=bool(item.get(unit_code.NEW)), rec=rec)
             except stock_template.InventoryAccountUnfit as exc:
                 raise _WriteError(str(exc), stock_template.ERR_STOCK_GROUP) from exc
             except product_master.StockUnitMissing as exc:

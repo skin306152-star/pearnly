@@ -203,7 +203,6 @@ def _create(plan: _Plan, account_dir: Path, docdat: _dt.date, userid: str, rec) 
     from .. import master_create, product_master, unit_code
 
     created = []
-    unit_code.create_missing(account_dir, plan.lines, rec)
     if plan.party_create:
         if plan.side == "purchase":
             plan.party_code = master_create.ensure_supplier(account_dir, plan.entry, created_date=docdat, userid=userid,
@@ -232,7 +231,7 @@ def _create(plan: _Plan, account_dir: Path, docdat: _dt.date, userid: str, rec) 
             made = product_master.ensure_stock_item(account_dir, line["name"], userid=userid, unit=line["unit"],
                                                     acccod=line.get("acccod") or getattr(plan.entry, "stock_acccod", ""),
                                                     exempt=line.get("exempt"), stkgrp=line.get("stkgrp", ""),
-                                                    negallow=line.get("negallow", ""), rec=rec)
+                                                    negallow=line.get("negallow", ""), unit_new=bool(line.get(unit_code.NEW)), rec=rec)
             line["code"] = made.stkcod
         else:
             line["code"] = product_master.ensure_item(account_dir, line["name"], line["account"], created_date=docdat,

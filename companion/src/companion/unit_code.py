@@ -81,6 +81,8 @@ def verify_created(account_dir, codes) -> str:
     """APPLY 之后:本次新建的单位码在单位表里恰好一条。同一刻 Express 也建了同码的抛 ``CodeTakenMeanwhile``(整单撤回重写)。"""
     from . import master_create
 
+    if not codes:   # 没建单位的单不为它多读一次单位表
+        return ""
     held = legal_codes(account_dir)
     for code in codes:
         if held.count(code) > 1:
@@ -114,9 +116,20 @@ def _codes(unit: str):
 
 def _unit_rows(account_dir) -> List[Tuple[str, str, str]]:
     """ISTAB 单位段 → [(TYPCOD, SHORTNAM, TYPDES)],连同本单待追加的。表缺失/读不动 → 空表,调用方回落模板。"""
+    from . import shared_write as W
+
     path = Path(account_dir) / "ISTAB.DBF"
     if not path.is_file():
         return []
+    # 盘上的一次写入只解析一遍(几十行的单每行都要认单位)
+    on_disk = S.reuse_file_value(path, "istab-units", lambda: _disk_rows(path))
+    rec = W.current()
+    if rec is None or not W._same_dir(rec.account_dir, account_dir):
+        return on_disk
+    return on_disk + [(str(row["TYPCOD"]), str(row["SHORTNAM"]), str(row["TYPDES"])) for row in rec.pending("ISTAB") if str(row.get("TABTYP")) == _UNIT_TABTYP]
+
+
+def _disk_rows(path) -> List[Tuple[str, str, str]]:
     t = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
     t.open(dbf.READ_ONLY)
     try:
@@ -127,9 +140,6 @@ def _unit_rows(account_dir) -> List[Tuple[str, str, str]]:
             code = _gv(r, "TYPCOD")
             if code:
                 out.append((code, _gv(r, "SHORTNAM"), _gv(r, "TYPDES")))
-        from . import shared_write as W
-
-        out.extend((str(row["TYPCOD"]), str(row["SHORTNAM"]), str(row["TYPDES"])) for row in W.pending("ISTAB", t) if str(row["TABTYP"]) == _UNIT_TABTYP)
         return out
     finally:
         t.close()

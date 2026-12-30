@@ -487,7 +487,6 @@ def _record_sale(account_dir, entry, payload, docdate_be, docdat, vatprd, base, 
         )
         # 记录期间按码读主档(新客户的分店号 / 科目 / 账期、新品的单位)也看得见本单待追加的行(``shared_write.recording``)
         with W.recording(rec):
-            unit_code.create_missing(account_dir, payload.get("items") or (), rec)
             entry.customer_code = master_create.ensure_customer(account_dir, entry, created_date=docdat, userid=userid, rec=rec)
             created_customer = bool(not existing_code) or (
                 cash_missing and entry.customer_code == master_create.CASH_CUSTOMER
