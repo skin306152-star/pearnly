@@ -63,7 +63,7 @@ def pending(refresh=False) -> list:
 def announce():
     """（后台任务）账套名单或 MR.ERP 目录变了之后：重算还要人勾的公司，比上次多了就推 :data:`EVENT`；接着 Express、电脑这时
     才报上账套的公司排一次同步。回 ``{"pending": 几家, "new": 几家, "queued": [公司]}``。"""
-    from pearnly_erp_portal.express import masters, push
+    from pearnly_erp_portal.express import masters, own_book, push
 
     before = set(frappe.cache.get_value(PENDING_KEY) or [])
     now = pending(refresh=True)
@@ -71,7 +71,9 @@ def announce():
     queued = []
     for row in frappe.get_all(COMPANY, filters={"express_enabled": 1, "is_active": 1},
                               fields=["name", "express_sync_state"], limit_page_length=COMPANIES_MAX):
-        if row.express_sync_state in WAITING_SYNC and push.connected(row.name):
+        waiting = row.express_sync_state in WAITING_SYNC and push.connected(row.name)
+        # 停着的单记的那本不列了、或又列出来了：算不算进现用账套的结存跟着变，重新对齐（D-277）
+        if waiting or own_book.outdated(row.name, masters.written_documents(row.name)):  # loop-query: 账套名单变了才跑的后台任务，每家接 Express 的公司一次
             masters.queue(row.name)
             queued.append(row.name)
     frappe.db.commit()

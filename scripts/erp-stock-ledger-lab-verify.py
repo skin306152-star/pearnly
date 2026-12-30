@@ -561,6 +561,37 @@ def 对不上的编码很多():
 
 
 @case
+def 同一家两路同时落库():
+    """自动的与人点的同时落库，而且是第一次：记下的那一份不坏、结存对。"""
+    from pearnly_erp_portal.express import masters, own_book
+
+    lab = Lab()
+    frappe.db.delete("DefaultValue", {"name": frappe.get_all("DefaultValue", filters=own_book._row(lab.company), pluck="name")[0]})
+    frappe.db.commit()
+    lab.ledger["C", "01"] += 7
+    data, results, gate = lab.data(), [], threading.Barrier(2)
+
+    def one():
+        connect()
+        try:
+            gate.wait(30)
+            masters.apply(lab.company, f"LAB {lab.tag} A", data, book_key=lab.keys["A"])
+            results.append("ok")
+        except Exception:  # noqa: BLE001 — 报给主线程
+            results.append(traceback.format_exc())
+        finally:
+            frappe.destroy()
+    threads = [threading.Thread(target=one) for _ in range(2)]
+    [thread.start() for thread in threads]
+    [thread.join(90) for thread in threads]
+    frappe.db.commit()
+    assert results == ["ok", "ok"], results
+    assert own_book.noted(lab.company).get("book") == lab.keys["A"] and len(own_book._rows(lab.company)) == 1, own_book._rows(lab.company)
+    lab.land()
+    assert lab.stock()["C", "01"] == OPEN + 7 and lab.land() == 0, lab.stock()
+
+
+@case
 def 账套换了电脑():
     """今年这本换了电脑、键变了：停在旧键上没写的单（对话里定的、排着写账件的也一样）还算在结存里，再写一次记成新键也不变，作废当场就对。"""
     from pearnly_core.cc_desktop import documents

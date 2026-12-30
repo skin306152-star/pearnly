@@ -42,10 +42,14 @@ class OwnBook:
 
 def aligning(company, key, express, tables) -> OwnBook:
     """落库对齐时用的：现用这本就是正在落的这本，期初现查；一时查不到的沿用上次记下的，不当成没报期间。``tables``：``{单据: 这家公司怎么筛}``。"""
-    from pearnly_erp_portal.express import contracts
-
     if not key:
         return OwnBook("", express)
+    listed, last = _listed(company, express), noted(company)
+    start = (listed.get(key) or {}).get("period_start") or (last.get("start") if last.get("book") == key else "")
+    return OwnBook(key, express, start, _gone(listed, key, tables) if listed else last.get("gone"))   # 名单整个是空的（电脑还没报上来）：分不出，沿用上次的
+
+
+def _listed(company, express) -> dict:
     if express:
         from pearnly_erp_portal.express import target
 
@@ -54,12 +58,26 @@ def aligning(company, key, express, tables) -> OwnBook:
         from pearnly_erp_portal.mrerp import catalog
 
         books = catalog.books_of(company)
-    listed, last, used = {book["key"]: book for book in books}, noted(company), set()
-    for doctype, where in tables.items() if listed else ():   # 名单整个是空的（电脑还没报上来）：分不出，都当还在
+    return {book["key"]: book for book in books}
+
+
+def _gone(listed, key, tables) -> set:
+    from pearnly_erp_portal.express import contracts
+
+    used = set()
+    for doctype, where in tables.items():
         used.update(frappe.get_all(doctype, filters={**where, "ledger_state": ["in", contracts.PENDING_STATES], "ledger_book": ["is", "set"]}, pluck="ledger_book",  # bounded: 还没写成的单 # loop-query: 固定五种单
                                    limit_page_length=0))
-    start = (listed.get(key) or {}).get("period_start") or (last.get("start") if last.get("book") == key else "")
-    return OwnBook(key, express, start, used - set(listed) - {key} if listed else last.get("gone"))
+    return used - set(listed) - {key}
+
+
+def outdated(company, tables) -> bool:
+    """账套名单变了以后：没写进去的单上记着的键，在不在名单里和上次对齐时不同了（要重新对齐，`companies.announce`；MR.ERP 每小时都整读，不用）。"""
+    last = noted(company)
+    if last.get("ledger") != EXPRESS or not last.get("book"):
+        return False
+    listed = _listed(company, True)
+    return bool(listed) and _gone(listed, last["book"], tables) != set(last.get("gone") or ())
 
 
 def _row(company) -> dict:
@@ -67,7 +85,7 @@ def _row(company) -> dict:
 
 
 def note(company, own, at, skipped=(), left=()) -> None:
-    """记下这次对齐。"""
+    """记下这次对齐（调用方已锁着公司行：同一家两路同时落库，一路一路来）。"""
     value = json.dumps({"ledger": EXPRESS if own.express else MRERP, "book": own.key, "start": own.start, "gone": sorted(own.gone), "at": str(at), "skipped": sorted(skipped), "left": sorted(left)},
                        ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e")   # 框架存文字时会清洗像标签的，分行存的半截会被改坏
     pieces = [value[at:at + PIECE] for at in range(0, len(value), PIECE)]   # 一般就一行
@@ -88,7 +106,10 @@ def _rows(company) -> list:
 
 def noted(company) -> dict:
     """上次对齐记下的；没有回空字典。"""
-    return json.loads("".join(row.defvalue for row in _rows(company)) or "{}")
+    try:
+        return json.loads("".join(row.defvalue for row in _rows(company)) or "{}")
+    except ValueError:   # 读坏了当没有：照公司上记的，下次对齐整份重写；不能让这家公司的单都提交不了
+        return {}
 
 
-__all__ = ["DATES", "NEVER", "OwnBook", "aligning", "note", "noted"]
+__all__ = ["DATES", "NEVER", "OwnBook", "aligning", "note", "noted", "outdated"]

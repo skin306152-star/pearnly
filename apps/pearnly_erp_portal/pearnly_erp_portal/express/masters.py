@@ -736,7 +736,9 @@ def apply(company, book, data, stale=False, company_name="", ledger=EXPRESS, boo
     differences = stock_differences(data.get("products"), data.get("stock"))
     left = ()
     if not stale:
-        landing.own, left = own_book.aligning(company, stock_book, ledger == EXPRESS, {**_documents(company), "ERP POS Day Summary": {"company": company}}), _left_places(company, warehouses, landing)
+        frappe.db.commit()
+        frappe.db.get_value(COMPANY, company, "name", for_update=True)   # 同一家两路同时落库（自动的、人点的）：排着来，后到的读到前一路记下的
+        landing.own, left = own_book.aligning(company, stock_book, ledger == EXPRESS, written_documents(company)), _left_places(company, warehouses, landing)
         own_book.note(company, landing.own, now_datetime(), differences, left)
         frappe.db.commit()   # 先让别处看到「从这一刻起算」，再开新的读视图算差：前面可能已过了几秒，这中间提交、作废的单都要看得到
     elif not own_book.noted(company) and not (before or {}).get("express_synced_at"):
@@ -1531,6 +1533,11 @@ def _documents(company) -> dict:
     """写账本的几种单，这家公司的怎么筛：采购、销售单上记着公司，出入库单、盘点按公司的全部仓。"""
     here = {"warehouse": ["in", frappe.get_all(WAREHOUSE, filters={"company": company}, pluck="name", limit_page_length=0) or [""]]}  # bounded: 一家公司的仓
     return {"Purchase Document": {"company": company}, "ERP Sales Document": {"company": company}, STOCK_ENTRY: here, STOCK_COUNT: here}
+
+
+def written_documents(company) -> dict:
+    """同上，加收银日汇总。"""
+    return {**_documents(company), "ERP POS Day Summary": {"company": company}}
 
 
 def _pending(company, products, warehouses, others=None, book_key="", own=None):

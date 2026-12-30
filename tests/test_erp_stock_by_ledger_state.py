@@ -738,6 +738,33 @@ class WhichBook(Sim):
                         self.void("采购", source, lines)
                         self.assertEqual((self.copies(lines), self.align(lines, 0, own=own)), (0, 0))
 
+    def test_the_list_of_books_changed(self):
+        """名单变了：停着的单记的那本不列了、又列出来了，要重新对齐；没有这种单、名单是空的、没对齐过、接 MR.ERP 的不用。"""
+        self.fresh()
+        self.put("采购", T.BY_KEY["停下待处理" + T.OTHER])
+        both = {T.BOOK: "2026-01-01", T.OTHER_BOOK: "2026-01-01"}
+        for listed, gone, want in ((both, (), False), ({T.BOOK: "2026-01-01"}, (), True), ({T.BOOK: "2026-01-01"}, (T.OTHER_BOOK,), False), (both, (T.OTHER_BOOK,), True), ({}, (), False)):
+            with self.subTest(listed=listed, gone=gone):
+                self.books(listed)
+                self.own_book.note(CO, self.own_book.OwnBook(T.BOOK, True, "2026-01-01", gone), T.T1)
+                self.assertEqual(self.own_book.outdated(CO, self.tables()), want)
+        self.books({T.BOOK: "2026-01-01"})
+        self.aligned(led="MR.ERP")
+        self.assertFalse(self.own_book.outdated(CO, self.tables()))
+        self.own_book.note(CO, self.own_book.OwnBook(""), self.own_book.NEVER)
+        self.assertFalse(self.own_book.outdated(CO, self.tables()))
+
+    def test_a_broken_record_does_not_stop_the_company(self):
+        """记下的读坏了：当没有，单据照样能作废，下次对齐整份重写。"""
+        self.fresh()
+        source, lines = self.put("采购", T.BY_KEY["已写入"])
+        self.align(lines, 1)
+        next(row for row in self.table("DefaultValue").values() if "aligned" in row["defkey"])["defvalue"] = '{"a": 1}{"a"'
+        self.assertEqual(self.own_book.noted(CO), {})
+        self.void("采购", source, lines)
+        self.align(lines, 0)
+        self.assertEqual((self.own_book.noted(CO)["book"], self.copies(lines)), (T.BOOK, 0))
+
     def test_the_book_cannot_be_found_for_a_moment(self):
         """名单一时是空的（电脑还没报上来）：期初、不在名单里的键都沿用上次记下的，去年的单、别的那本的单不会忽然算进来。"""
         for led in T.LEDGERS:
