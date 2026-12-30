@@ -66,12 +66,15 @@ def steps(params, camera_code=None):
         {"name": "对话键盘弹出", "height": VISIBLE, "shot": True, "file": "2-thread-keyboard", "js": LIB + "return await focusIn();"},
         {"name": "对话矮键盘", "height": LOW, "shot": True, "file": "2b-thread-low", "js": LIB + "return await focusIn();"},
         {"name": "对话键盘收起", "height": 0, "js": LIB + "ta().blur(); await sleep(800); return measure();"},
-        {"name": "横屏对话键盘弹出", "width": WIDE, "height": WIDE_KB, "shot": True, "file": "4-wide-thread-keyboard", "js": LIB + "return await focusIn();"},
+        # 先转横屏、等布局换完再弹键盘：手机与电脑布局各有自己的输入框，换布局那一刻聚焦，聚焦的是要被换掉的那个（12-29 偶发红）
+        {"name": "横屏对话", "width": WIDE, "height": WIDE_H, "js": LIB + "await sleep(800); return measure();"},
+        {"name": "横屏对话键盘弹出", "height": WIDE_KB, "shot": True, "file": "4-wide-thread-keyboard", "js": LIB + "return await focusIn();"},
         {"name": "横屏对话键盘收起", "height": WIDE_H, "js": LIB + "ta().blur(); await sleep(800); return measure();"},
         {"name": "窄横屏对话", "width": NARROW, "height": NARROW_H, "js": LIB + "await sleep(800); return measure();"},
         {"name": "窄横屏对话键盘弹出", "height": NARROW_KB, "shot": True, "file": "8-narrow-thread-keyboard", "js": LIB + "return await focusIn();"},
         {"name": "窄横屏对话键盘收起", "height": NARROW_H, "js": LIB + "ta().blur(); await sleep(800); return measure();"},
-        {"name": "竖屏对话键盘再弹出", "width": 390, "height": VISIBLE, "js": LIB + "return await focusIn();"},
+        {"name": "竖屏对话", "width": 390, "height": 0, "js": LIB + "await sleep(800); return measure();"},
+        {"name": "竖屏对话键盘再弹出", "height": VISIBLE, "js": LIB + "return await focusIn();"},
         # 键盘开着转屏：横屏换成电脑布局、输入框重建，不再聚焦，只看露没露出来
         {"name": "键盘开着转横屏", "width": WIDE, "height": WIDE_KB, "shot": True, "file": "5-turned-with-keyboard", "js": LIB + "await sleep(900); return measure();"},
         {"name": "开收款引导卡", "height": WIDE_H, "js": JS + "await sleep(800); await until(()=>menuRow(),120); const picked=await pickBusiness('collection'); "
