@@ -555,3 +555,21 @@ def test_items_and_vouchers_of_one_document_are_asked_of_the_index_once(start, m
     assert res.ok and all(_card(start, doc)[0]["XTRNVAL"] != 10.0 for doc in late)
     counted = {key: asked.count(key) for key in set(asked)}
     assert counted[("STCRD", "STKCOD")] == counted[("STLOC", "STKCOD")] == counted[("GLJNLIT", "VOUCHER")] == 1, counted
+
+
+@BOTH
+@METHODS
+def test_the_rows_of_an_item_are_read_once_for_the_whole_calculation(start, method, by_place, monkeypatch):  # noqa: F811
+    """整件重算要把一件货今年的每一行都读到，热门货一遍就是几十 MB（``dbf_schema.ONE_PASS_PURPOSES`` 按这个理由单独登记）：写一张、作废一张，
+    每件货都只许去盘上问一遍。计量那边只管总字节不超过整张表，读两遍小半张表看不出来，靠这里守。"""
+    from companion import cdx_lookup
+
+    _stocked(start, method, by_place)
+    _put(start, "OU", 2, OLD, "")
+    asked, real = [], cdx_lookup.find_long
+    monkeypatch.setattr(cdx_lookup, "find_long", lambda where, table, by, values: asked.extend(value for value in values if (table, by) == ("STCRD", "STKCOD")) or real(where, table, by, values))
+    early = _put(start, "JU", 3, OLD, "12", BEFORE)
+    assert asked == [ITEM]
+    asked.clear()
+    _take_back(start, early, "JU", 3, OLD)
+    assert asked == [ITEM]
