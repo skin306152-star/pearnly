@@ -1485,8 +1485,9 @@ def _pending(company, products, warehouses, others=None):
     为准（接上前在 ERP 做的出入库 / 盘点 / 收银 / 采购 / 销售不补进 Express）：
     - 采购单、销售记录、出入库单、盘点调整：排队中 / 停下 / 失败的（只有接上之后开始的单才会排上，`push.started_linked`）；
     - 收银小票：接上之后卖的、还没进写成的日汇总 / 退货单；
-    - 作废冲销：原单算的照算（正好抵消）；原单写进去之后在 ERP 作废的是 ERP 独有的变动，也算 —— 出入库单在 Express 也作废完
-      （``ledger_void_state`` = voided）的除外；
+    - 作废冲销：原单叠加了的照算（正好抵消），没叠加的不算。写进去之后才在 ERP 作废的采购、销售单也不算：接上后结存以账本为准，作废前人已
+      确认账本里那张作废了（`express.written`）；其实没作废、当时又核不了的，账本仍算这张，ERP 跟着它（主会话 12-30，D-270）。
+      出入库单由系统去账本作废，有自己的进度：作废完（``ledger_void_state`` = voided）以前，冲销账本里还没有，照算；
     - 其余来源（手工调整等，从不写进 Express）：接上之后的照算；同步调整本身、期初不算。
     没接上（没有接上时刻）的公司不叠加。原来出入库 / 盘点 / 小票接上前的单也永久叠加、采购 / 销售 / 期初却被覆盖，口径不一。"""
     since = push.linked_at(company) or _mrerp_linked_at(company)
@@ -1511,12 +1512,18 @@ def _pending(company, products, warehouses, others=None):
         return frappe.get_all(stock.MOVEMENT,  # bounded: 按品 × 仓分组求和
                               filters=(scope[:2] if ever else scope) + [["ref_type", "in" if isinstance(ref_type, tuple) else "=", ref_type],
                                                ["ref_id", "in", names]],
-                              fields=["product", "warehouse", {"SUM": "qty_base", "as": "qty"}],
-                              group_by="product, warehouse", order_by="", limit_page_length=0)
+                              fields=["ref_id", "product", "warehouse", {"SUM": "qty_base", "as": "qty"}],
+                              group_by="ref_id, product, warehouse", order_by="", limit_page_length=0)
 
     mine = {"Purchase Document": {"company": company}, "ERP Sales Document": {"company": company},
             STOCK_ENTRY: {"warehouse": ["in", list(loc_of)]}, STOCK_COUNT: {"warehouse": ["in", list(loc_of)]}}
-    counted, written = set(), set()
+    counted = set()   # 原单已叠加的：它们的冲销才跟着算
+
+    def overlay(ref_type, names, ever):
+        rows = moved(ref_type, names, ever)
+        # 流水早于接上时刻的没叠加，之后才作废的冲销也不能算
+        counted.update(row.ref_id for row in rows)
+        add(rows)
 
     def unwritten(doctype):
         """还没写成的单 → （接上之后排的, 其余）：其余的（断开前写失败的）按流水的时刻，早于接上时刻的不叠加（12-30）。"""
@@ -1527,14 +1534,12 @@ def _pending(company, products, warehouses, others=None):
 
     for ref_type, doctype in WRITTEN_SOURCES.items():
         for names, ever in zip(unwritten(doctype), (True, False)):
-            counted.update(names)
-            add(moved(ref_type, names, ever))
+            overlay(ref_type, names, ever)
     # 盘点生成的出入库单不逐张写，整份盘点轧差写一张 TK：盘点还没写成，它生成的单就都算（验收 10-25）
     for counts, ever in zip(unwritten(STOCK_COUNT), (True, False)):
         entries = frappe.get_all(STOCK_ENTRY, filters={"ref_type": COUNT_REF, "ref_id": ["in", counts]},  # bounded: 这些盘点的单
                                  pluck="name", limit_page_length=0) if counts else []
-        counted.update(entries)
-        add(moved(COUNT_REF, entries, ever))
+        overlay(COUNT_REF, entries, ever)
     # 收银小票（B3a / B3b）：接上之后卖的、不在写成的日汇总 / 退货单里的
     receipts = frappe.db.sql(f"""SELECT m.ref_id, m.product, m.warehouse, SUM(m.qty_base) AS qty FROM `tab{stock.MOVEMENT}` m
             JOIN `tabERP Sale` s ON s.name = m.ref_id LEFT JOIN `tabERP POS Day Summary` d ON d.name = s.express_summary
@@ -1545,18 +1550,15 @@ def _pending(company, products, warehouses, others=None):
                               "products": tuple(code_of)}, as_dict=True)
     counted.update(row.ref_id for row in receipts)
     add(receipts)
-    # 作废冲销：原单算的（上面已叠加）照算；原单写进去之后作废的也算，出入库单在 Express 也作废完的除外
+    # 作废冲销：原单叠加了的才算，另加已写进去、账本那边还没作废完的出入库单（见上面的说明）
     voids = frappe.get_all(stock.MOVEMENT, filters=scope + [["ref_type", "=", VOID_REF]],  # bounded: 接上之后的冲销按原单分组
                            fields=["ref_id", "product", "warehouse", {"SUM": "qty_base", "as": "qty"}],
                            group_by="ref_id, product, warehouse", order_by="", limit_page_length=0)
-    originals = sorted({row.ref_id for row in voids if row.ref_id and row.ref_id not in counted})
-    if originals:
-        for doctype in WRITTEN_SOURCES.values():
-            filters = {"name": ["in", originals], "ledger_state": ["in", WRITTEN_STATES]}
-            if doctype == STOCK_ENTRY:
-                filters["ledger_void_state"] = ["!=", push.VOIDED]
-            written.update(frappe.get_all(doctype, filters=filters, pluck="name", limit_page_length=0))  # bounded: 这些原单
-    add([row for row in voids if row.ref_id in counted or row.ref_id in written])
+    rest = sorted({row.ref_id for row in voids if row.ref_id and row.ref_id not in counted})
+    if rest:
+        counted.update(frappe.get_all(STOCK_ENTRY, filters={"name": ["in", rest], "ledger_state": ["in", WRITTEN_STATES],
+                                                            "ledger_void_state": ["!=", push.VOIDED]}, pluck="name", limit_page_length=0))  # bounded: 这些原单
+    add([row for row in voids if row.ref_id in counted])
     # 从不写进 Express 的其余来源（手工调整、没有来源的）：接上之后的照算
     for row in frappe.get_all(stock.MOVEMENT, filters=scope,  # bounded: 按品 × 仓 × 来源类型分组求和
                               fields=["product", "warehouse", "ref_type", {"SUM": "qty_base", "as": "qty"}],

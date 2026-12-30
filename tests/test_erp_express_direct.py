@@ -5360,7 +5360,7 @@ class StockAlignment(MasterSync):
             ("count", "SC-1", "P1", "W1", -1, after),               # 排队中的盘点生成的单：算
             ("count", "SC-2", "P1", "W1", 2, after),                # 盘点已整份写进 Express：不算
             ("count", "SC-OLD", "P1", "W1", 5, before),             # 接上前过账的盘点：不算
-            ("void", "PUR-1", "P1", "W1", -10, after),              # 采购写进去之后在 ERP 作废：ERP 独有，算
+            ("void", "PUR-1", "P1", "W1", -10, after),              # 采购写进去之后在 ERP 作废：以账本为准，不算（12-30 D-270，原来算）
             ("void", "PUR-OLD", "P1", "W1", -8, after),             # 接上前开始的单作废：原单不算，冲销也不算
             ("sale", "RCPT-1", "P1", "W1", -2, after),              # 接上之后卖、还没汇总：算
             ("refund", "RCPT-2", "P1", "W1", 1, after),
@@ -5435,7 +5435,7 @@ class StockAlignment(MasterSync):
             pending = sync._pending("CO-1", {"ICE-01": "P1"}, {"01": "W1", "02": "W2"})
             self.assertEqual(sync._pending("CO-2", {"ICE-01": "P1"}, {"01": "W1"}), {})  # 没接上：不叠加
             self.assertEqual(sync._pending("CO-1", {"ICE-01": "P0"}, {"01": "W1", "02": "W2"}, {"P0": "ICE-01", "P1": "ICE-01"}), pending)  # 同码另一条身上的也算（D-260）
-        self.assertEqual(pending, {("ICE-01", "01"): Decimal(4 + 3 - 3 - 1 - 10 - 2 + 1 - 4 + 4 + 5 + 100 + 200 + 1000),
+        self.assertEqual(pending, {("ICE-01", "01"): Decimal(4 + 3 - 3 - 1 - 2 + 1 - 4 + 4 + 5 + 100 + 200 + 1000),
                                    ("ICE-01", "02"): Decimal(7 + 2)})
 
     def test_express_own_mismatch_is_listed_and_not_aligned(self):
