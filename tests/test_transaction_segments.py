@@ -49,7 +49,7 @@ class Segments(unittest.TestCase):
         masters = (ERP / "express/masters.py").read_text(encoding="utf-8")
         stock = masters.split("def _stock(", 1)[1].split("\ndef ", 1)[0]
         self.assertIn("segment = Segments(rows=STOCK_COMMIT_EVERY)", stock)
-        self.assertIn("segment.advance()", stock.split("stock.apply_movement(", 1)[1])
+        self.assertIn("segment.advance()", stock.split("adjust(company, ", 1)[1])
         self.assertIn("frappe.flags.express_sync_segments.advance()", masters.split("def _written(", 1)[1].split("\ndef ", 1)[0])
         count = (ERP / "inventory/count.py").read_text(encoding="utf-8").split("def apply_import(", 1)[1].split("\ndef ", 1)[0]
         self.assertIn("Segments(after=lambda: count_state.lock_task(count))", count)

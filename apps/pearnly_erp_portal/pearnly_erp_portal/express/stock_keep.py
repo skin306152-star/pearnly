@@ -5,8 +5,10 @@
 不要电脑在线，Express 与 MR.ERP 同一处。之后照常排一次读账本，账本读回后按原来的对齐纠正。
 
 - 不另加锁：补完「流水 − 变动」不变，落库那边算好的差照样对，谁先谁后一样；写结存的锁是 `stock.apply_movement` 里原来那把。
+- 作废没做成、人点了重试：账本没变，只是冲销算不算变了，同样当场补。
 - 「写成」「作废做成」不在这里：账本自己也变了、还没读回，只排一次读账本（:func:`read_again`）。
-- 只补一次：`client_uuid` 带单号与哪一种事，同一件事再来不重复记；失败随单据一起回滚。
+- 只补一次：数由单据改前改后的状态算出，已经改过的再来一次就是 0；幂等键见 :func:`_mark`。失败随单据一起回滚。
+- 例外：让出编码、停用了的物料（换过账套，D-260）上的单，没写进账本的变动记在哪一条上要看读回的资料，只把它自己身上的补平，另一条等读账本。
 - 没接账本、还没对齐过的公司，和账本不管结存的货、仓（没有编码的、不管库存的、服务、账本自己对不上的）不动。
 """
 import contextlib
@@ -83,19 +85,27 @@ def _counted(doctype, row, at, since, key) -> tuple:
     return counted, counted or doctype == ENTRY and masters.voiding_here(row, key)
 
 
-def _governed(company, rows) -> list:
-    """账本管着结存的那几行：同 `masters._stock` 会对齐的货与仓。"""
+def _governed(company, rows) -> tuple:
+    """账本管着结存的那几行（同 `masters._stock` 会对齐的货与仓），与 ``{货: 没写进账本的变动记在哪一条上}``：同码几条的记在用着的、先建的那条；
+    让出编码的说不准（要看读回的资料还是不是它），记 ``None``。"""
     from pearnly_erp_portal.express import masters
 
     products, places = {row.product for row in rows}, {row.warehouse for row in rows}
     diffs = frappe.db.get_value(masters.COMPANY, company, "express_stock_diffs")
     skipped = {row.get("code") for row in json.loads(diffs or "[]")}
-    linked = {row.name for filters in (masters._kept_products(company), masters._given_way(company), masters._uncoded(company))
-              for row in frappe.get_all(masters.PRODUCT, filters={**filters, "name": ["in", sorted(products)]}, fields=["name", "express_code"], limit_page_length=0)  # bounded: 一张单的货 # loop-query: 固定三种
-              if not row.express_code or row.express_code not in skipped}
+    named = {"name": ["in", sorted(products)]}
+    kept_ones = masters._kept_products(company)
+    mine = {row.name: row.express_code for row in frappe.get_all(masters.PRODUCT, filters={**kept_ones, **named}, fields=["name", "express_code"], limit_page_length=0)  # bounded: 一张单的货
+            if row.express_code not in skipped}
+    homes = masters._homes(frappe.get_all(masters.PRODUCT, filters={**kept_ones, "express_code": ["in", sorted(set(mine.values()))]},  # bounded: 一张单的货，同码的几条
+                                          fields=["name", "express_code", "is_active"], order_by="creation asc, name asc", limit_page_length=0)) if mine else {}
+    home = {name: homes.get(code) for name, code in mine.items()}
+    for filters, own in ((masters._uncoded(company), True), (masters._given_way(company), False)):
+        for name in frappe.get_all(masters.PRODUCT, filters={**filters, **named}, pluck="name", limit_page_length=0):  # bounded: 一张单的货 # loop-query: 固定两种
+            home.setdefault(name, name if own else None)
     here = {"company": company, "is_active": 1, "express_code": ["is", "set"], "name": ["in", sorted(places)]}
     held = set(frappe.get_all(masters.WAREHOUSE, filters=here, pluck="name", limit_page_length=0))  # bounded: 一张单的仓
-    return [row for row in rows if row.product in linked and row.warehouse in held]
+    return [row for row in rows if row.product in home and row.warehouse in held], home
 
 
 @contextlib.contextmanager
@@ -111,22 +121,44 @@ def kept(doctype, name, voided=False):
     yield
     if not since:
         return
-    after, key = _state(doctype, name), book_switch.last_landed(company)
+    after, key = _state(doctype, name), masters.voiding_book(company, book_switch.last_landed(company))
     was_void = before.get("status") == "void" and not voided and _voided_since(name, since)
-    changes = {}
-    for row in _governed(company, _moves(doctype, name)):
-        (had, had_void), (has, has_void) = (_counted(doctype, state, row.creation, since, key) for state in (before, after))
-        times = has - had + (1 - has_void if voided else had_void - has_void if was_void else 0)
+    synced = frappe.utils.get_datetime(frappe.db.get_value(masters.COMPANY, company, "express_synced_at"))
+    rows, home = _governed(company, _moves(doctype, name))
+    changes, elsewhere = {}, False
+
+    def change(product, place, times, qty):
         if times:
-            place = (row.product, row.warehouse)
-            changes[place] = changes.get(place, Decimal(0)) + times * contracts.d(row.qty_base)
-    tag = VOID if voided else SETTLED
+            changes[product, place] = changes.get((product, place), Decimal(0)) + times * contracts.d(qty)
+
+    for row in rows:
+        (had, had_void), (has, has_void) = (_counted(doctype, state, row.creation, since, key) for state in (before, after))
+        owed = has - had + (-has_void if voided else had_void - has_void if was_void else 0)   # 没写进账本的变动 Δ
+        moved, place = -1 if voided else 0, home[row.product]                                  # 流水动的 M
+        if place == row.product or frappe.utils.get_datetime(row.creation) > synced:   # 还没对齐过的，变动与流水都还在它自己身上
+            change(row.product, row.warehouse, owed - moved, row.qty_base)
+        else:   # 上次对齐已把它清成 0、变动记在同码的那一条上
+            change(row.product, row.warehouse, -moved, row.qty_base)
+            if place:
+                change(place, row.warehouse, owed, row.qty_base)
+        elsewhere = elsewhere or place != row.product
     for (product, warehouse), qty in sorted(changes.items()):   # 货按同一个次序上锁（同 `stock.lock_products`）
         if qty:
-            mark = hashlib.sha1("|".join((doctype, name, product, warehouse)).encode()).hexdigest()
-            masters.adjust(company, product, warehouse, qty, f"{masters.SYNC_REASON}:{tag}:{mark}")  # loop-query: 一张单的货 × 仓，同逐行冲销
-    if changes or doctype != SALE and contracts.landed(after.get("ledger_state"), after.get("ledger_reason"), after.get("ledger_docnum")):
+            masters.adjust(company, product, warehouse, qty, _mark(doctype, name, product, warehouse, voided))  # loop-query: 一张单的货 × 仓，同逐行冲销
+    turned = voided or any(before.get(field) != after.get(field) for field in ("ledger_state", "ledger_reason", "ledger_void_state"))
+    if changes or elsewhere or turned and contracts.landed(after.get("ledger_state"), after.get("ledger_reason"), after.get("ledger_docnum")):
         read_again(company)
+
+
+def _mark(doctype, name, product, warehouse, voided) -> str:
+    """幂等键。一张单只作废一次；别的变化可以再来（答没有入账 → 重推又不明 → 答已入账），带上这是第几次。同一次整笔重来，前面那次已回滚，数出来还是它。"""
+    from pearnly_erp_portal.express import masters
+
+    digest = hashlib.sha1("|".join((doctype, name, product, warehouse)).encode()).hexdigest()
+    mark = f"{masters.SYNC_REASON}:{VOID if voided else SETTLED}:{digest}"
+    if voided:
+        return mark
+    return f"{mark}:{len(frappe.get_all(masters.stock.MOVEMENT, filters={'client_uuid': ['like', mark + ':%']}, pluck='name', limit_page_length=0)) + 1}"  # bounded: 这张单这件货补过几次
 
 
 def read_again(company) -> None:

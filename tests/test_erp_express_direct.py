@@ -5409,6 +5409,8 @@ class StockAlignment(MasterSync):
                 return [types.SimpleNamespace(**dict(zip(keys, k)), qty=v) for k, v in out.items()]
             if doctype == "ERP Stock Entry" and filters.get("ref_type") == "count":
                 return [entry for count in filters["ref_id"][1] for entry in count_entries[count]]
+            if doctype == "ERP Warehouse":
+                return ["W1"]
             names = []
             for name, state, void_state, *queued in docs[doctype]:
                 row = {"name": name, "ledger_queued_at": queued[0] if queued else None, "ledger_state": state or "", "ledger_void_state": void_state or "",

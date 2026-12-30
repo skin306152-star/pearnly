@@ -41,9 +41,9 @@ NONE = "没排"
 class State:
     """``wrote``：这一本写成过没有（yes / no / unknown / other = 写进了别的那本）；``void``：作废后走不到的原因。"""
 
-    def __init__(self, key, state, reason="", *, wrote="no", only=None, led=LEDGERS, docnum="", other=False, void_state=None, void="", novoid="", nolink=False):
+    def __init__(self, key, state, reason="", *, wrote="no", only=None, led=LEDGERS, docnum="", other=False, void_state=None, void="", novoid="", nolink=False, before_switch=False):
         self.key, self.state, self.reason, self.wrote, self.only, self.led, self.docnum = key, state, reason, wrote, only, led, docnum
-        self.other, self.void_state, self.void, self.novoid, self.nolink = other, void_state, void, novoid, nolink
+        self.other, self.void_state, self.void, self.novoid, self.nolink, self.before_switch = other, void_state, void, novoid, nolink, before_switch
 
 
 EXPRESS_ONLY, MRERP_ONLY = ("Express",), ("MR.ERP",)
@@ -75,6 +75,10 @@ for _key, _state, _reason, _other in (("已写入", "written", "", False), ("对
         STATES.append(State(f"{_key}·{_step}", _state, _reason, docnum="N1", other=_other, wrote="other" if _other else "yes", only=("stock",), led=_led,
                             void_state=_void_state, novoid="只有 ERP 已作废才有作废栏"))
 STATES.append(State(f"已写入·没单号·{VOID_STOPPED}", "written", wrote="yes", only=("stock",), void_state="held", novoid="只有 ERP 已作废才有作废栏"))
+# 公司改接 MR.ERP 以前写进 Express 的，之后才在 ERP 作废：Express 那边照样排作废，和 MR.ERP 的账本无关
+for _step, _void_state in ((VOIDING, "queued"), (VOID_STOPPED, "held"), (VOID_DONE, "voided")):
+    STATES.append(State(f"改接前写进 Express·{_step}", "written", docnum="N1", wrote="other", only=("stock",), led=MRERP_ONLY, void_state=_void_state,
+                        novoid="只有 ERP 已作废才有作废栏", before_switch=True))
 BY_KEY = {state.key: state for state in STATES}
 
 
@@ -91,6 +95,8 @@ def unreachable(name, led, state, void, inside, time) -> str:
         return "" if time == "接上后" else "没有接上时刻，不分前后"
     if led == "MR.ERP" and time == "接上那一刻":
         return "MR.ERP 的接上时刻在选账套时记，早于之后建的单"
+    if state.before_switch and time in LATE_TIMES:
+        return "写进 Express 的时候还没接 MR.ERP"
     if not void and time == "单在接上前、作废在后":
         return "没作废，不分作废时刻"
     if family == "till" and state.key != NONE:
@@ -120,7 +126,7 @@ def unreachable(name, led, state, void, inside, time) -> str:
         return "断开清空接上时刻，再接上的一定更晚"
     if led == "Express" and time not in LATE_TIMES and state.key in ("停下待处理", "撤回", "人核对后没入账", "排队·要写进另一本"):
         return "断开时标成「已断开」"
-    if inside and state.key.endswith(VOID_DONE):
+    if inside and state.key.endswith(VOID_DONE) and not state.before_switch:
         return "Express 作废过的单不能恢复，只能另录"
     return ""
 

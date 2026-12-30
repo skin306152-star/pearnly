@@ -391,11 +391,18 @@ def _vat_missing(doctype, row) -> bool:
 def mark_handled(doctype, name, reason=None):
     """人在 Express 里手工处理好了这张收银日汇总 / 退货单：标「已在 Express 手工处理」，不再写；撤掉还挂着的写账件。库存对齐把它
     当作已写进 Express（`masters.WRITTEN_STATES`）。"""
-    row = _document(doctype, name, write=True)
-    _require_enabled(row)
+    from pearnly_core.transaction import conflicts
+
+    _require_enabled(_document(doctype, name, write=True))
     reason = " ".join(str(reason or "").split())[:500]
     if not reason:
         frappe.throw(_("Reason"), frappe.MandatoryError)
+    frappe.db.commit()  # 只读过：结束读视图，撞上收银、同步的锁整笔重来（同 :func:`withdraw`）
+    return conflicts.attempt(_mark_handled, doctype, name, reason, busy=True)
+
+
+def _mark_handled(doctype, name, reason):
+    row = _document(doctype, name, write=True)
     job = jobs.find_by_name(row.ledger_job) if row.ledger_job else None
     if not _pos_stuck(doctype, row, job):
         return _late(doctype, name)
@@ -671,7 +678,10 @@ def resolve_unknown(doctype, name, entered, docnum=None):
         frappe.throw(_("Not permitted"), frappe.PermissionError)
     if doc_ledger(row) != LEDGER_MRERP:
         return _resolve_express(doctype, name, row, found, docnum)
-    if not _mrerp_unknown(row) or not mrerp_push.resolve_unknown(doctype, name, found, docnum):
+    from pearnly_core.transaction import conflicts
+
+    frappe.db.commit()  # 同 :func:`_resolve_express`
+    if not _mrerp_unknown(row) or not conflicts.attempt(mrerp_push.resolve_unknown, doctype, name, found, docnum, busy=True):
         return _late(doctype, name)  # 别人先核过了、系统自己找到了
     return _view(doctype, _document(doctype, name))
 

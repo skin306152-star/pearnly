@@ -1429,10 +1429,14 @@ def _void_changed(view):
     status = view.get("status")
     waits = status in ("queued", "leased") and view.get("outlet") != unknown_rules.ASK  # 原来那台核不了、要问人的不说录入中（同 :func:`_state`）
     state = VOIDED if status == "success" else contracts.QUEUED if waits else contracts.HELD
-    _set(doctype, name, {"ledger_void_state": state, "ledger_void_job": view.get("job"),
-                         "ledger_void_reason": "" if state != contracts.HELD else str(view.get("reason") or "")[:500]})
-    if state != contracts.QUEUED:
-        stock_keep.read_again(company_of(doctype, name))   # 做成了账本里没有它，没做成的结存跟着账本：都读一次
+    values = {"ledger_void_state": state, "ledger_void_job": view.get("job"),
+              "ledger_void_reason": "" if state != contracts.HELD else str(view.get("reason") or "")[:500]}
+    if state == VOIDED:
+        _set(doctype, name, values)
+        stock_keep.read_again(company_of(doctype, name))   # 账本变了、还没读回：读回来再对齐
+        return
+    with stock_keep.kept(doctype, name):   # 没做成、又排上去：账本没变，结存当场跟着账本 / 扣掉冲销
+        _set(doctype, name, values)
 
 
 def _state(view):

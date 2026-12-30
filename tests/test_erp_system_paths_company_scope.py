@@ -22,7 +22,7 @@ SESSION_SCOPED = {"document_company": 1, "allowed_companies": 0, "active_company
 HOOK_KEYS = ("after_install", "after_migrate", "scheduler_events", "pearnly_cc_desktop", "pearnly_tenant_ready",
              "pearnly_ocr_handlers", "pearnly_ocr_failure_handlers")
 SAFE_EDGES = {
-    ("express.masters._stock", "inventory.stock.apply_movement"):
+    ("express.masters.adjust", "inventory.stock.apply_movement"):
         "传 system=True：公司按数据核（仓库属于这家公司），不走 _movement_company / company_of",
     ("express.push.requeue_unmapped", "inventory.warehouses.names_of"):
         "公司总是给了（同步那家），names_of 只在没给公司时才取当前公司",
@@ -142,7 +142,7 @@ class SystemPathsCompanyScope(unittest.TestCase):
 
     def test_the_express_stock_sync_posts_as_a_system_path(self):
         tree = ast.parse((APP / "express/masters.py").read_text(encoding="utf-8"))
-        fn = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "_stock")
+        fn = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "adjust")
         calls = [node for node in ast.walk(fn) if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                  and node.func.attr == "apply_movement"]
         self.assertTrue(calls)

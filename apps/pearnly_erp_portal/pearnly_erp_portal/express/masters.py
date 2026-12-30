@@ -25,6 +25,7 @@ ERP 单写进 Express 后一次（`push.job_changed`）、管理员在公司页�
 每次同步的结果记在公司上（``express_sync_state`` / ``express_sync_note``，公司页显示），失败另记 Error Log；手动发起的做完
 推给发起人（:data:`EVENT`）。电脑离线 / 还没读完：这次什么都不改，下次再来。
 """
+import contextlib
 from datetime import timedelta
 from decimal import Decimal
 import gzip
@@ -62,6 +63,7 @@ LAND_LIMIT = 3600   # 落库的上限（秒）：大账套首次落库的实测�
 EXPRESS, MRERP = contracts.LEDGER_EXPRESS, "mrerp"
 LEDGERS = (EXPRESS, MRERP)
 ORIGINS = {EXPRESS: "express", MRERP: "mrerp"}
+ROW_POINT = "erp_masters_row"  # 每条记录一个回滚点（:func:`_whole`）
 COMMIT_EVERY = 500  # 落库每改这么多条提交一次（任务中途出错，已落的不丢；再同步一次幂等补齐）
 # 新建仓、库存对齐流水都要从全站共用的编号计数器取号（`format:XXX-{#####}` 共用 `tabSeries` 里 '' 那一行，`bulk.SERIES_KEY`），
 # 这一行的锁到提交才放。以前一路到 `apply()` 末尾才提交，大账套首次同步时全站建单等满 50 秒报 1205（12-02 生产 CO-198854 引导调拨；
@@ -826,12 +828,30 @@ def _written():
     return 1
 
 
+@contextlib.contextmanager
+def _whole(title, failed=None):
+    """一条记录要么整条落下、要么一点不留：框架先写主表再写子表、后续动作，库存先写流水再写结存，中途报错只吞掉的话写了一半的照样提交（D-275）。
+    错误记日志、退到这一条之前，不挡后面的；``failed(error)`` 给调用方记账。死锁、等锁超时不是 ValidationError，照旧抛出：死锁时库已回滚整笔，
+    回滚点也没了，不能当成只退了这一条。分段提交（`Segments`）会清掉回滚点，要放在这一段之后。"""
+    frappe.db.savepoint(ROW_POINT)
+    try:
+        yield
+    except frappe.ValidationError as error:
+        trace = frappe.get_traceback()[-1500:]
+        frappe.db.rollback(save_point=ROW_POINT)
+        frappe.clear_messages()
+        frappe.log_error(title=title, message=trace)
+        if failed is not None:
+            failed(error)
+
+
 def _upsert(doctype, name, values, current=None):
     """有就只改不一样的字段，没有就建。回 1 表示改了 / 建了。单行出错只记日志，不挡整次同步。
     ``current``：预先一次取出的这一行现有值（:func:`_mine`），一样就直接跳过，不读出整份文档。"""
     if name and current is not None and not _differs(current, values):
         return 0
-    try:
+    saved = False
+    with _whole("ERP Express master sync row failed"):
         if name:
             doc = frappe.get_doc(doctype, name)
             diff = {key: value for key, value in values.items() if key != "units" and _same(doc.get(key)) != _same(value)}
@@ -844,20 +864,17 @@ def _upsert(doctype, name, values, current=None):
             doc.update({key: value for key, value in diff.items() if key != "units"})
             doc.flags.express_sync = True
             doc.save(ignore_permissions=True)
-            return _written()
-        record = {key: value for key, value in values.items() if key != "units"}
-        if doctype == PRODUCT:
-            record["origin"] = ORIGINS.get(record.get("ledger"), "express")  # 商品来由（用户 10-26 / 10-29）：账本主档同步建的
-        doc = frappe.get_doc({"doctype": doctype, **record})
-        for row in values.get("units") or []:
-            doc.append("units", {"unit_name": row["unit_name"], "factor_to_base": float(row["factor"])})
-        doc.flags.express_sync = True
-        doc.insert(ignore_permissions=True)
-        return _written()
-    except frappe.ValidationError:
-        frappe.clear_messages()
-        frappe.log_error(title="ERP Express master sync row failed", message=frappe.get_traceback()[-1500:])
-        return 0
+        else:
+            record = {key: value for key, value in values.items() if key != "units"}
+            if doctype == PRODUCT:
+                record["origin"] = ORIGINS.get(record.get("ledger"), "express")  # 商品来由（用户 10-26 / 10-29）：账本主档同步建的
+            doc = frappe.get_doc({"doctype": doctype, **record})
+            for row in values.get("units") or []:
+                doc.append("units", {"unit_name": row["unit_name"], "factor_to_base": float(row["factor"])})
+            doc.flags.express_sync = True
+            doc.insert(ignore_permissions=True)
+        saved = True
+    return _written() if saved else 0
 
 
 def _insert_new(doctype, records):
@@ -1262,13 +1279,11 @@ def _claim_locked(doctype, company, book, values, code):
     for row in values.get("units") or []:
         doc.append("units", {"unit_name": row["unit_name"], "factor_to_base": float(row["factor"])})
     doc.flags.express_sync = True
-    try:
+    made = None
+    with _whole("ERP Express master claim failed"):
         doc.insert(ignore_permissions=True)
-    except frappe.ValidationError:
-        frappe.clear_messages()
-        frappe.log_error(title="ERP Express master claim failed", message=frappe.get_traceback()[-1500:])
-        return None
-    return doc.name
+        made = doc.name
+    return made
 
 
 def _recorded_for(doctype, company, book, values, code) -> str | None:
@@ -1488,8 +1503,16 @@ def unwritten_state(row) -> bool:
     return row.get("ledger_state") in contracts.PENDING_STATES and not contracts.landed(row.get("ledger_state"), row.get("ledger_reason"), row.get("ledger_docnum"))
 
 
+def voiding_book(company, book_key):
+    """系统作废只有 Express 有：公司现在接的是 Express 才回现用那本的键（空 = 没记过），改接了 MR.ERP 的回 ``None``。"""
+    return book_key if push.linked_at(company) else None
+
+
 def voiding_here(row, book_key) -> bool:
-    """系统正在这一本里排队作废的出入库单。``book_key``：现用的那本（空 = 没记过，当成就是这本）；写在另一本的，作废不动这一本。"""
+    """系统正在现用这一本里排队作废的出入库单。``book_key``：:func:`voiding_book`（空 = 没记过，当成就是这本；``None`` = 现在不接 Express）；
+    写在另一本、或公司改接 MR.ERP 以前写进 Express 的，作废不动现用的账本。"""
+    if book_key is None:
+        return False
     return row.get("ledger_void_state") == contracts.QUEUED and contracts.landed(row.get("ledger_state"), row.get("ledger_reason"), row.get("ledger_docnum")) \
         and (not book_key or (row.get("ledger_book") or book_key) == book_key)
 
@@ -1508,6 +1531,7 @@ def _pending(company, products, warehouses, others=None, book_key=""):
     - 其余来源（手工调整等，从不写进 Express）：接上之后的照算；同步调整本身、期初不算。
     没接上（没有接上时刻）的公司不叠加。原来出入库 / 盘点 / 小票接上前的单也永久叠加、采购 / 销售 / 期初却被覆盖，口径不一。"""
     since = since_of(company)
+    book_key = voiding_book(company, book_key)
     code_of = {**(others or {}), **{name: code for code, name in products.items()}}   # ``others``：同码的另外几条 ``{档名: 编码}``，它们身上没写的单也算在这个编码上
     loc_of = {name: code for code, name in warehouses.items()}
     if not code_of or not loc_of or not since:
@@ -1532,8 +1556,9 @@ def _pending(company, products, warehouses, others=None, book_key=""):
                               fields=["ref_id", "product", "warehouse", {"SUM": "qty_base", "as": "qty"}],
                               group_by="ref_id, product, warehouse", order_by="", limit_page_length=0)
 
-    mine = {"Purchase Document": {"company": company}, "ERP Sales Document": {"company": company},
-            STOCK_ENTRY: {"warehouse": ["in", list(loc_of)]}, STOCK_COUNT: {"warehouse": ["in", list(loc_of)]}}
+    # 出入库单 / 盘点按这家公司的全部仓找：单头的仓没有编码、行上的仓有编码的也要算（流水再按有编码的仓取）
+    here = {"warehouse": ["in", frappe.get_all(WAREHOUSE, filters={"company": company}, pluck="name", limit_page_length=0) or [""]]}  # bounded: 一家公司的仓
+    mine = {"Purchase Document": {"company": company}, "ERP Sales Document": {"company": company}, STOCK_ENTRY: here, STOCK_COUNT: here}
     counted = set()   # 原单已叠加的：它们的冲销才跟着算
 
     def overlay(ref_type, names, ever):
@@ -1619,6 +1644,15 @@ def _kept_products(company) -> dict:
     return {"express_company": company, "express_code": ["is", "set"], "express_stock": 1}
 
 
+def _homes(rows) -> dict:
+    """``{编码: 结存记在哪一条上}``：同码几条的（退过旧版留下的，D-260）记在用着的、先建的那条，同落库认档（:func:`_mine`）；其余的清成 0。
+    ``rows`` 按先建的在前。"""
+    homes = {}
+    for row in sorted(rows, key=lambda item: not item.is_active):
+        homes.setdefault(row.express_code, row.name)
+    return homes
+
+
 def _given_way(company) -> dict:
     """换了现用账套、编码让给别的物料而停用的那几件（:func:`_products`，D-260）。"""
     from pearnly_erp_portal.masters import access as master_access
@@ -1654,9 +1688,7 @@ def _stock(company, warehouses, stock_rows, differences=None, left=(), landing=N
         return 0
     rows = frappe.get_all(PRODUCT, filters=_kept_products(company),
                           fields=["name", "express_code", "is_active"], order_by="creation asc, name asc", limit_page_length=0)
-    products = {}   # 同码几条的（退过旧版留下的，D-260）：结存记在用着的、先建的那条上，同落库认档（:func:`_mine`）；其余的清成 0
-    for row in sorted(rows, key=lambda item: not item.is_active):
-        products.setdefault(row.express_code, row.name)
+    products = _homes(rows)
     # 往另一本写票用到、在这本里没有编码的：这本里没有它，结存只剩没写进账本的单（各给一个只在这里用的编码），写进去就清成 0
     uncoded = {row.name for row in frappe.get_all(PRODUCT, filters=_uncoded(company), fields=["name"], limit_page_length=0)} - {row.name for row in rows}  # bounded: 撞了编码、又往另一本写过票的那几件
     products.update({"\0" + name: name for name in uncoded})
@@ -1683,6 +1715,7 @@ def _stock(company, warehouses, stock_rows, differences=None, left=(), landing=N
         if key[0] in linked and key not in wanted:
             wanted[key] = Decimal(0)  # Express 里这个仓已经没有了
     wanted = {key: qty for key, qty in wanted.items() if key[0] not in skipped}
+    from pearnly_core.transaction import conflicts
     from pearnly_core.transaction.segments import Segments
 
     stamp = now_datetime().strftime("%Y%m%d%H%M%S")
@@ -1690,15 +1723,21 @@ def _stock(company, warehouses, stock_rows, differences=None, left=(), landing=N
     # 一笔流水一个号 + 一行结存锁：分段提交（满 STOCK_COMMIT_EVERY 笔或拿锁满 0.5 秒）。可重入：按「目标 − 当前结存」算差，中途失败
     # 已对齐的段留着，下一次同步只补剩下的（`client_uuid` 带本次时刻，不靠它防重）
     segment = Segments(rows=STOCK_COMMIT_EVERY)
+
+    def missed(error):
+        """别处刚改过这件货的结存，这一笔没记：落完再读一轮，下一轮按新的结存补（Express；MR.ERP 等每小时那次）。"""
+        if conflicts.is_conflict(error):
+            frappe.cache.set_value(DIRTY_KEY + company, 1, expires_in_sec=JOB_WAIT + LAND_LIMIT)
+
     for (product, warehouse), qty in wanted.items():
         delta = qty - current.get((product, warehouse), Decimal(0))
         if abs(delta) <= TOL:
             continue
-        try:
+        done = []
+        with _whole("ERP Express stock sync failed", missed):
             adjust(company, product, warehouse, delta, f"{SYNC_REASON}:{stamp}:{product}:{warehouse}")
+            done.append(1)
+        if done:
             moved += 1
-            segment.advance()
-        except frappe.ValidationError:
-            frappe.clear_messages()
-            frappe.log_error(title="ERP Express stock sync failed", message=frappe.get_traceback()[-1500:])
+            segment.advance()   # 提交放在回滚点之外
     return moved

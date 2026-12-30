@@ -316,7 +316,7 @@ class LockedReadsStay(unittest.TestCase):
     """B ③ 改成加锁读的几处：去掉 ``for_update`` 就失败（两连接实证在实验栈，见文件头）。"""
 
     CASES = (
-        ("pearnly_erp_portal/pearnly_erp_portal/express/push.py", "void", "frappe.db.get_value"),
+        ("pearnly_erp_portal/pearnly_erp_portal/express/push.py", "_void", "frappe.db.get_value"),
         ("pearnly_cowork/pearnly_cowork/history/push_state.py", "withdrawn", "frappe.db.get_value"),
         ("pearnly_cowork/pearnly_cowork/history/push_state.py", "retarget", "frappe.db.get_value"),
         ("pearnly_core/pearnly_core/express_operator/listed.py", "remember", "frappe.db.get_value"),
@@ -362,7 +362,7 @@ class VoidEntries(unittest.TestCase):
         source = " ".join(ast.unparse(self.function("express/push.py", "_cancel_unwritten")).lower().split())
         self.assertIn("for update", source)
         self.assertIn("source_doctype = %s and source_name = %s", source)
-        self.assertIn("_cancel_unwritten(doctype, name)", ast.unparse(self.function("express/push.py", "void")))
+        self.assertIn("_cancel_unwritten(doctype, name)", ast.unparse(self.function("express/push.py", "_void")))
 
     def test_claim_time_check_and_send_recheck_see_a_fresh_void(self):
         self.assertIn("for_update=True", ast.unparse(self.function("express/push.py", "still_wanted")))

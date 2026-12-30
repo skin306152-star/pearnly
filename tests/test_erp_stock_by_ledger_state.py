@@ -4,6 +4,7 @@
 """
 import contextlib
 from decimal import Decimal as D
+import importlib
 import json
 import sqlite3
 import sys
@@ -45,6 +46,11 @@ class Sim(base.PushModule):
         self.patch(masters.stock, "apply_movement", self.apply)
         self.patch(self.push, "_set", lambda doctype, name, values: self.table(doctype)[name].update(values))
         self.patch(stock_keep, "read_again", self.reads.append)
+        self.patch(frappe, "clear_messages", lambda: None)
+        self.patch(frappe, "get_traceback", lambda: "")
+        self.logged = []
+        self.patch(frappe, "log_error", lambda **k: self.logged.append(k["title"]))
+        self.patch(frappe, "cache", mock.Mock())
         self.patch(self.push, "ref", lambda name, creation: name)
         self.patch(self.push, "_follow_up", lambda *a: None)
 
@@ -130,8 +136,8 @@ class Sim(base.PushModule):
             self.table("ERP Product")[product] = {"name": product, "express_code": code, "express_company": CO, "express_stock": 1, "is_active": 1}
         for place, code in PLACES.items():
             self.table("ERP Warehouse")[place] = {"name": place, "company": CO, "express_code": code, "is_active": 1}
-        if express:
-            self.table("DefaultValue")["L"] = {"name": "L", "parent": "__global", "defkey": f"erp_express_landed:{CO}", "defvalue": T.BOOK}
+        # 接 MR.ERP 的：以前落过 Express 的记成「说不清哪本」（`book_switch.note_other_ledger`）
+        self.table("DefaultValue")["L"] = {"name": "L", "parent": "__global", "defkey": f"erp_express_landed:{CO}", "defvalue": T.BOOK if express else "-"}
         for product in CODES:
             for place in PLACES:
                 self.move("express_sync", None, product, place, OPEN, T.T0)
@@ -142,9 +148,9 @@ class Sim(base.PushModule):
         moved, queued, voided = T.TIMES[time]
         express = self.led == "Express"
         row = {"name": "A", "company": CO, "warehouse": "W", "creation": moved, "owner": "a@x", "status": "void" if void else "submitted", "ledger_state": state.state,
-               "ledger_reason": state.reason if express else T.MRERP_REASON.get(state.reason, state.reason), "ledger_docnum": state.docnum,
+               "ledger_reason": state.reason if express or state.before_switch else T.MRERP_REASON.get(state.reason, state.reason), "ledger_docnum": state.docnum,
                "ledger_queued_at": queued if state.state and express else None, "ledger_void_state": state.void_state, "ledger_void_job": None,
-               "ledger_job": None, "ledger_book": T.OTHER_BOOK if state.other else T.BOOK, "ledger_target": "express" if express else "mrerp"}
+               "ledger_job": None, "ledger_book": T.OTHER_BOOK if state.other else T.BOOK, "ledger_target": "express" if express or state.before_switch else "mrerp"}
         source = "A"
         if family in ("till", "pos"):
             source = "R1"
@@ -389,6 +395,92 @@ class TheMoment(Sim):
                         self.assertTrue(self.push.resolve_unknown(doctype, "A", entered))
                     self.assertEqual((self.copies(lines), self.align(lines, ledger)), (after, 0))
 
+    def test_asked_and_answered_twice(self):
+        """迟到写成 → 答没有入账 → 重推又不明 → 答已入账：每次状态变化各补各的，同一次重来只补一次。"""
+        self.fresh("MR.ERP")
+        _source, lines = self.put("采购", T.BY_KEY["迟到写成·单据已改过"])
+        self.align(lines, 0)   # 账本里其实没有（人已删掉）
+        table = self.table(T.PURCHASE)["A"]
+        for values, ledger, want in (({"ledger_state": "held", "ledger_reason": "mrerp.confirmed_not_entered"}, 0, 1),
+                                     ({"ledger_state": "held", "ledger_reason": T.M_LOST}, 0, 1), ({"ledger_state": "written", "ledger_reason": ""}, 0, 0),
+                                     ({"ledger_state": "held", "ledger_reason": "mrerp.confirmed_not_entered"}, 0, 1), ({"ledger_state": "written", "ledger_reason": ""}, 0, 0)):
+            for again in (False, True):
+                with self.keep.kept(T.PURCHASE, "A"):
+                    table.update(values)
+                self.assertEqual((self.copies(lines), self.align(lines, ledger)), (want, 0), (values, again))
+
+    def test_a_void_that_stops_is_tried_again_and_stops_again(self):
+        """作废没做成（跟着账本）→ 重试（又扣掉）→ 还是没做成：账本一直没变，每次都当场对。"""
+        self.fresh()
+        _source, lines = self.put("入库单", T.BY_KEY["已写入·作废排队"], void=True)
+        self.align(lines, 1)
+        for status, want in (("manual", 1), ("queued", 0), ("leased", 0), ("manual", 1), ("manual", 1), ("queued", 0)):
+            reads = len(self.reads)
+            self.push._void_changed({"source_doctype": T.ENTRY, "source_name": "A", "job": "V", "status": status})
+            self.assertEqual((self.copies(lines), self.align(lines, 1)), (want, 0), status)
+            if status == "leased":
+                self.assertEqual(len(self.reads), reads)   # 状态没变，不为它读账本
+
+    def test_a_voided_ticket_whose_result_a_person_found(self):
+        """作废时结果不明、后来人答已入账、系统接着排作废：账本里有它，当场扣掉冲销。"""
+        self.fresh()
+        _source, lines = self.put("入库单", T.BY_KEY["结果不明"], void=True)
+        self.align(lines, 1)
+        with self.keep.kept(T.ENTRY, "A"):
+            self.table(T.ENTRY)["A"].update(ledger_state="written", ledger_reason="", ledger_void_state="queued")
+        self.assertEqual((self.copies(lines), self.align(lines, 1)), (0, 0))
+
+    def test_the_first_landing_of_mrerp_still_has_the_express_book_on_record(self):
+        """改接 MR.ERP 后第一次落库时，上次落的还记着 Express 那一本：Express 那边排着的作废照样不动 MR.ERP 的结存。"""
+        self.fresh("MR.ERP")
+        self.table("DefaultValue")["L"]["defvalue"] = T.BOOK
+        source, lines = self.put("入库单", T.State("x", "written", docnum="N1", before_switch=True), "单在接上前、作废在后")
+        self.align(lines, 0)
+        self.void("入库单", source, lines)
+        self.assertEqual((self.table(T.ENTRY)["A"]["ledger_void_state"], self.copies(lines), self.align(lines, 0), self.copies(lines)), ("queued", 0, 0, 0))
+
+    def test_the_place_on_the_head_has_no_code(self):
+        """单头的仓没有编码、行上的仓有编码的出入库单：没写进去的照样叠加，排队作废的照样扣。"""
+        for state, ledger, want in ((T.BY_KEY["排队"], 0, 1), (T.BY_KEY["已写入·作废排队"], 1, 0)):
+            self.fresh()
+            self.table("ERP Warehouse")["H"] = {"name": "H", "company": CO, "express_code": None, "is_active": 1}
+            source, lines = self.put("入库单", state, void=bool(state.void_state))
+            self.table(T.ENTRY)["A"]["warehouse"] = "H"
+            self.align(lines, ledger)
+            self.assertEqual(self.copies(lines), want)
+            if not state.void_state:
+                self.void("入库单", source, lines)
+                self.assertEqual((self.copies(lines), self.align(lines, 0)), (0, 0))
+
+    def test_a_ticket_on_the_other_item_of_the_same_code(self):
+        """同码停用的那条、让出编码的那条身上的单作废：各自该平的当场平，并排一次读账本。"""
+        for given_way in (False, True):
+            for since_landing in (False, True):
+                for state in ("排队", "已写入"):
+                    with self.subTest(given_way=given_way, since_landing=since_landing, state=state):
+                        self.fresh()
+                        self.table("ERP Product")["P2"] = {"name": "P2", "express_code": None if given_way else "C", "express_company": CO, "express_stock": 1, "is_active": 0,
+                                                           "express_claimed_from": "away:BK-OLD:C" if given_way else None}
+                        source, _lines = self.put("采购", T.BY_KEY[state])
+                        for row in self.table(MOVEMENT).values():
+                            if row["ref_id"] == "A" and row["product"] == "P":
+                                row["product"] = "P2"
+                        mine = [("P2" if product == "P" else product, place, qty) for product, place, qty in T.TWO]
+                        if not since_landing:   # 单在上次对齐之前：它身上的已清成 0
+                            self.table("ERP Company")[CO]["express_synced_at"] = T.T2 + "x"
+                            self.align(T.TWO, 0)
+                            self.assertEqual(self.balance()["P2", "W"], 0)
+                        self.void("采购", source, mine)
+                        self.assertEqual(self.reads, [CO])
+                        total = sum(qty for (product, _place), qty in self.balance().items() if product in ("P", "P2"))
+                        if not since_landing:
+                            self.assertEqual((self.align(T.TWO, 0), self.balance()["P2", "W"], total), (0, 0, 2 * OPEN))
+                        else:   # 单在上次对齐之后：变动与流水都还在它自己身上，没写进去的作废了正好抵消
+                            if state == "排队":
+                                self.assertEqual((self.balance()["P2", "W"], self.balance()["P", "W"]), (0, OPEN))
+                            self.align(T.TWO, 0)
+                        self.assertEqual((self.balance()["P2", "W"], self.balance()["P", "W"]), (0, OPEN))
+
     def test_the_same_answer_for_mrerp(self):
         from pearnly_erp_portal.mrerp import masters as mrerp_masters, push as mrerp_push
         self.fresh("MR.ERP")
@@ -453,14 +545,14 @@ class TheReceipt(Sim):
         """系统作废的出入库单：Express 已作废、回执没到时读过一次账本（少一份）。没做成的跟着账本。"""
         for key in ("已写入", "对不上", "迟到写成"):
             for name in ("入库单", "出库单", "调拨", "盘点生成的调整单"):
-                for status, ledger, before, after in (("success", 0, -1, 0), ("manual", 1, 0, 1)):
+                for status, ledger, before, moment, after in (("success", 0, -1, -1, 0), ("manual", 1, 0, 1, 1)):   # 没做成的账本没变：当场就对
                     with self.subTest(key=key, name=name, status=status):
                         self.fresh(), self.queued.clear()
                         _source, lines = self.put(name, T.BY_KEY[f"{key}·{T.VOIDING}"], void=True)
                         self.align(lines, ledger)
                         self.assertEqual(self.copies(lines), before)
                         self.receipt(T.ENTRY, status=status, request_key=self.push.stock_entry.VOID_REQUEST + "x")
-                        self.assertTrue(self.asked())
+                        self.assertEqual((self.copies(lines), self.asked()), (moment, True))
                         self.align(lines, ledger)
                         self.assertEqual(self.copies(lines), after)
 
@@ -512,8 +604,110 @@ class TheReceipt(Sim):
                 self.assertEqual(self.copies(lines), 0)
 
 
+class Stale(frappe.ValidationError):
+    pass
+
+
+class HalfWritten(Sim):
+    """流水先记、结存后存：存结存时撞上别处刚改过，这一笔整条退回，不留只有流水的一半（D-275）。"""
+
+    def test_a_movement_without_its_balance_is_taken_back(self):
+        self.fresh()
+        _source, lines = self.put("采购", T.BY_KEY["已写入"])
+        self.align(lines, 1)
+        real, fired = self.apply, []
+
+        def torn(**kw):
+            real(**kw)
+            if kw["product"] == "P" and not fired:
+                fired.append(1)
+                raise Stale("modified")
+        from pearnly_core.transaction import conflicts
+        with mock.patch.object(self.masters.stock, "apply_movement", torn), mock.patch.object(conflicts, "is_conflict", lambda error: isinstance(error, Stale)):
+            self.assertEqual(self.align(lines, 0), 1)   # Q 那一笔照记
+        self.assertEqual((self.balance()["P", "W"], self.balance()["Q", "X"], self.logged), (OPEN + 22, OPEN, ["ERP Express stock sync failed"]))
+        self.assertEqual(frappe.cache.set_value.call_args.args[:2], (self.masters.DIRTY_KEY + CO, 1))   # 落完再读一轮
+        self.align(lines, 0)
+        self.assertEqual(self.copies(lines), 0)
+
+    def test_a_deadlock_is_not_swallowed(self):
+        """死锁时库已经回滚了整笔，回滚点也没了：照旧抛给同步任务，不当成只退了这一笔。"""
+        self.fresh()
+        _source, lines = self.put("采购", T.BY_KEY["已写入"])
+        rolled = []
+        with mock.patch.object(self.masters.stock, "apply_movement", side_effect=frappe.QueryDeadlockError), mock.patch.object(frappe.db, "rollback", lambda **k: rolled.append(k)), \
+                self.assertRaises(frappe.QueryDeadlockError):
+            self.align(lines, 0)
+        self.assertEqual((rolled, self.logged), ([], []))
+
+    def test_a_master_row_is_not_left_half_made(self):
+        """主档新建：主表写了、子表报错，整条退回。"""
+        self.fresh()
+
+        class Doc:
+            flags = type("F", (), {})()
+
+            def append(self, *a):
+                pass
+
+            def insert(self, **k):
+                fake.STATE.db.table("ERP Product")["HALF"] = {"name": "HALF"}
+                raise Stale("units")
+        written = []
+        with mock.patch.object(frappe, "get_doc", lambda *a: Doc()), mock.patch.object(self.masters, "_written", lambda: written.append(1) or 1):
+            self.assertEqual(self.masters._upsert("ERP Product", None, {"units": [{"unit_name": "u", "factor": 1}]}), 0)
+        self.assertEqual(("HALF" in self.table("ERP Product"), written, self.logged), (False, [], ["ERP Express master sync row failed"]))
+
+
+class TriedAgain(Sim):
+    """标「已手工处理」、MR.ERP「已入账」撞上冲突：整笔重来，只补一次。"""
+
+    def once(self, real):
+        """第一次写完再撞冲突；重来时库退回原样。"""
+        tries = []
+
+        def call(*args, **kw):
+            tries.append(1)
+            if len(tries) > 1:
+                return real(*args, **kw)
+            before = fake.STATE.db.snapshot()
+            real(*args, **kw)
+            fake.STATE.db.tables = before
+            raise frappe.QueryDeadlockError
+        return tries, call
+
+    def test_both(self):
+        from pearnly_erp_portal.express import api
+        from pearnly_core.transaction import conflicts
+        common = [mock.patch.object(api, "_view", lambda *a: {}), mock.patch.object(frappe, "get_doc", lambda *a: mock.Mock()), mock.patch.object(conflicts.time, "sleep", lambda s: None),
+                  mock.patch.object(api, "_document", lambda doctype, name, **k: Row(self.table(doctype)["A"])), mock.patch.object(api, "_require_enabled", lambda row: None)]
+        for patcher in common:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.fresh()
+        _source, lines = self.put("收银日汇总", T.BY_KEY["停下待处理"])
+        self.align(lines, 1)
+        tries, call = self.once(api._mark_handled)
+        with mock.patch.object(api, "_mark_handled", call):
+            api.mark_handled(T.DAY, "A", reason="typed in")
+        self.assertEqual((len(tries), self.copies(lines), self.align(lines, 1)), (2, 1, 0))
+        self.fresh("MR.ERP")
+        _source, lines = self.put("采购", T.BY_KEY["结果不明"])
+        self.align(lines, 1)
+
+        def answer(doctype, name, entered, docnum=None):
+            with self.keep.kept(doctype, name):
+                self.table(doctype)[name].update(ledger_state="written", ledger_reason="")
+            return True
+        tries, call = self.once(answer)
+        with mock.patch.object(api, "_mrerp_unknown", lambda row: True), mock.patch.object(api, "doc_ledger", lambda row: api.LEDGER_MRERP), mock.patch.object(api.mrerp_push, "resolve_unknown", call):
+            api.resolve_unknown(T.PURCHASE, "A", "1")
+        self.assertEqual((len(tries), self.copies(lines), self.align(lines, 1)), (2, 1, 0))
+
+
 class ReadAgain(base.PushModule):
     def test_each_ledger_is_read_its_own_way(self):
+        importlib.import_module("pearnly_erp_portal.mrerp")
         from pearnly_erp_portal.express import stock_keep
         express, mrerp = mock.Mock(), mock.Mock()
         with mock.patch.dict(sys.modules, {"pearnly_erp_portal.express.masters": express, "pearnly_erp_portal.mrerp.masters": mrerp}), \
@@ -527,7 +721,7 @@ class ReadAgain(base.PushModule):
                 self.assertEqual((read.call_args_list, other.call_args_list), ([mock.call(CO)], []))
 
 
-for _case in (Table, TheMoment, TheReceipt, ReadAgain, Sim):   # 只借 PushModule 的准备
+for _case in (Table, TheMoment, TheReceipt, HalfWritten, TriedAgain, ReadAgain, Sim):   # 只借 PushModule 的准备
     for _name in [name for name in dir(base.PushModule) if name.startswith("test")]:
         setattr(_case, _name, None)
 
