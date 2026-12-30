@@ -48,7 +48,7 @@ def _config(book, data, company_name):
               # 物料单位、结存：按行问的两题用（12-22）；一批单一起判定时整份主档只整理一次
               "book_facts": book_facts(data)}
     # 选过的组已不在这份账套的合格名单里当没选过，写账规则照「没定组」重新定 / 问（`stock_groups.still_fit`，11-22）
-    group = stock_groups.still_fit(choices.chosen(company_name, choices.STOCK_GROUP, book["key"]),
+    group = stock_groups.still_fit(choices.chosen(company_name, choices.STOCK_GROUP, book["key"], book["key"]),
                                    config.get("reported_stock_acc_groups"))
     if group:
         config["stock_acccod"] = group
@@ -168,7 +168,7 @@ def book_group_needed(company_row, date, recorded=""):
 
 def party_needed(doc, company_row):
     """写进去被电脑以对方档为由拦下后，让人选的那一项（``kind = party``）：这份账套里同税号的对方档，没税号按名称相近的，
-    都没有就整张对方档表。选的值按公司记住（与写账规则问对方档同一个归类键），再准备时照选的写。读不到账套资料回 []。"""
+    都没有就整张对方档表。选的值按公司、这份账套记住（与写账规则问对方档同一个归类键），再准备时照选的写。读不到账套资料回 []。"""
     doc = contracts.checked(doc)
     picked = target.pick(company_row, doc["date"], conversation.wanted_for(company_row, doc.get(contracts.CONVERSATION_BOOK)))
     data = facts.load(picked["book"]["key"]) if picked.get("book") else None
@@ -283,10 +283,7 @@ def prepare(doc, company_row, ensure_masters):
         return {"hold": contracts.CHOICE + ":" + ",".join(dict.fromkeys(item["kind"] for item in asked)), "book": book,
                 "needed": question_context.with_context(asked, pages[0]["fields"], doc["direction"])}
     pages = _current_codes(pages, config)
-    labels = {}
-    answers = choices.remembered(company_row["name"], labels)
-    if book_codes.several(company_row):
-        answers = book_codes.remembered(company_row["name"], answers, labels, data)
+    answers = choices.remembered(company_row["name"], book["key"])   # 只认在这一本里答过的（12-29）
     own = _own_accounts(pages, config)   # 销项的服务行同样按自己的收入科目记
     trace = {}
     decision = choice_rules.resolve(pages[0]["fields"], direction=doc["direction"], posting_kind=None, config=config,
@@ -295,7 +292,7 @@ def prepare(doc, company_row, ensure_masters):
                                     fixed={"department": doc["department"]} if doc.get("department") else None,
                                     account_resolved=own and doc["direction"] == "purchase", receipts=_receipts(doc),
                                     refund=bool(doc.get("refund")),  # 收银退货单 SR：退货科目问一次、按公司记住
-                                    book=book["key"],  # 服务品进项税口径按这本账套 × 这家供应商问、记（ERP 按公司记，键带账套）
+                                    book=book["key"],  # 服务品进项税口径按这本账套 × 这家供应商问、记（ERP 按公司 × 账套记，键也带账套）
                                     guided=assistant_guided.active(),  # CC 对话里判定与写入都按引导卡口径（引导式录入第 1 期）
                                     line_asks=_line_asks(doc),
                                     trace=trace)
@@ -303,7 +300,7 @@ def prepare(doc, company_row, ensure_masters):
     side = "buyer" if doc["direction"] == "sales" else "seller"
     if len(choice_rules.several_party_rows(config, doc["direction"], pages[0]["fields"].get(f"{side}_tax"))) >= 2:
         try:
-            choices.forget_several(company_row["name"], config)  # 同税号几个档：旧的对方档记忆删掉（12-14）
+            choices.forget_several(company_row["name"], config, book["key"])  # 同税号几个档：旧的对方档记忆删掉（12-14）
         except Exception:  # noqa: BLE001 — 失败不挡这一张（判定本来就不用它们）
             frappe.log_error(title="ERP several parties cleanup failed", message=frappe.get_traceback()[-1500:])
             frappe.clear_messages()

@@ -126,16 +126,16 @@ def remember_picked_party(doctype, name) -> bool:
     没挂码都不记。"""
     from pearnly_erp_portal.masters.selection import several_by_tax
 
-    company, direction, fields = _face(doctype, name)
+    company, direction, fields, book = _face(doctype, name)
     code = str(fields.get("party_code") or "").strip()
     side, kind = ("buyer", "customer") if direction == "sales" else ("seller", "supplier")
     tax, name = fields.get(f"{side}_tax"), str(fields.get(f"{side}_name") or "")
     if not code or not (several_by_tax(kind, tax, company=company) or choice_rules.other_tax(tax, fields.get("party_code_tax"))
-                        or choices.chosen(company, "party", choice_rules.party_subject(direction, tax, fields.get(f"{side}_branch"), name))
+                        or choices.chosen(company, "party", choice_rules.party_subject(direction, tax, fields.get(f"{side}_branch"), name), book)
                         not in ("", code)):
         return False
     choices.remember(company, "party", choice_rules.party_document_subject(fields, direction), code,  # overwrite-ok: 人刚在表单里选的档就是这张票的答案，以它为准
-                     str(fields.get(f"{side}_name") or ""))
+                     str(fields.get(f"{side}_name") or ""), book=book)
     return True
 
 
@@ -144,56 +144,58 @@ def keep_attached_party(doctype, name) -> bool:
     税号改掉。同税号几个档的不补（12-14 起每张都要人选）；接过 MR.ERP 的公司不补（换过账本，编码可能已是另一家，要重新判）。回补记了没有。"""
     from pearnly_erp_portal.masters.selection import several_by_tax
 
-    company, direction, fields = _face(doctype, name)
+    company, direction, fields, book = _face(doctype, name)
     if not fields or frappe.db.get_value(COMPANY, company, "mrerp_connection"):
         return False
     side, kind = ("buyer", "customer") if direction == "sales" else ("seller", "supplier")
     if several_by_tax(kind, fields.get(f"{side}_tax"), company=company) \
-            or choices.chosen(company, "party", choice_rules.party_document_subject(fields, direction)):
+            or choices.chosen(company, "party", choice_rules.party_document_subject(fields, direction), book):
         return False
     return remember_picked_party(doctype, name)
 
 
 def _face(doctype, name) -> tuple:
-    """存下的发票类单据按写账准备看到的票面 ``(公司, 方向, fields)``；没接账本（Express、MR.ERP）、单据不合形状回空票面（记不下只是写账时再问一次，
+    """存下的发票类单据按写账准备看到的票面 ``(公司, 方向, fields, 写进哪一本)``（末一项是 `choices` 的 ``book``，`book_match.answer_key`）；没接账本（Express、MR.ERP）、单据不合形状回空票面（记不下只是写账时再问一次，
     不挡提交；不合形状的单写账准备另报原因）。"""
     company = frappe.db.get_value(doctype, name, "company") if doctype in (SALES, PURCHASE) else None
     if not enabled(company) and not mrerp_push.handles(company):
-        return company, "", {}
+        return company, "", {}, ""
     try:
         doc = contracts.checked(document(doctype, name))
     except Exception:  # noqa: BLE001 — 见上
         frappe.clear_messages()
-        return company, "", {}
-    return company, doc["direction"], contracts.pages(doc)[0]["fields"]
+        return company, "", {}, ""
+    from pearnly_erp_portal.express import book_match
+
+    return company, doc["direction"], contracts.pages(doc)[0]["fields"], book_match.answer_key(company, doc["date"], recorded=doc.get(contracts.CONVERSATION_BOOK) or "")
 
 
 def carry_party_answer(intake, doctype, name) -> bool:
     """收单提交成单据的那一刻（同一个事务、排写账之前）：LINE / CC 里答过的「同税号几个对方档选哪个」从收单的键转记到这张单自己的键上
     （票面税号、名称没改才是同一题）。提交前的答案按收单记（`operator.intake_payload`），单据按我方单号记。回转记了没有。"""
-    company, direction, fields = _face(doctype, name)
+    company, direction, fields, book = _face(doctype, name)
     if not fields:
         return False
-    value = choices.chosen(company, "party", choice_rules.party_document_subject({**fields, "ticket_key": intake}, direction))
+    value = choices.chosen(company, "party", choice_rules.party_document_subject({**fields, "ticket_key": intake}, direction), book)
     if not value:
         return False
     side = "buyer" if direction == "sales" else "seller"
     asked = choice_rules.party_document_subject({**fields, "ticket_key": intake}, direction)
     choices.remember(company, "party", choice_rules.party_document_subject(fields, direction), value,  # overwrite-ok: 同一张票的同一个答案，换成单据的键
-                     choices.labels_of(company, "party", [asked]).get(("party", asked)) or str(fields.get(f"{side}_name") or ""))
+                     choices.labels_of(company, "party", [asked], book).get(("party", asked)) or str(fields.get(f"{side}_name") or ""), book=book)
     return True
 
 
 def carry_cost_answers(intake, doctype, name) -> int:
     """同 :func:`carry_party_answer`：CC 开始前答过的出库成本（`line_basis`，只管这一张）从收单的键转记到这张销售单自己的键上。回转了几条。"""
-    company, _direction, fields = _face(doctype, name) if doctype == SALES else (None, "", {})
+    company, _direction, fields, book = _face(doctype, name) if doctype == SALES else (None, "", {}, "")
     ticket = str(fields.get("ticket_key") or "")
     if not ticket:
         return 0
     before = line_basis.cost_prefix(intake)
-    found = choices.chosen_many(company, line_basis.COST, choices.under(company, line_basis.COST, before))
+    found = choices.chosen_many(company, line_basis.COST, choices.under(company, line_basis.COST, before, book), book)
     for subject, value in found.items():
-        choices.remember(company, line_basis.COST, line_basis.cost_prefix(ticket) + subject[len(before):], value)  # overwrite-ok: 同一张票的同一个答案，换成单据的键
+        choices.remember(company, line_basis.COST, line_basis.cost_prefix(ticket) + subject[len(before):], value, book=book)  # overwrite-ok: 同一张票的同一个答案，换成单据的键
     return len(found)
 
 
@@ -203,7 +205,7 @@ PARTY_FACE = {PURCHASE: ("supplier_name", "tax_id"), SALES: ("customer_name", "t
 def answered_party(doc):
     """这条收单上答过的对方档 → ERP 客户 / 供应商档名（网页编辑页打开时填进那一栏，不让人再选一遍）；没答、选了「新建」、这家公司没有
     挂这个码的档回空。"""
-    from pearnly_erp_portal.express import operator
+    from pearnly_erp_portal.express import book_match, operator
     from pearnly_erp_portal.masters import access as master_access
 
     doctype, master = (PURCHASE, "ERP Supplier") if doc.direction == "purchase" else (SALES, "ERP Customer")
@@ -215,13 +217,14 @@ def answered_party(doc):
         frappe.clear_messages()
         return ""
     fields = contracts.pages(face)[0]["fields"]
-    code = choices.chosen(doc.company, "party", choice_rules.party_document_subject(fields, face["direction"]))
+    book = book_match.answer_key(doc.company, face["date"], str(getattr(doc, "session_id", None) or ""))
+    code = choices.chosen(doc.company, "party", choice_rules.party_document_subject(fields, face["direction"]), book)
     if not code or code == choice_rules.NEW:
         return ""
     found = equal_rows.rows(master, "express_code", code, {master_access.OWNER: doc.company, "is_active": 1}, ["name", *PARTY_FACE[doctype]])
     if len(found) > 1:   # 几本账套里同一个编码是不同的家（D-257）：答的时候存的名称是哪一家就是哪一家，对不上照旧留空让人选
         subject = choice_rules.party_document_subject(fields, face["direction"])
-        label = choices.labels_of(doc.company, "party", [subject]).get(("party", subject))
+        label = choices.labels_of(doc.company, "party", [subject], book).get(("party", subject))
         found = [row for row in found if label and book_codes.same_party(label, "", {"code": code, "name": row.get(PARTY_FACE[doctype][0])})]
     return found[0]["name"] if found else ""
 
@@ -455,7 +458,7 @@ def _lines(doctype, doc):
         # 包装单位（箱 = 12）：带上 ERP 商品单位表的换算率（CC 桌面版按 Express 主档的包装单位照原生记法写，认不出时按它换；验收 10-25）
         qty, converted = line.qty, False
         base, factor = stock_entry.base_unit(line.product, product, line.unit, strict=False, company=company,
-                                             document=getattr(doc, "name", None)) \
+                                             document=getattr(doc, "name", None), day=getattr(doc, "doc_date", None)) \
             if line.product and (stock or line.product in tables) else ("", None)  # MR.ERP 的数量每行都要换到它的单位，不只库存行
         # 随单自动建的物料票面没写单位：不拿系统默认的单位当票面写的，用人选的（12-23 D-38）
         # 还没提交的收单行带着「票面读来的」记号（`ticket_units.READ`）：票面真印了那个默认单位，照票面
@@ -464,7 +467,7 @@ def _lines(doctype, doc):
         if factor and line.product not in tables and not book_questions.storable(contracts.d(factor)):
             # 换算率 4 位小数放不下（1 个 = 1/12 箱，D-97）：照票面记会差一点（24 × 0.0833），换成库存单位的数量交；MR.ERP 在共用层按票面换
             qty, unit, factor, converted = book_questions.times(line.qty, factor), base, None, True
-        elif factor == 1 and unit and unit != base and ticket_units.told(company, line.product, unit, base, getattr(doc, "name", None)):  # loop-query: 只有票面单位与物料单位不同、换算又是 1 的那几行
+        elif factor == 1 and unit and unit != base and ticket_units.told(company, line.product, unit, base, getattr(doc, "name", None), getattr(doc, "doc_date", None)):  # loop-query: 只有票面单位与物料单位不同、换算又是 1 的那几行
             unit = base  # 人答过 1 个对 1 个：按物料的单位交，写账规则不再问第二遍
         out.append({"name": line.description or product.get("product_name") or code, "code": code, "unit": unit, **book_codes.own(product, line.qty, line.unit),
                     "qty": qty, **({"converted": True} if converted else {}), "amount": line.line_total, "stock": stock, "warehouse": line.warehouse or "",
@@ -1120,7 +1123,7 @@ def _send(doctype, name, operator, poll=False):
                 payload, operator, form_choice=choices.operator_form(company, book["key"], payload.get("doctype")),
                 pay_route=operator_pay_route(doctype, name),
                 # 中途配方外的业务选择框这家公司答过的（CC 桌面版 1.12.23 照点，旧版忽略）
-                dialog_answers_by_digest=choices.operator_dialogs(company))
+                dialog_answers_by_digest=choices.operator_dialogs(company, book["key"]))
         if vat_fields:
             # 混有免税商品的现销日汇总 / 混合税率的采购：税记录的应税基数按规则交（载荷 9，旧版 CC 诚实拒收）
             payload = {**payload, "vat_fields": vat_fields,
@@ -1248,7 +1251,7 @@ def link_mrerp(doctype, name, company, codes, prepared, book) -> None:
     link_party(doctype, name, company, codes.get("party"), mrerp_contracts.LEDGER_MRERP)
     told = ((prepared.get("payload") or {}).get("mappings") or {}).get(known_parties.MAPPING) or {}
     for subject in known_parties.written_new(told, prepared.get("direction"), codes.get("party")):
-        choices.replace(company, "party", subject, choice_rules.NEW, codes["party"], mrerp_contracts.LEDGER_MRERP)  # loop-query: 同一家记过的几条（一般一条）
+        choices.replace(company, "party", subject, choice_rules.NEW, codes["party"], mrerp_contracts.LEDGER_MRERP, str((book or {}).get("key") or ""))  # loop-query: 同一家记过的几条（一般一条）
     if _moved_on(company, mrerp_contracts.LEDGER_MRERP):
         frappe.db.commit()  # 上面换过的答案；物料的单位、代码都不挂了
         return
@@ -1564,34 +1567,36 @@ def written_new_party(company, view):
     """按「新建」写成的对方：这家公司记忆里同一对方记成「新建」的改记成回执带回的码（共用 `choices.written_new_party`，Cowork 收回执
     同调），主档读回之前的下一张不再带 confirmed_new 又建一个重复档（12-04 审查）。"""
     code = str(view.get("party_code") or "").strip()
-    payload = frappe.db.get_value(jobs.JOB, view.get("job"), "payload") if code and view.get("job") else None
-    if not payload:
+    job = frappe.db.get_value(jobs.JOB, view.get("job"), ["payload", "book_key"], as_dict=True) if code and view.get("job") else None
+    if not job or not job.payload:
         return
     try:
-        payload = json.loads(payload)
+        payload = json.loads(job.payload)
     except ValueError:
         return
     # 记成「新建」的对方加锁读出（同时来的回执、有人正改着的排队），只改此刻仍是「新建」的
-    remembered = choices.locked_values(company, "party", choice_rules.NEW)
+    book = str(job.book_key or "")   # 记在写成的那一本名下（12-29）
+    remembered = choices.locked_values(company, "party", choice_rules.NEW, book)
     for subject, value in choice_rules.written_new_party(remembered, payload, code):
         # 只在这一项此刻仍是「新建」时改（`choices.replace` 加锁读出再比）
-        choices.replace(company, "party", subject, choice_rules.NEW, value, contracts.LEDGER_EXPRESS)  # loop-query: 同一对方记过的几条（一般一条）
+        choices.replace(company, "party", subject, choice_rules.NEW, value, contracts.LEDGER_EXPRESS, book)  # loop-query: 同一对方记过的几条（一般一条）
 
 
 def written_line_accounts(company, view):
     """写成的进项：每一条直接科目行实际记的费用科目按「对方 × 品名」记进这家公司的费用科目记忆（共用 `choices.written_line_accounts`，
     Cowork 收回执同调；直写、代录同一份，12-10 用户定）。同一对方下一张同品名的行照它，不再跟着这家对方记的那一个科目走。"""
-    payload = frappe.db.get_value(jobs.JOB, view.get("job"), "payload") if view.get("job") else None
-    if not payload:
+    job = frappe.db.get_value(jobs.JOB, view.get("job"), ["payload", "book_key"], as_dict=True) if view.get("job") else None
+    if not job or not job.payload:
         return
     try:
-        payload = json.loads(payload)
+        payload = json.loads(job.payload)
     except ValueError:
         return
+    book = str(job.book_key or "")
     label = str(((payload.get("supplier") if isinstance(payload, dict) else None) or {}).get("name") or "")
     for subject, value in choice_rules.written_line_accounts(payload):
-        if choices.chosen(company, "account", subject) != value:  # loop-query: 一张单的几条费用行
-            choices.remember(company, "account", subject, value, label)  # loop-query: 同上
+        if choices.chosen(company, "account", subject, book) != value:  # loop-query: 一张单的几条费用行
+            choices.remember(company, "account", subject, value, label, book=book)  # loop-query: 同上
 
 
 def _moved_on(company, wrote) -> bool:
@@ -1782,12 +1787,12 @@ def _told_lines(doctype, name, items) -> dict:
     bases = {row.name: ticket_units.base_of(row) for row in found}
     own = {*((row.name, unit) for row in found for unit in (row.base_unit, row.unit)), *((row.parent, row.unit_name) for row in packs if row.get(ticket_units.SOURCE) != ticket_units.OWN)}
     ours = {(row.parent, row.unit_name): contracts.d(row.factor_to_base) for row in packs}
-    company, out = company_of(doctype, name), {}
+    company, out, day = company_of(doctype, name), {}, frappe.db.get_value(doctype, name, "doc_date")
     for index, (row, item) in enumerate(zip(rows, items)):
         if item.get("factor") and row.product in bases and row.unit and (row.product, row.unit) not in own:
             base = bases[row.product]
             factor = ticket_units.posted_factor(name, row.product, row.unit)  # loop-query: 只有填过换算的几行
-            factor = factor or ours.get((row.product, row.unit)) or ticket_units.factor_of(company, row.product, row.unit, base)  # loop-query: 同上
+            factor = factor or ours.get((row.product, row.unit)) or ticket_units.factor_of(company, row.product, row.unit, base, day)  # loop-query: 同上
             if factor:
                 out[index] = (base, factor)
     return out

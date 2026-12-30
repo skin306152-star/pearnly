@@ -40,7 +40,7 @@ def _product(product: str, *, allow_inactive=False):
     return doc
 
 
-def resolve_factor(product_doc, unit_name=None, company=None, source=None) -> tuple[str, object]:
+def resolve_factor(product_doc, unit_name=None, company=None, source=None, day=None) -> tuple[str, object]:
     """返回 (基准单位, 系数)。没给单位或就是基准单位 → 1；给了别的单位必须在该商品
     的单位表里，或这家公司的人给这件商品填过换算（`products.ticket_units`），否则报错（旧线上同样口径，避免随手写个单位就把数量算错）。
 
@@ -60,7 +60,7 @@ def resolve_factor(product_doc, unit_name=None, company=None, source=None) -> tu
     from pearnly_erp_portal.products import ticket_units
 
     told = ticket_units.posted_factor(source, product_doc.name, unit_name) or \
-        ticket_units.factor_of(company, product_doc.name, unit_name, base)
+        ticket_units.factor_of(company, product_doc.name, unit_name, base, day)
     if told:
         return base, contracts.factor(told)
     frappe.throw(_("Unit {0} is not defined on {1}").format(unit_name, product_doc.product_name or product_doc.name))
@@ -139,7 +139,7 @@ def apply_movement(*, product: str, warehouse: str, movement_type: str, qty, uni
             return {"movement": existing, "deduped": True,
                     "qty_on_hand": float(current_balance(row["product"], row["warehouse"]).qty)}
 
-    base_unit, factor = resolve_factor(product_doc, unit, company, source)
+    base_unit, factor = resolve_factor(product_doc, unit, company, source, posting_date)
     try:
         base_qty = contracts.signed_base(movement_type, qty, factor)
         if base_unit_cost not in (None, ""):

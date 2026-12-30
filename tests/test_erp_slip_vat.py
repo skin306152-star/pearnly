@@ -89,7 +89,7 @@ class Recognition(unittest.TestCase):
         first, second = (express_choices.slip_subject(bill, name) for name in ("LI-1", "LI-2"))
         self.assertTrue(choice_rules.is_document_subject(first))
         self.assertNotEqual(first, second)
-        with mock.patch.object(express_choices, "chosen", lambda company, kind, key: "claim" if key in (
+        with mock.patch.object(express_choices, "chosen", lambda company, kind, key, book: "claim" if key in (
                 first, choice_rules.supplier_subject("purchase", STATION, "ปั๊ม ก")) else ""):
             self.assertEqual([express_choices.slip_answer("CO-1", bill, name) for name in ("LI-1", "LI-2", "")], ["claim", "", ""])
         self.assertTrue(recognition.with_vat_choice(bill, "claim")["has_vat"])
@@ -140,7 +140,7 @@ class Remembered(unittest.TestCase):
         self.assertEqual(express_choices.slip_answer("CO-1", result), "")
         subject = express_choices.slip_subject(result)
         self.assertEqual(subject, choice_rules.supplier_subject("purchase", STATION, ""))
-        with mock.patch.object(express_choices, "chosen", lambda company, kind, key: "claim" if key == subject else ""):
+        with mock.patch.object(express_choices, "chosen", lambda company, kind, key, book: "claim" if key == subject else ""):
             self.assertEqual(express_choices.slip_answer("CO-1", result), "claim")
             self.assertEqual(express_choices.slip_answer("", result), "")
             self.assertEqual(express_choices.slip_answer("CO-1", {**result, recognition.SLIP_VAT: None}), "")
@@ -249,7 +249,7 @@ class WithoutExpress(unittest.TestCase):
         own_view = source.split("def intake_own_view", 1)[1].split("\ndef ", 1)[0]
         self.assertIn("_slip_item(company, doc, result)", own_view)
         item = source.split("def _slip_item", 1)[1].split("\ndef ", 1)[0]
-        for needle in ("choices.slip_answer(company, result, doc.name)", "choices.slip_subject(result, doc.name)",
+        for needle in ("choices.slip_answer(company, result, doc.name, ", "choices.slip_subject(result, doc.name)",
                        'value = suggested or ("" if undecided else recognition.VAT_EXPENSE)', "card.RULE"):
             self.assertIn(needle, item)
         # 接了 Express 的同样由收单自己出（12-03 E11-B：判定在等电脑 / 读主档时整张不出题），推荐按 Express 历史；交判定不再带 slip_vat

@@ -25,7 +25,7 @@ def prepare(lab, manifest):
 import os, uuid
 from pearnly_core.cc_desktop import jobs
 from pearnly_erp_portal.cashier import sales as pos, shifts, terminals
-from pearnly_erp_portal.express import choices, facts, pos_day, push, target
+from pearnly_erp_portal.express import book_match, choices, facts, pos_day, push, target
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.products import service as items
 frappe.set_user({USER!r})
@@ -91,7 +91,7 @@ def settle(name, unit):
             if need["kind"] == "unit" and not unit:
                 continue
             value = {{"item": "__new__", "unit": unit}}.get(need["kind"]) or need["options"][0]["code"]
-            choices.remember(company, need["kind"], need["subject"], value)
+            choices.remember(company, need["kind"], need["subject"], value, book=book_match.answer_key(company))
             asked.append(need["kind"])
         push.send(pos_day.DOCTYPE, name)
         frappe.db.commit()
@@ -118,7 +118,7 @@ def cleanup(lab, manifest, params):
 import os
 from pearnly_core.cc_desktop import jobs
 from pearnly_erp_portal.cashier import sales as pos
-from pearnly_erp_portal.express import choices, pos_day
+from pearnly_erp_portal.express import book_match, choices, pos_day
 from pearnly_erp_portal.masters import company as companies
 frappe.set_user({USER!r})
 companies.set_active_company({params.get("company")!r})

@@ -650,7 +650,7 @@ def assume_on(company, doc, answers) -> tuple:
             if answer.get("remember") is not False:
                 lines[index] = (kind, where)  # 同 :func:`apply_intake_answers` 的 ``kept``：交了会连账本那边一起记的行
         elif kind == ticket_units.KIND and tail.endswith(UNIT_TAIL):
-            told = _unit_answer(answer, face, chosen, tail)  # loop-query: 一张收单里单位对不上的几行
+            told = _unit_answer(answer, face, chosen, tail, doc)  # loop-query: 一张收单里单位对不上的几行
             if told:
                 # 暂答当作这家公司已答过的判（`express.choices.assuming`）：写账件按它取单位与换算
                 rest.append({"kind": ticket_units.KIND, "subject": told[0], "value": told[1]})
@@ -855,7 +855,7 @@ def _slip_item(company, doc, result) -> list:
 
     chosen = json.loads(doc.line_choices or "null") or {}
     if doc.direction != "purchase" or not result.get(recognition.SLIP_VAT) or result.get(recognition.VAT_CHOICE) \
-            or chosen.get(choices.SLIP_CHOICE) or choices.slip_answer(company, result, doc.name):
+            or chosen.get(choices.SLIP_CHOICE) or choices.slip_answer(company, result, doc.name, str(getattr(doc, "session_id", None) or "")):
         return []
     suggested = choices.slip_suggestion(company, result) if push.linked(company) else ""
     # 完整税票没读到买方、票种认不出的（``undecided``，12-23）：只管这一张，没有这家的历史就不预选
@@ -1074,9 +1074,9 @@ def intake_items(company, doc, result) -> list:
     from pearnly_erp_portal.express import choices
 
     chosen = json.loads(doc.line_choices or "null") or {}
-    value = payment_default(company, doc.direction, result)
+    value = payment_default(company, doc.direction, result, str(getattr(doc, "session_id", None) or ""))
     # 卡上点过的（这一张写回了记录）、按对方记住过的（点过一次）是已定的，不再问；只按票面判出的是预选，点了才算（主会话 11-16）
-    kept = bool(value) and choices.chosen(company, PAYMENT_KIND, payment_subject(doc.direction, result, doc.name)) == value
+    kept = bool(value) and choices.chosen(company, PAYMENT_KIND, payment_subject(doc.direction, result, doc.name), _answer_book(company, doc, result)) == value
     # 票面写明的（12-22）、销售收据按现销的（12-23）也是已定的
     printed = bool(value) and not kept and value in (printed_payment(doc.direction, result), receipt_payment(doc.direction, result))
     if chosen.get("payment_decided") or getattr(doc, "source", "") == SOURCE_LINE:
@@ -1349,20 +1349,27 @@ def receipt_payment(direction, result) -> str:
     return "cash" if receipt_is_paid(fields) and not choice_rules.customer_missing(fields) else ""
 
 
-def settled_payment(company, direction, result) -> str:
-    """不用再问的付款：按对方记住的（点过一次）；票面写明的；销售收据 = 现销（记住的「未付」是对税票说的，不套到收据上）。都没有回空。"""
-    from pearnly_erp_portal.express import choices
+def _answer_book(company, doc, result) -> str:
+    """这条收单上的答案记在哪一本名下：它将写进的那一本（同 `line_items._book`；没接账本、还没定的回空串）。"""
+    from pearnly_erp_portal.express import book_match
 
-    value = choices.chosen(company, PAYMENT_KIND, payment_subject(direction, result))
+    return book_match.answer_key(company, (result or {}).get("doc_date"), str(getattr(doc, "session_id", None) or ""))
+
+
+def settled_payment(company, direction, result, session_id="") -> str:
+    """不用再问的付款：在这张票要写的那本账套里按对方记住的（点过一次）；票面写明的；销售收据 = 现销（记住的「未付」是对税票说的，不套到收据上）。都没有回空。"""
+    from pearnly_erp_portal.express import book_match, choices
+
+    value = choices.chosen(company, PAYMENT_KIND, payment_subject(direction, result), book_match.answer_key(company, result.get("doc_date"), session_id))
     receipt = "" if printed_payment(direction, result) else receipt_payment(direction, result)
     if value in _methods(direction) or value == UNPAID and not receipt:
         return value
     return printed_payment(direction, result) or receipt
 
 
-def payment_default(company, direction, result) -> str:
+def payment_default(company, direction, result, session_id="") -> str:
     """这张票的付款预选（没有把握回空）：按对方记住的；票面写明的；销售收据 = 现销；票面到期日晚于单据日期 = 未付；都没有回空（用户 12-23）。"""
-    return settled_payment(company, direction, result) or payment_proposal(direction, result)[0]
+    return settled_payment(company, direction, result, session_id) or payment_proposal(direction, result)[0]
 
 
 def payment_proposal(direction, result) -> tuple:
@@ -1385,7 +1392,7 @@ def settle_payment(company, name, record=None) -> bool:
 
     from pearnly_erp_portal.integrations import intake as chat_intake
 
-    record = record or frappe.db.get_value(chat_intake.DOCTYPE, name, ["line_choices", "result", "direction", "source"],
+    record = record or frappe.db.get_value(chat_intake.DOCTYPE, name, ["line_choices", "result", "direction", "source", "session_id"],
                                            as_dict=True)
     if payment_decided(record):
         return True
@@ -1423,7 +1430,7 @@ def remembered_payment(company, record) -> str:
     「为什么留下」与提交前的 :func:`settle_payment` 同一个判法（记住的算已定）。"""
     import json
 
-    return settled_payment(company, record.direction, json.loads(record.result or "{}"))
+    return settled_payment(company, record.direction, json.loads(record.result or "{}"), str(getattr(record, "session_id", None) or ""))
 
 
 def payment_values(direction, value) -> dict:
@@ -1443,13 +1450,27 @@ def card_new():
 UNIT_TAIL = ":unit"
 
 
+def _face_day(doc):
+    """收单识别出的单据日期：这张票写哪一本照它（同 `line_items._book`）。"""
+    import json
+
+    return (json.loads(getattr(doc, "result", None) or "{}") or {}).get("doc_date")
+
+
 def _unit_items(company, doc, lines, chosen) -> list:
+    """:func:`_units_asked`；只读，几行共用同一份账套资料的名称表（一本上万件物料，每行重建一遍要好几秒）。"""
+    from pearnly_core.express_rules.push import reuse
+
+    with reuse.reading():
+        return _units_asked(company, doc, lines, chosen)
+
+
+def _units_asked(company, doc, lines, chosen) -> list:
     """入库 / 出库行选定了已有物料、票面单位不是它的单位（D-39，12-23）：问按哪个单位记，或填换算；同一件同一单位的几行只问一次，
     不预选，按「物料 × 票面单位」记住（`products.ticket_units`）。"""
-    from pearnly_erp_portal.masters.selection import units_of
     from pearnly_erp_portal.products import ticket_units
 
-    out, seen = [], set()
+    out, seen, day, session_id = [], set(), _face_day(doc), str(getattr(doc, "session_id", None) or "")
     for index, line in enumerate(chosen.get("lines") or []):
         face = lines[index] if index < len(lines) else {}
         product, unit = (line or {}).get("product"), str(face.get("unit") or "").strip()
@@ -1459,11 +1480,11 @@ def _unit_items(company, doc, lines, chosen) -> list:
         if not frappe.db.exists("ERP Product", product):  # loop-query: 一张收单里选了已有物料的几行
             continue
         item = frappe.get_doc("ERP Product", product)  # loop-query: 同上
-        if not ticket_units.settle(company, item, unit)[1]:  # loop-query: 单位对不上的几行才查答案
+        if not ticket_units.settle(company, item, unit, day, session_id)[1]:  # loop-query: 单位对不上的几行才查答案
             continue
         name = str(face.get("description") or item.product_name or "")
         out.append({"kind": ticket_units.KIND, "subject": f"{INTAKE_SUBJECT}{doc.name}:{index}{UNIT_TAIL}", "label": name,
-                    "value": "", "source": "", "direction": doc.direction, "options": ticket_units.options(units_of(item), unit, ticket_units.base_of(item)),
+                    "value": "", "source": "", "direction": doc.direction, "options": ticket_units.options(ticket_units.allowed(company, item, unit, day, session_id), unit, ticket_units.base_of(item)),  # loop-query: 只有要出题的那几行
                     "context": {"why": "choice.why.unit_existing", "line": {"name": name, "qty": str(face.get("qty") or ""),
                                                                             "unit": unit, "row": index + 1}}})
     return out
@@ -1492,9 +1513,8 @@ def _units_after(company, doc, result, asked) -> list:
             if item["subject"] not in had]
 
 
-def _unit_answer(answer, face, chosen, tail):
+def _unit_answer(answer, face, chosen, tail, doc):
     """单位题的一条答案 → ``(归类键, 值)``；不是这张能答的、值不合格的回 None。"""
-    from pearnly_erp_portal.masters.selection import units_of
     from pearnly_erp_portal.products import ticket_units
 
     index = tail[1:-len(UNIT_TAIL)]
@@ -1503,7 +1523,8 @@ def _unit_answer(answer, face, chosen, tail):
     product, unit = (chosen["lines"][int(index)] or {}).get("product"), str(face["lines"][int(index)].get("unit") or "").strip()
     value = str(answer.get("value") or "").strip()
     item = frappe.get_doc("ERP Product", product) if product and unit else None
-    if item is None or ticket_units.problem(units_of(item), value):
+    where = (face.get("doc_date"), str(getattr(doc, "session_id", None) or ""))
+    if item is None or ticket_units.problem(ticket_units.allowed(doc.company, item, unit, *where), value):
         return None
     return ticket_units.subject(product, unit, ticket_units.base_of(item)), value
 
@@ -1527,6 +1548,7 @@ def apply_intake_answers(company, name, answers) -> list:
     from pearnly_erp_portal.purchasing import recognition
 
     face = json.loads(doc.result or "{}")
+    where = _answer_book(company, doc, face)   # 这几项记在这张票要写的那本名下（12-29）
     asks_slip = doc.direction == "purchase" and bool(face.get(recognition.SLIP_VAT))
     values, rest, answered, kept, ticks = {}, [], set(), set(), []
     for answer in answers or ():
@@ -1540,7 +1562,7 @@ def apply_intake_answers(company, name, answers) -> list:
             chosen[choices.SLIP_CHOICE] = value
             if answer.get("remember") is not False:
                 choices.remember(company, choices.SLIP_VAT, str(answer["subject"]), value,  # loop-query: 一张收单只有这一题
-                                 str(answer.get("label") or ""))
+                                 str(answer.get("label") or ""), book=where)
             continue
         if isinstance(answer, dict) and answer.get("kind") == "payment" and answer.get("subject") == pay:
             value = str(answer.get("value") or "")
@@ -1548,7 +1570,7 @@ def apply_intake_answers(company, name, answers) -> list:
             chosen["payment_decided"] = True
             if answer.get("remember") is not False and UNREAD_CUSTOMER not in pay:
                 # 按对方记住，下次预选；写入计划交来的预选（用户同意了复述，`write_plan.agreed_answers`）只用在这一张、不记
-                choices.remember(company, PAYMENT_KIND, pay, value, str(answer.get("label") or ""))
+                choices.remember(company, PAYMENT_KIND, pay, value, str(answer.get("label") or ""), book=where)
             continue
         if not isinstance(answer, dict) or not str(answer.get("subject") or "").startswith(subject):
             rest.append(answer)
@@ -1581,11 +1603,11 @@ def apply_intake_answers(company, name, answers) -> list:
             line["negallow"] = value
             ticks.append((index, value))
         elif kind == ticket_units.KIND and tail.endswith(UNIT_TAIL):
-            told = _unit_answer(answer, face, chosen, tail)  # loop-query: 一张收单里单位对不上的几行
+            told = _unit_answer(answer, face, chosen, tail, doc)  # loop-query: 一张收单里单位对不上的几行
             if told is None:
                 frappe.throw(_("Invalid request"))
             choices.remember(company, ticket_units.KIND, told[0], told[1],  # loop-query: 同上，同一件同一单位只问一次
-                             str(answer.get("label") or ""))
+                             str(answer.get("label") or ""), book=where)
         elif kind == "location" and tail == ":warehouse":
             if value not in warehouses.names_of(company, include_inactive=False):
                 frappe.throw(_("Invalid request"))
@@ -2092,7 +2114,7 @@ def _submit_intake(company, doc_id, answers=None, task=""):
     if not _submitted(row):
         try:
             rest = apply_intake_answers(company, row.name, answers)
-            record = frappe.db.get_value(chat_intake.DOCTYPE, row.name, ["line_choices", "result", "direction", "source"],
+            record = frappe.db.get_value(chat_intake.DOCTYPE, row.name, ["line_choices", "result", "direction", "source", "session_id"],
                                          as_dict=True)
             chosen = json.loads(record.line_choices or "null") or {}
             if any(line and not line.get("decided") for line in chosen.get("lines") or []):

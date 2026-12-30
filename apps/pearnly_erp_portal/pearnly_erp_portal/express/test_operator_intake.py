@@ -34,6 +34,7 @@ ROWS = {
 
 class Base(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch("pearnly_erp_portal.express.book_match.answer_key", return_value="BK"))   # 答案记在哪一本名下（12-29）
         self.enterContext(patch.object(frappe, "_", _same, create=True))
         self.enterContext(patch.object(operator, "_", _same))
         # 写账判定给写不了的单补单据页同一句（`precheck._said` → `pending.known_label`）：替身里没有翻译缓存
@@ -266,7 +267,7 @@ class Precheck(Base):
         memory = {operator.payment_subject("sales", plain): operator.UNPAID}
         doc = self.doc(lines=[{"decided": True}])
         doc.direction = "sales"
-        with patch("pearnly_erp_portal.express.choices.chosen", side_effect=lambda company, kind, subject: memory.get(subject, "")):
+        with patch("pearnly_erp_portal.express.choices.chosen", side_effect=lambda company, kind, subject, book=None: memory.get(subject, "")):
             item = operator.intake_items("CO-1", doc, cash)[0]
             self.assertEqual((item["value"], item["source"]), ("cash", "face"))
             item = operator.intake_items("CO-1", doc, plain)[0]
@@ -286,7 +287,7 @@ class Precheck(Base):
         doc = self.doc(lines=[{"decided": True}])
         doc.direction = "sales"
         memory = {}
-        with patch("pearnly_erp_portal.express.choices.chosen", side_effect=lambda company, kind, subject: memory.get(subject, "")):
+        with patch("pearnly_erp_portal.express.choices.chosen", side_effect=lambda company, kind, subject, book=None: memory.get(subject, "")):
             for kept, face, value, source in (("", receipt, "cash", "face"), (operator.UNPAID, receipt, "cash", "face"), ("transfer", receipt, "transfer", "remembered"),
                                               ("", {**receipt, "document_type": "simplified_tax_invoice"}, "cash", "face"),
                                               ("", {**receipt, "printed_unpaid": True}, "", ""), ("", {**receipt, "document_type": "tax_invoice"}, "", ""),
@@ -318,9 +319,9 @@ class Precheck(Base):
         doc = self.doc()  # 行已定（服务）、没有仓库题：记录自己的只剩付款
         store = {}
         self.enterContext(patch("pearnly_erp_portal.express.choices.chosen",
-                                side_effect=lambda company, kind, subject: store.get((company, kind, subject))))
+                                side_effect=lambda company, kind, subject, book=None: store.get((company, kind, subject))))
         self.enterContext(patch("pearnly_erp_portal.express.choices.remember",
-                                side_effect=lambda company, kind, subject, value, label="": store.update({(company, kind, subject): value})))
+                                side_effect=lambda company, kind, subject, value, label="", book=None: store.update({(company, kind, subject): value})))
         found = {"result": {"book": {}}, "items": [], "data": None}  # Express 那边可写、没有要选的
         self.enterContext(patch.object(frappe, "get_doc", return_value=doc))
         self.enterContext(patch.object(intake, "build_payload", return_value={"company": "CO-1"}))
@@ -670,7 +671,7 @@ class Answers(Base):
                                                                       {"decided": False, "item_type": "goods"}], "warehouse": None}))
         self.remembered = []
         self.enterContext(patch("pearnly_erp_portal.express.choices.remember",
-                                side_effect=lambda *args: self.remembered.append(args)))
+                                side_effect=lambda *args, **more: self.remembered.append(args)))
         self.enterContext(patch.object(frappe, "get_doc", return_value=self.doc))
         self.enterContext(patch("pearnly_erp_portal.inventory.warehouses.names_of", return_value=["WH-1"]))
 
@@ -1080,7 +1081,7 @@ class ShownEffectIsWhatIsWritten(Base):
         self.memory = {}
         self.enterContext(patch.object(frappe, "get_doc", create=True, side_effect=lambda *a, **kw: self.doc))
         self.enterContext(patch("pearnly_erp_portal.express.choices.chosen",
-                                side_effect=lambda company, kind, subject: self.memory.get(subject, "")))
+                                side_effect=lambda company, kind, subject, book=None: self.memory.get(subject, "")))
         self.enterContext(patch("pearnly_erp_portal.inventory.warehouses.names_of", return_value=["WH-1"]))
         self.enterContext(patch("pearnly_erp_portal.integrations.line_items.refresh", return_value=""))
         self.enterContext(patch.object(operator, "_slip_item", return_value=[]))

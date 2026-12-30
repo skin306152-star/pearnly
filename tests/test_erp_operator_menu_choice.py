@@ -80,7 +80,7 @@ class Payload(Case):
         self.assertNotIn("pay_route", sent["operator"])
 
     def test_the_remembered_menu_and_the_payment_route_ride_on_the_operator_payload(self):
-        choices.remember("CO-1", choices.OPERATOR_FORM, choices.operator_subject("BK-1", "hp"), TMB_MENU, "HP")
+        choices.remember("CO-1", choices.OPERATOR_FORM, choices.operator_subject("BK-1", "hp"), TMB_MENU, "HP", book="BK-1")
         sent, before = self.send(is_paid=1, payment_method="transfer")
         self.assertEqual((sent["operator"]["form_choice"], sent["operator"]["pay_route"]), (TMB_MENU, "transfer"))
         self.assertEqual(sent["payload_version"], before["payload_version"])  # 不升载荷版本
@@ -92,7 +92,7 @@ class Payload(Case):
         self.assertEqual(choices.operator_form("CO-2", "BK-1", "HP"), "")
 
     def test_a_direct_write_carries_neither(self):
-        choices.remember("CO-1", choices.OPERATOR_FORM, choices.operator_subject("BK-1", "HP"), TMB_MENU, "HP")
+        choices.remember("CO-1", choices.OPERATOR_FORM, choices.operator_subject("BK-1", "HP"), TMB_MENU, "HP", book="BK-1")
         self.docs["PI-1"].update(ledger_state="queued", ledger_job=None, is_paid=1, payment_method="cash", status="submitted",
                                  creation="2026-11-05 09:00:00")
         made = []
@@ -203,7 +203,7 @@ class Judge(Case):
         merged = card.merge([{"doc_id": "P:PI-1", "items": view["items"]}])
         self.assertEqual(merged["counts"]["open"], 1)
         self.assertEqual(card.held_back(merged), ["P:PI-1"])
-        choices.remember("CO-1", choices.OPERATOR_FORM, choices.operator_subject("BK-1", "HP"), TMB_MENU, "HP")
+        choices.remember("CO-1", choices.OPERATOR_FORM, choices.operator_subject("BK-1", "HP"), TMB_MENU, "HP", book="BK-1")
         with self.ready():
             item, = self.precheck.document_view("P:PI-1", self.push.PURCHASE, "PI-1")["items"]
         self.assertEqual((item["value"], item["source"]), (TMB_MENU, card.REMEMBERED))
@@ -229,7 +229,7 @@ class Judge(Case):
         self.assertEqual((need["kind"], need["subject"], need["current"]), ("operator_form", "HP", ""))
         self.assertEqual([option["code"] for option in need["options"]], [CASH_MENU, TMB_MENU])
         self.assertEqual(row["precheck"]["items"][0]["kind"], "operator_form")
-        choices.remember("CO-1", choices.OPERATOR_FORM, choices.operator_subject("BK-1", "HP"), CASH_MENU, "HP")
+        choices.remember("CO-1", choices.OPERATOR_FORM, choices.operator_subject("BK-1", "HP"), CASH_MENU, "HP", book="BK-1")
         with self.ready():
             row, = operator.precheck("CO-1", ["P:PI-1"])["documents"]
         self.assertEqual(row["state"], "ready")
@@ -251,7 +251,7 @@ class Judge(Case):
             self.assertEqual((row["doc_id"], row["state"], row["reason"]), ("I:LI-1", "choose", "choice_needed:operator_form"))
             need, = row["needed"]
             self.assertEqual([option["code"] for option in need["options"]], [CASH_MENU, TMB_MENU])
-            choices.remember("CO-1", choices.OPERATOR_FORM, choices.operator_subject("BK-1", "HP"), CASH_MENU, "HP")
+            choices.remember("CO-1", choices.OPERATOR_FORM, choices.operator_subject("BK-1", "HP"), CASH_MENU, "HP", book="BK-1")
             row, = operator.precheck("CO-1", ["I:LI-1"])["documents"]
         self.assertEqual(row["state"], "ready")
         self.assertNotIn("needed", row)
@@ -335,7 +335,7 @@ class Remember(Case):
         real = choices.remember
         with mock.patch.object(self.push, "release_operator", lambda doctype, name: True), \
                 mock.patch.object(self.push, "send", lambda doctype, name, operator=None, **kw: sent.append(name) or {"status": "sent"}), \
-                mock.patch.object(choices, "remember", lambda *args: kept.append(args) or real(*args)), \
+                mock.patch.object(choices, "remember", lambda *args, **more: kept.append(args) or real(*args, **more)), \
                 mock.patch.object(frappe.db, "commit", lambda: None, create=True):
             out = operator.submit("CO-1", ["P:PI-1", "P:PI-2"], {"id": "b1", "total": 2}, "PC-1",
                                   {"P:PI-1": [self.answer()], "P:PI-2": [self.answer()]})
@@ -390,11 +390,11 @@ class WriteRulesUnchanged(pre.Precheck):
         key, = self.computer([base.book()])
         self.masters(key)
         for body in (base.doc(), base.doc(items=pre.SERVICE)):
-            before_memory = choices.remembered("CO-1")
+            before_memory = choices.remembered("CO-1", "BK-1")
             before, before_items = self.write_prepare(body), self.collect(body)["items"]
-            choices.remember("CO-1", choices.OPERATOR_FORM, choices.operator_subject(key, "RR"), CASH_MENU, "RR")
-            choices.remember("CO-1", choices.OPERATOR_FORM, choices.operator_subject(key, "HP"), TMB_MENU, "HP")
-            self.assertEqual(choices.remembered("CO-1"), before_memory)
+            choices.remember("CO-1", choices.OPERATOR_FORM, choices.operator_subject(key, "RR"), CASH_MENU, "RR", book="BK-1")
+            choices.remember("CO-1", choices.OPERATOR_FORM, choices.operator_subject(key, "HP"), TMB_MENU, "HP", book="BK-1")
+            self.assertEqual(choices.remembered("CO-1", "BK-1"), before_memory)
             self.assertEqual(json.dumps(self.write_prepare(body), sort_keys=True, default=str),
                              json.dumps(before, sort_keys=True, default=str))
             self.assertEqual(self.collect(body)["items"], before_items)

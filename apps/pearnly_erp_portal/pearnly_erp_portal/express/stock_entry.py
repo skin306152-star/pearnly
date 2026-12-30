@@ -112,7 +112,7 @@ def _plain(value) -> str:
     return "0" if text in ("-0", "") else text
 
 
-def base_unit(product_name, product, unit, strict=True, company=None, document=None):
+def base_unit(product_name, product, unit, strict=True, company=None, document=None, day=None):
     """（库存单位, 行上单位到库存单位的换算率）。行上没写单位或就是库存单位 → 1；商品单位表里没有这个单位 → 报错（同 ERP 流水），
     ``strict=False`` 回 1（采购 / 销售行的单位可以是票面上自由写的，换不了就照原样交给 CC，与以前相同）。"""
     base = str(product.get("base_unit") or product.get("unit") or "").strip()
@@ -123,7 +123,7 @@ def base_unit(product_name, product, unit, strict=True, company=None, document=N
                                  "factor_to_base")
     if not factor or contracts.d(factor) <= 0:
         # 人给这件物料填过的换算（票面单位不在单位表里）；已过账的单（``document``）按过账那次的
-        factor = ticket_units.posted_factor(document, product_name, unit) or ticket_units.factor_of(company, product_name, unit, base)
+        factor = ticket_units.posted_factor(document, product_name, unit) or ticket_units.factor_of(company, product_name, unit, base, day)
     if (not factor or contracts.d(factor) <= 0) and not strict:
         return base, contracts.d(1)
     if not factor or contracts.d(factor) <= 0:
@@ -212,7 +212,7 @@ def document(name, ref, base=False) -> dict:
         if warehouse and warehouse not in warehouses:
             warehouses[warehouse] = book_match.warehouse_code(warehouse, doc.posting_date)
         # 行上可以是包装单位（箱 = 12；验收 10-25：原来按 1 写进 Express）：照行上单位交，带上 ERP 的换算率，CC 按 Express 主档换
-        stock_unit, factor = base_unit(line.product, product, line.unit, company=company, document=name)
+        stock_unit, factor = base_unit(line.product, product, line.unit, company=company, document=name, day=doc.posting_date)
         qty, unit, cost = contracts.d(line.qty), str(line.unit or "").strip() or stock_unit, contracts.d(line.unit_cost)
         whole = base or not book_questions.storable(factor)  # 换算率栏放不下（1 ÷ 12）：换成库存单位的数量交（D-97）
         if whole:
@@ -312,7 +312,7 @@ def count_document(name, ref) -> dict:
     return body
 
 
-def _item_choices(body, data, company, several=False):
+def _item_choices(body, data, company, book):
     """行上没有 Express 编码的商品按这份账套的存货表定（改 ``body`` 的行）：同名存货交品名；选过的照选的带码或标 ``new_ok``；
     其余回要人选的 ``needed``。没读到存货表回 ``None``（定不了，调用方照旧）。"""
     if not isinstance(data, dict) or not isinstance(data.get("products"), list):
@@ -326,7 +326,7 @@ def _item_choices(body, data, company, several=False):
     codes = {str(row.get("code") or "").strip() for row in products} - {""}
     needed, asked = [], set()
     table = facts.reported(data).get("reported_units") or []
-    units = choices.chosen_many(company, UNIT, [item_subject(line.get("product")) for line in body["lines"] if line.get("product")])
+    units = choices.chosen_many(company, UNIT, [item_subject(line.get("product")) for line in body["lines"] if line.get("product")], book)
 
     def unit_of(line, subject, new) -> None:
         """随单新建的物料：单位在这份账套的单位表里没有就让人选一次（同采购 / 销售，12-22）；选过的单位码放进行上 ``unit``（电脑按码认）。"""
@@ -344,11 +344,9 @@ def _item_choices(body, data, company, several=False):
 
     # 新建行的「允许负库存」答案一次取回（12-17）
     negallow = choices.chosen_many(company, new_item_negallow.KIND,
-                                   [item_subject(line.get("product")) for line in body["lines"] if line.get("product")])
+                                   [item_subject(line.get("product")) for line in body["lines"] if line.get("product")], book)
     asks = [item_subject(line["product"]) for line in body["lines"] if line.get("product") and not str(line.get("code") or "").strip()]
-    picked = choices.chosen_many(company, ITEM, asks)
-    if several:   # 在别的那本里选过的，编码在这本里是另一件的不算（D-257）
-        picked = book_codes.remembered(company, {ITEM: picked}, choices.labels_of(company, ITEM, picked), data)[ITEM]
+    picked = choices.chosen_many(company, ITEM, asks, book)
     for line in body["lines"]:
         product = line.get("product")
         if str(line.get("code") or "").strip() or not product:
@@ -431,7 +429,7 @@ def _version(base, lines) -> int:
 def _with_group(payload, company, book, data) -> dict:
     """有要新建的存货时带上这份账套选过的存货科目组（同采购的 ``stock_acccod``）；没选过不带，电脑用账套里用得最多的那组。
     选过的组已不在这份账套的合格名单里（判据收紧 / 组被改，`stock_groups.still_fit`，11-22）当没选过。"""
-    group = choices.chosen(company, choices.STOCK_GROUP, book["key"]) if any(
+    group = choices.chosen(company, choices.STOCK_GROUP, book["key"], book["key"]) if any(
         line.get("new_ok") for line in payload["items"]) else ""
     group = stock_groups.still_fit(group, facts.reported(data).get("reported_stock_acc_groups"))
     return {**payload, "stock_acccod": group} if group else payload
@@ -460,7 +458,7 @@ def prepare(body, company_row, ensure_masters) -> dict:
     stopped = _own_codes(company_row, book, data, body) if book_codes.several(company_row) else {}   # 别的账套带来的编码换成这本里的（D-257）
     if stopped:
         return stopped
-    items = _item_choices(body, data, company_row["name"], several=book_codes.several(company_row))
+    items = _item_choices(body, data, company_row["name"], book["key"])
     if book_codes.several(company_row) and any(line.get("code") and not line.get("factor") and not book_codes.unit_known(line, data) for line in body["lines"]):
         return {"failed": UNIT_NOT_IN_BOOK, "book": book}   # 行上的单位不是这本里这件物料的：电脑会按库存单位照数写，不交
     if items is None and body.get("unmapped_items"):
@@ -470,11 +468,11 @@ def prepare(body, company_row, ensure_masters) -> dict:
     if body["doctype"] == TRANSFER:
         result = _transfer_payload(body, book, data, items)
         return {**result, "payload": _with_group(result["payload"], company_row["name"], book, data)} if "payload" in result else result
-    prefix, asked = _book(body, data, company_row["name"])
+    prefix, asked = _book(body, data, company_row["name"], book["key"])
     if asked:
         return _hold(book, [asked, *items])
     subject = account_subject(prefix)
-    account = choices.chosen(company_row["name"], ACCOUNT, subject)
+    account = choices.chosen(company_row["name"], ACCOUNT, subject, book["key"])
     reported = facts.reported(data)
     postable = {str(row.get("code") or "").strip() for row in reported.get("reported_accounts") or []}
     if reported.get("reported_accounts_incomplete"):
@@ -530,9 +528,9 @@ def book_subject(purpose) -> str:
     return f"stock_book:{purpose or 'other'}"
 
 
-def _book(body, data, company) -> tuple:
+def _book(body, data, company, key) -> tuple:
     """这张单写进哪一本簿（ISRUN 前缀）→ ``(前缀, 要人选的那一项或 None)``。出库按用途选（D12），入库写 PI（D2），做法相同：用途对应的那本这份账套里有就用；
-    没有就看这家公司为这个用途选过哪一本（记住的那本还在才算），都没有 → 问一次（选项是这份账套领用类的每一本）。CC 桌面版没报簿清单
+    没有就看这家公司在这份账套（``key``）里为这个用途选过哪一本（记住的那本还在才算），都没有 → 问一次（选项是这份账套领用类的每一本）。CC 桌面版没报簿清单
     （旧版）时照用途的默认前缀交给电脑（旧版收到 22 诚实拒收）。其余单别就是单别本身。"""
     if body["doctype"] == ISSUE:
         purpose = str(body.get("purpose") or "")
@@ -549,7 +547,7 @@ def _book(body, data, company) -> tuple:
                    if isinstance(row, dict) and row.get("doctype") == body["doctype"] and row.get("prefix")
                    and not (body["doctype"] == ADJUST and row["prefix"] == COUNT)]
     prefixes = {row["prefix"] for row in issue_books}
-    picked = choices.chosen(company, STOCK_BOOK, subject)
+    picked = choices.chosen(company, STOCK_BOOK, subject, key)
     if wanted in prefixes:
         return wanted, None
     if picked in prefixes:

@@ -1,7 +1,11 @@
-"""ERP 单据写进 Express 时要人拿主意的项，按公司选一次、记住复用（用户 10-23：要人拿主意的单在 ERP 里处理）。
+"""ERP 单据写进账本时要人拿主意的项，每家公司每本账套选一次、记住复用（用户 10-23：要人拿主意的单在 ERP 里处理）。
+
+**每条答案都属于某一本账套**（用户 12-29）：在哪本里答的只在那本里用，换一本重新问，同 Cowork 的「连接 + 账套」。读、写都必须说是哪一本
+（``book``，账套键；没接账本、还没定写哪本的是空串），漏了直接报错。只有「这一年用哪本」（:data:`ACCOUNT_SET`）不带：它的值就是账套。
+以前没记账套的，从头到尾只连过一本的补成那一本（补丁 v1_43），分不清的不再沿用。
 
 哪几类、怎么判要不要问，是共用的写账规则（`pearnly_core.express_rules.push.choices.resolve`，与 Cowork 同一套）；这里只存选过的值：
-``ERP Express Choice`` 按「公司 + 哪一类 + 对象」一行（对象就是写账规则给的 ``subject``）。另加两类 ERP 自己的：
+``ERP Express Choice`` 按「公司 + 账套 + 哪一类 + 对象」一行（对象就是写账规则给的 ``subject``）。另加两类 ERP 自己的：
 
 - ``account_set``：这家公司同期有两份账套时用哪一份（按公司 + 会计年度记，用户 10-17「两份同期账套按公司按年度问一次」）；
 - ``stock_group``：要新建库存品时挂哪个存货科目组（账套一个库存品都没有，或已有库存品、证明不了挂得最多的组合格、合格的组两个以上，
@@ -27,8 +31,8 @@ from pearnly_core.express_rules.push import choices as choice_rules
 from pearnly_core.transaction import keyed
 
 CHOICE = "ERP Express Choice"
-# 代录中途配方外的业务选择框（CC 桌面版 1.12.23）：对象 = 框指纹（16 位十六进制），值 = 人选的按钮原文；按公司记（同一家公司同一个框
-# 答一次），交代录时经 :func:`operator_dialogs` 带进载荷 ``operator.dialog_answers``。同 ``operator_form`` 不是写账规则，不进 :func:`remembered`。
+# 代录中途配方外的业务选择框（CC 桌面版 1.12.23）：对象 = 框指纹（16 位十六进制），值 = 人选的按钮原文；同一本账套同一个框
+# 答一次，交代录时经 :func:`operator_dialogs` 带进载荷 ``operator.dialog_answers``。同 ``operator_form`` 不是写账规则，不进 :func:`remembered`。
 OPERATOR_DIALOG = "operator_dialog"
 OPERATOR_DIALOGS_MAX = 50
 ACCOUNT_SET = "account_set"
@@ -62,36 +66,46 @@ def assumed(company, kind, subject) -> str:
     return str((found[1].get(kind) or {}).get(subject) or "")
 
 
-def _name(company, kind, subject):
-    return "EXC-" + hashlib.sha256("\0".join([company, kind, subject]).encode("utf-8")).hexdigest()[:24]
+def _name(company, kind, subject, book=""):
+    return "EXC-" + hashlib.sha256("\0".join([company, kind, subject, *([book] if book else ())]).encode("utf-8")).hexdigest()[:24]
 
 
-def remembered(company, labels=None) -> dict:
-    """``{kind: {subject: value}}``：这家公司选过的（代录子菜单 ``operator_form`` 不在内：不是写账规则）。``labels`` 给个空字典就填上存着的那几项
-    记下时的名称 ``{(kind, subject): 名称}``（判定范围里临时当作选过的不在里面，`book_codes.remembered` 用）。"""
+def scope(kind, book) -> str:
+    """这一类的答案记在哪一本名下：``book`` 是账套键，没接账本、还没定写哪本的是空串；「用哪本」本身不分。没说是哪一本的不认（12-29）。"""
+    if kind == ACCOUNT_SET:
+        return ""
+    if book is None:
+        raise TypeError(f"an answer ({kind}) belongs to one account set: pass its key")
+    return str(book)[:140]
+
+
+def _of(company, kind, book) -> dict:
+    """只取这一本名下的（库里没有账套的可能是 NULL）。"""
+    where = scope(kind, book)
+    return {"company": company, "kind": kind, "book": where or ["is", "not set"]}
+
+
+def remembered(company, book) -> dict:
+    """``{kind: {subject: value}}``：这家公司在这一本里选过的（代录子菜单 ``operator_form`` 不在内：不是写账规则）。"""
     found, elsewhere = {}, None
-    for row in frappe.get_all(CHOICE, filters={"company": company, "kind": ["not in", [OPERATOR_FORM, OPERATOR_DIALOG]]},
-                              fields=["kind", "subject", "value", "label", "ledger", "modified"], limit_page_length=0):
-        if row.kind == PARTY:
+    for row in frappe.get_all(CHOICE, filters={**_of(company, "", book), "kind": ["not in", [OPERATOR_FORM, OPERATOR_DIALOG, ACCOUNT_SET]]},
+                              fields=["kind", "subject", "value", "ledger", "modified"], limit_page_length=0):
+        if row.kind == PARTY and not book:
             elsewhere = elsewhere or _other_ledger(company)  # loop-query: 有对方档答案时读一次公司行
             if elsewhere(row):
                 continue
         found.setdefault(row.kind, {})[row.subject or ""] = row.value or ""
-        if labels is not None:
-            labels[(row.kind, row.subject or "")] = row.get("label") or ""
     current = _ASSUMED.get()
     if current and current[0] == company:
         for kind, values in current[1].items():
             found.setdefault(kind, {}).update({subject: value for subject, value in values.items() if value})
-            for subject in values if labels is not None else ():
-                labels.pop((kind, subject), None)
     return found
 
 
-def labels_of(company, kind, subjects) -> dict:
-    """存着的这几项记下时的名称 ``{(kind, subject): 名称}``；判定范围里临时当作选过的不在里面（同 :func:`remembered` 的 ``labels``）。"""
+def labels_of(company, kind, subjects, book) -> dict:
+    """存着的这几项记下时的名称 ``{(kind, subject): 名称}``；判定范围里临时当作选过的不在里面。"""
     wanted = sorted({str(subject) for subject in subjects or () if subject and not assumed(company, kind, subject)})
-    rows = frappe.get_all(CHOICE, filters={"company": company, "kind": kind, "subject": ["in", wanted]}, fields=["subject", "label"],
+    rows = frappe.get_all(CHOICE, filters={**_of(company, kind, book), "subject": ["in", wanted]}, fields=["subject", "label"],
                           limit_page_length=len(wanted)) if wanted else []
     return {(kind, row.subject): row.label or "" for row in rows}
 
@@ -109,7 +123,7 @@ def company_ledger(company):
 
 
 def _other_ledger(company):
-    """回判断函数：这一条答案是不是换账本以前答的——答的是另一本账的编码，或「那本账里没有这一家」，换账本之后不算（12-27 D-139：选过的
+    """没记账套的那几条（选账套本身、没定哪本时答的）用。回判断函数：这一条答案是不是换账本以前答的——答的是另一本账的编码，或「那本账里没有这一家」，换账本之后不算（12-27 D-139：选过的
     按公司记、不分账本）。按答的时候接的是哪种账本（``ledger``）比，断开再连同一本账的照旧算数（12-28 D-147，原来按接上的时刻比）。
     没记下账本的（断开着时答的、迁移时分不出的）仍按时刻：接过 MR.ERP 的公司，早于这次接上的不算。"""
     row = company_ledger(company)
@@ -126,20 +140,29 @@ def _other_ledger(company):
     return elsewhere
 
 
-def chosen(company, kind, subject) -> str:
+def chosen(company, kind, subject, book=None) -> str:
     if kind == PARTY:
-        return chosen_many(company, kind, [subject]).get(str(subject or "")) or ""
-    return assumed(company, kind, subject) or frappe.db.get_value(CHOICE, _name(company, kind, subject), "value") or ""
+        return chosen_many(company, kind, [subject], book).get(str(subject or "")) or ""
+    name = _name(company, kind, subject, scope(kind, book))
+    return assumed(company, kind, subject) or frappe.db.get_value(CHOICE, name, "value") or ""
 
 
-def chosen_many(company, kind, subjects) -> dict:
+def given_anywhere(company, kind, subject) -> list:
+    """这家公司在各本账套里对这一项答过的值，新答的在前。只给与写进哪本无关的取数用（`products.ticket_units.factor_of`）；要人定的题、写进账本的
+    编码与科目一律只认那一本的（:func:`chosen`）。"""
+    rows = frappe.get_all(CHOICE, filters={"company": company, "kind": kind, "subject": subject}, fields=["value"],
+                          order_by="modified desc, name desc", limit_page_length=20)
+    return [row.value or "" for row in rows]
+
+
+def chosen_many(company, kind, subjects, book) -> dict:
     """``{subject: value}``：这家公司这一类、几个归类键选过的（一次取回，同 :func:`chosen`：判定范围里临时当作选过的优先）。"""
     wanted = sorted({str(subject) for subject in subjects or () if subject})
     if not wanted:
         return {}
-    rows = frappe.get_all(CHOICE, filters={"company": company, "kind": kind, "subject": ["in", wanted]},
+    rows = frappe.get_all(CHOICE, filters={**_of(company, kind, book), "subject": ["in", wanted]},
                           fields=["subject", "value", "ledger", "modified"], limit_page_length=len(wanted))
-    if kind == PARTY and rows:
+    if kind == PARTY and rows and not book:
         elsewhere = _other_ledger(company)
         rows = [row for row in rows if not elsewhere(row)]
     found = {row.subject: row.value or "" for row in rows}
@@ -172,16 +195,17 @@ def returned(picked, needed="") -> bool | None:
     return bool(picked.get("last_year")) and picked["book"]["key"] not in left
 
 
-def answered(company, kind, subject) -> tuple:
+def answered(company, kind, subject, book) -> tuple:
     """库里记着的这一项 ``(值, 最后一次答的时刻)``（不含判定范围里临时当作选过的）；没答过回 ``("", None)``。同一项再答同一个值
     也刷新时刻（:func:`remember` 照存一遍）：被拦后人重答一次就算新答案（`api._unanswered`）。"""
-    row = frappe.db.get_value(CHOICE, _name(company, kind, subject), ["value", "modified"], as_dict=True)
+    row = frappe.db.get_value(CHOICE, _name(company, kind, subject, scope(kind, book)), ["value", "modified"], as_dict=True)
     return (str(row.get("value") or ""), row.get("modified")) if row else ("", None)
 
 
-def remember(company, kind, subject, value, label=""):
-    """记下一项（同一项再选就改这一行）。调用方已核过权限与值在账套里。"""
-    name = _name(company, kind, subject)
+def remember(company, kind, subject, value, label="", book=None):
+    """记下一项（同一本里同一项再选就改这一行）。调用方已核过权限与值在账套里。"""
+    where = scope(kind, book)
+    name = _name(company, kind, subject, where)
     values = {"value": str(value or "")[:200], "label": str(label or "")[:200], "chosen_by": frappe.session.user,
               "ledger": ledger_kind(company_ledger(company))}
 
@@ -192,7 +216,7 @@ def remember(company, kind, subject, value, label=""):
             doc.save(ignore_permissions=True)
             return False
         doc = frappe.get_doc({"doctype": CHOICE, "name": name, "company": company, "kind": kind, "subject": subject,
-                              **values})
+                              "book": where, **values})
         doc.flags.name_set = True
         doc.insert(ignore_permissions=True, set_name=name)
         return True
@@ -205,26 +229,26 @@ def remember(company, kind, subject, value, label=""):
         _prune_per_document(company, kind, PARTY_DOCUMENT_LIKE)
 
 
-def under(company, kind, prefix, limit=500) -> list:
+def under(company, kind, prefix, book, limit=500) -> list:
     """这家公司这一类、归类键以 ``prefix`` 开头的几项（按「对方 × 品名」记的费用科目：``对方键|``，12-10）。"""
-    rows = frappe.get_all(CHOICE, filters={"company": company, "kind": kind, "subject": ["like", f"{prefix}%"]},
+    rows = frappe.get_all(CHOICE, filters={**_of(company, kind, book), "subject": ["like", f"{prefix}%"]},
                           fields=["subject"], limit_page_length=limit)
     return [row.subject for row in rows if str(row.subject or "").startswith(prefix)]  # LIKE 的 % / _ 不当通配
 
 
-def locked_values(company, kind, value) -> dict:
+def locked_values(company, kind, value, book) -> dict:
     """这家公司这一类记成 ``value`` 的几项 ``{subject: value}``，加锁读出（之后按它改写，`push.written_new_party`）。"""
     rows = frappe.db.sql(f"""SELECT subject, value FROM `tab{CHOICE}` WHERE company = %s AND kind = %s AND value = %s
-        LIMIT 200 FOR UPDATE""", (company, kind, value), as_dict=True)
+        AND COALESCE(book, '') = %s LIMIT 200 FOR UPDATE""", (company, kind, value, scope(kind, book)), as_dict=True)
     return {row.subject or "": row.value or "" for row in rows}
 
 
-def replace(company, kind, subject, expected, value, ledger) -> bool:
+def replace(company, kind, subject, expected, value, ledger, book) -> bool:
     """这一项此刻（加锁读出）仍是 ``expected`` 才改成 ``value``（收写成回执时把记成「新建」的对方改成回执带回的码，`push.written_new_party`：
     同时来的回执、期间有人改过都不覆盖）。回改了没有。
     ``ledger``：写成的是哪种账本。回执可能在公司换了账本以后才到：只改那种账本名下的（没记账本的旧答案也算），记的也是它，不按公司此刻接的
     记——不然下一张会把旧账本的编码当成新账本里的（D-170）。"""
-    name = _name(company, kind, subject)
+    name = _name(company, kind, subject, scope(kind, book))
     current = frappe.db.get_value(CHOICE, name, ["value", "ledger"], as_dict=True, for_update=True)
     if not current or str(current.value or "").strip() != str(expected) or (current.ledger or ledger) != ledger:
         return False
@@ -255,11 +279,15 @@ def slip_subject(result, ticket="") -> str:
     return choice_rules.supplier_subject("purchase", result.get("supplier_tax_id"), result.get("supplier_name"))
 
 
-def slip_answer(company, result, ticket="") -> str:
+def slip_answer(company, result, ticket="", session_id="") -> str:
     """这家公司对这家供应商的小票税额（或这一张票，见 :func:`slip_subject`）选过「抵 / 记费用」：回 ``claim`` / ``expense``；
     没选过、不用问回空串。"""
     subject = slip_subject(result, ticket) if company and (result or {}).get("slip_vat") else ""
-    return chosen(company, SLIP_VAT, subject) if subject else ""
+    if not subject:
+        return ""
+    from pearnly_erp_portal.express import book_match
+
+    return chosen(company, SLIP_VAT, subject, book_match.answer_key(company, result.get("doc_date"), session_id))   # 这张票要写的那一本里答的
 
 
 def slip_suggestion(company, result) -> str:
@@ -302,16 +330,18 @@ def operator_form(company, book_key, doc_type) -> str:
     """这家公司这份账套这种单（``HP`` / ``RR`` …）记住的代录子菜单文字（代录载荷 ``operator.form_choice``）；没记过回空串。"""
     if not company or not str(book_key or "").strip() or not str(doc_type or "").strip():
         return ""
-    return frappe.db.get_value(CHOICE, _name(company, OPERATOR_FORM, operator_subject(book_key, doc_type)), "value") or ""
+    return frappe.db.get_value(CHOICE, _name(company, OPERATOR_FORM, operator_subject(book_key, doc_type), scope(OPERATOR_FORM, book_key)), "value") or ""
 
 
 def listing(company) -> list:
     """这家公司记住的选择，全部（公司页「记住的选择」卡，欠账 B51，同 Cowork 能看能删；12-22 去掉只列 50 条的上限）：原样的行，新改的在前；显示的写法在
-    `masters.cc_service._choice_rows` 里换成人看得懂的。"""
-    return frappe.get_all(CHOICE, filters={"company": company, "kind": ["not in", list(PER_DOCUMENT)]},  # 只管一张单的不列（同 Cowork `of_sets`）  # bounded: 一家公司记住的选择
+    `masters.cc_service._choice_rows` 里换成人看得懂的。接着账本的公司，没记账套的（分不清是哪本的旧答案、没定哪本时答的）已不沿用，不列。"""
+    rows = frappe.get_all(CHOICE, filters={"company": company, "kind": ["not in", list(PER_DOCUMENT)]},  # 只管一张单的不列（同 Cowork `of_sets`）  # bounded: 一家公司记住的选择
                           or_filters=[["subject", "not like", PARTY_DOCUMENT_LIKE], ["subject", "is", "not set"]],
-                          fields=["name", "kind", "subject", "value", "label", "chosen_by", "modified"],
+                          fields=["name", "kind", "subject", "value", "label", "chosen_by", "modified", "book"],
                           order_by="modified desc, name desc", limit_page_length=0)
+    linked = bool(rows) and ledger_kind(company_ledger(company))
+    return [row for row in rows if row.get("book") or row.kind == ACCOUNT_SET or not linked]
 
 
 def forget(company, name) -> bool:
@@ -325,15 +355,15 @@ def forget(company, name) -> bool:
 SEVERAL_MAX = 2000  # 一次最多看这家公司几条长期对方档记忆
 
 
-def forget_several(company, config) -> int:
+def forget_several(company, config, book) -> int:
     """这份账套主档（``config``：``reported_customers`` / ``reported_suppliers``）里同税号有几个对方档的那些对方，删掉这家公司
-    记过的长期对方档记忆（12-14 用户：新的压住旧的，旧的直接删）：只管一张票的答案（``|doc:``）不动，单档税号不动。经
+    记过的长期对方档记忆在这一本名下的（12-14 用户：新的压住旧的，旧的直接删）：只管一张票的答案（``|doc:``）不动，单档税号不动。经
     ``frappe.delete_doc`` 删（留原生「已删除文档」记录）。主档读回落地时（`masters._land`）、写账准备遇到几个档时（`prepare`）、
     迁移补丁时调用；同一事务。回删掉几条。"""
     several = choice_rules.several_party_taxes(config)
     if not company or not any(several.values()):
         return 0
-    rows = frappe.get_all(CHOICE, filters={"company": company, "kind": "party", "subject": ["not like", PARTY_DOCUMENT_LIKE]},
+    rows = frappe.get_all(CHOICE, filters={**_of(company, PARTY, book), "subject": ["not like", PARTY_DOCUMENT_LIKE]},
                           fields=["name", "subject"], limit_page_length=SEVERAL_MAX)
     stale = [row.name for row in rows if choice_rules.stale_party_subject(row.subject, several)]
     for name in stale:
@@ -341,10 +371,10 @@ def forget_several(company, config) -> int:
     return len(stale)
 
 
-def operator_dialogs(company) -> dict:
-    """这家公司答过的代录中途选择框 ``{指纹: 按钮原文}``（最近答的 50 个），交代录时带进载荷 ``operator.dialog_answers``。"""
+def operator_dialogs(company, book) -> dict:
+    """这家公司在这一本里答过的代录中途选择框 ``{指纹: 按钮原文}``（最近答的 50 个），交代录时带进载荷 ``operator.dialog_answers``。"""
     if not company:
         return {}
-    rows = frappe.get_all(CHOICE, filters={"company": company, "kind": OPERATOR_DIALOG}, fields=["subject", "value"],
+    rows = frappe.get_all(CHOICE, filters=_of(company, OPERATOR_DIALOG, book), fields=["subject", "value"],
                           order_by="modified desc", limit_page_length=OPERATOR_DIALOGS_MAX)
     return {str(row.subject or ""): str(row.value or "") for row in rows if row.subject and row.value}

@@ -33,7 +33,7 @@ DOCTYPES = {"purchase": "Purchase Document", "amend": "Purchase Document", "sale
 def prepare(lab, manifest):
     co, tag = company(manifest), uuid.uuid4().hex[:8]
     return {**lab.python(manifest["site"], f"""
-from pearnly_erp_portal.express import choices, facts, push, target
+from pearnly_erp_portal.express import book_match, choices, facts, push, target
 from pearnly_erp_portal.express import api as express_api
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.purchasing import entry as purchase, suppliers
@@ -110,7 +110,7 @@ for kind, names in docs.items():
         for item in json.loads(frappe.db.get_value(doctype, name, "ledger_needed") or "[]"):
             rows = [r for r in express_api._options(item, data) if r.get("code")]
             if rows:
-                choices.remember({co!r}, item["kind"], item["subject"], rows[0]["code"], rows[0].get("name") or "")
+                choices.remember({co!r}, item["kind"], item["subject"], rows[0]["code"], rows[0].get("name") or "", book=book_match.answer_key({co!r}))
         for job in frappe.get_all("Pearnly CC Job", filters={{"source_doctype": doctype, "source_name": name,
                                                               "status": ["in", ["queued", "manual"]]}}, pluck="name"):
             jobs.cancel(job, "flow prepare")

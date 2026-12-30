@@ -34,7 +34,7 @@ from pearnly_core.assistant import sessions
 from pearnly_core.cc_desktop import jobs
 from pearnly_core.express_operator import tasks
 from pearnly_core.write_precheck import api as write_precheck, contracts as card_rules
-from pearnly_erp_portal.express import api, cc_tools, choices, conversation, facts, operator, precheck, push, target
+from pearnly_erp_portal.express import book_match, api, cc_tools, choices, conversation, facts, operator, precheck, push, target
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.products import service as products
 from pearnly_erp_portal.purchasing import entry, suppliers
@@ -85,7 +85,7 @@ def blocked_document(suffix, operator_run):
     # 新物料先答「新建」（同真机那张单当时的选择），开始前就没有要问的了
     for item in precheck.collect_document(push.PURCHASE, name)["items"]:
         if item["kind"] == "item":
-            choices.remember(company, "item", item["subject"], "__new__")
+            choices.remember(company, "item", item["subject"], "__new__", book=book_match.answer_key(company))
             out["item_subject"] = item["subject"]
     frappe.db.commit()
     out["ready_items_" + suffix] = kinds(precheck.collect_document(push.PURCHASE, name))
@@ -172,7 +172,7 @@ def cleanup(lab, manifest, params):
     lab.python(manifest["site"], f"""
 import os
 from pearnly_core.assistant import sessions
-from pearnly_erp_portal.express import choices
+from pearnly_erp_portal.express import book_match, choices
 frappe.set_user({USER!r})
 path, backup = {params.get("path")!r}, {params.get("backup")!r}
 if path and os.path.exists(path):
@@ -181,7 +181,7 @@ if backup and os.path.exists(backup):
     os.replace(backup, path)
 for kind, subject in (("item", {params.get("item_subject")!r}), (choices.STOCK_GROUP, {params.get("group_subject")!r})):
     if subject:
-        found = choices._name({params.get("company")!r}, kind, subject)
+        found = choices._name({params.get("company")!r}, kind, subject, book_match.answer_key({params.get("company")!r}))
         if frappe.db.exists(choices.CHOICE, found):
             frappe.delete_doc(choices.CHOICE, found, ignore_permissions=True, force=True)
 if {params.get("session")!r}:

@@ -331,9 +331,9 @@ def document(name, ref) -> dict:
     exempt = _registered(summary.company) == companies.VAT_YES and any(line.get("vat_exempt") for line in items)
     whole = False
     if exempt:
-        mode = _exempt_mode(summary.company, summary.day, recorded)
+        mode, where = _exempt_mode(summary.company, summary.day, recorded)
         if not mode:
-            return {"ref": ref, "hold": f"{contracts.CHOICE}:{EXEMPT_MODE}",
+            return {"ref": ref, "book": where, "hold": f"{contracts.CHOICE}:{EXEMPT_MODE}",
                     "needed": [{"kind": EXEMPT_MODE, "subject": "company", "label": "",
                                 "options": [{"code": EXEMPT_SPLIT, "name": ""}, {"code": EXEMPT_WHOLE, "name": ""}]}]}
         exempt = mode == EXEMPT_SPLIT
@@ -436,16 +436,16 @@ def _book_path(company, day, original="") -> str:
     return str(_original_book(company, day, original).get("path") or "")
 
 
-def _exempt_mode(company, day, recorded=""):
-    """单里有免税商品时怎么写：账套开了逐行 VAT（或电脑还没回报这一项）拆开写；没开的按公司问一次、记住复用（没问过回空）。
+def _exempt_mode(company, day, recorded="") -> tuple:
+    """单里有免税商品时怎么写：账套开了逐行 VAT（或电脑还没回报这一项）拆开写；没开的这份账套问一次、记住复用（没问过回空）。回 ``(写法, 那份账套)``。
     看的账套同写账准备（`conversation.wanted_for`，``recorded`` 是单上记的本对话账套）。"""
     from pearnly_erp_portal.express import choices, conversation, facts, push, target
 
     row = push._company(company)
-    book = (target.pick(row, str(day), conversation.wanted_for(row, recorded)).get("book") or {}).get("key")
-    if not book or facts.vat_initem(facts.load(book)) in (None, "Y"):
-        return EXEMPT_SPLIT
-    return choices.chosen(company, EXEMPT_MODE, "company")
+    book = target.pick(row, str(day), conversation.wanted_for(row, recorded)).get("book") or {}
+    if not book.get("key") or facts.vat_initem(facts.load(book["key"])) in (None, "Y"):
+        return EXEMPT_SPLIT, book
+    return choices.chosen(company, EXEMPT_MODE, "company", book["key"]), book
 
 
 def vat_fields(receipts, base, sign=1) -> dict:

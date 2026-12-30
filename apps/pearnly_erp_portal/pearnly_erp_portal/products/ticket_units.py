@@ -4,6 +4,8 @@
   （「1 กล่อง = ? ชิ้น」「1 ชิ้น = ? กล่อง」，由人填；原来不写方向，24 个按箱记的填 12 记成了 288 箱，D-97），按「物料 × 票面单位」记在公司的
   选择里（类别 ``unit``）。选了单位 = 按那个单位记、数量照票面；
   填了换算 = 单据行仍写票面单位，ERP 出入库与写账件都按它算（:func:`factor_of`）。
+- 公司名下有几本账套的，答案还分「这件物料在要写的那本里按什么单位」（:func:`_where`，12-29 D-267）：在按个记的那本里答的「个」怎么记，换到按箱记的
+  那本不能照用（票面 1 个写成了 1 箱）。各本单位都一样的（新年度整本复制）不重问，以前没分的答案也照用；不一样的，以前的不算，重新问。
 - 随单自动建的物料：票面没写单位时，数据库给 ``base_unit`` 补了默认值，那不是谁写的。单位是谁给的凭来源记，不凭数值认（主会话 12-23）：
   · 单据行的「单位」空着 = 票面没写（:func:`line_unit` 不把默认单位抄上去）；物料的「单位」空着 = 没人写过；
   · 票面后来真写了那个默认单位的，当场记到物料的「单位」上，从此就是有人写过的；
@@ -100,8 +102,20 @@ def spelled(units, unit) -> str:
 
 
 def subject(product, unit, base) -> str:
-    """归类键带上物料的基本单位：填的换算是「几个基本单位」，基本单位改了旧答案就不算，重新问。"""
+    """归类键带上物料的基本单位：填的换算是「几个基本单位」，基本单位改了旧答案就不算，重新问。答案记在哪一本名下见 :func:`answer_of`。"""
     return f"{PREFIX}{product}|{unit_rules.norm(unit)}|{unit_rules.norm(base)}"
+
+
+def allowed(company, product_doc, unit, day=None, session_id="") -> list:
+    """能直接选「按这个单位记」的单位。票面写的正是要写的那本里这件物料的单位、与 ERP 的不同，或那本里认不出是哪一件（名称不同、有几件同名）：
+    只能填换算——选了 ERP 的单位可能就是把 1 个当 1 箱。"""
+    from pearnly_erp_portal.express import book_codes
+    from pearnly_erp_portal.masters.selection import units_of
+
+    here = book_codes.unit_in(company, day, product_doc.name, session_id)
+    if here is None or here and not (unit_rules.same_unit(here, unit) and not unit_rules.same_unit(here, base_of(product_doc))):
+        return units_of(product_doc)
+    return []
 
 
 def base_of(product) -> str:
@@ -123,16 +137,26 @@ def problem(units, value) -> str:
     return found
 
 
-def answer_of(company, product, unit, base) -> str:
-    """这家公司对这件物料、这个票面单位答过的（单位名，或 ``factor:<几个基本单位>`` / ``per:<1 个基本单位 = 几个票面单位>``）；没答过回空。"""
-    from pearnly_erp_portal.express import choices
+def answer_of(company, product, unit, base, day=None, session_id="") -> str:
+    """这家公司在这张单（``day`` 单据日期、``session_id`` 收单那段对话）要写的那本账套里，对这件物料、这个票面单位答过的（单位名，或
+    ``factor:<几个基本单位>`` / ``per:<1 个基本单位 = 几个票面单位>``）；没答过回空。"""
+    from pearnly_erp_portal.express import book_match, choices
 
-    return choices.chosen(company, KIND, subject(product, unit, base)) if company and product and str(unit or "").strip() else ""
+    if not company or not product or not str(unit or "").strip():
+        return ""
+    return choices.chosen(company, KIND, subject(product, unit, base), book_match.answer_key(company, day, session_id))
 
 
-def factor_of(company, product, unit, base):
-    """人填的换算（1 票面单位 = 几个基本单位）；没填过回 None。"""
-    told = unit_rules.told_factor(answer_of(company, product, unit, base))
+def factor_of(company, product, unit, base, day=None):
+    """人填的换算（1 票面单位 = 几个基本单位）；没填过回 None。过账、写账取数用：先看这张单要写的那本里答的；那本里没答过的，用别的那本里最近填的
+    ——换算说的是 ERP 这件物料自己的单位，与写进哪本无关，这里又没有地方再问（改已入账的单、网页改日期落到另一本）。问不问人只看那一本
+    （:func:`settle`）；那本里答的是「按某个单位记」的不找别的。"""
+    answer = answer_of(company, product, unit, base, day)
+    if not answer and company and product and str(unit or "").strip():
+        from pearnly_erp_portal.express import choices
+
+        answer = next((value for value in choices.given_anywhere(company, KIND, subject(product, unit, base)) if unit_rules.told_factor(value)), "")
+    told = unit_rules.told_factor(answer)
     return unit_rules.as_decimal(told) if told else None
 
 
@@ -141,9 +165,9 @@ def book_pack(product, unit) -> bool:
     return bool(frappe.db.exists("ERP Product Unit", {"parenttype": PRODUCT, "parent": product, "unit_name": unit, SOURCE: ["is", "not set"]}))
 
 
-def told(company, product, unit, base, document=None) -> bool:
+def told(company, product, unit, base, document=None, day=None) -> bool:
     """人答过这件物料的这个票面单位怎么换（含 1 个对 1 个）。"""
-    return bool(product and (posted_factor(document, product, unit) or factor_of(company, product, unit, base)))
+    return bool(product and (posted_factor(document, product, unit) or factor_of(company, product, unit, base, day)))
 
 
 def posted_factor(document, product, unit):
@@ -190,7 +214,7 @@ def in_base_units(payload, told) -> dict:
     return desktop_units.settle({**payload, "items": items})
 
 
-def settle(company, product_doc, unit) -> tuple:
+def settle(company, product_doc, unit, day=None, session_id="") -> tuple:
     """收单行的票面单位 → ``(行上写的单位, 要不要问)``。物料的单位、同一个单位的另一种写法、答过的都不问；没答过照票面留着、要问。"""
     from pearnly_erp_portal.masters.selection import units_of
 
@@ -200,10 +224,10 @@ def settle(company, product_doc, unit) -> tuple:
     known = spelled(units, unit)
     if known:
         return known, False
-    answer = answer_of(company, product_doc.name, unit, base_of(product_doc))
-    if answer and not problem(units, answer):
+    answer = answer_of(company, product_doc.name, unit, base_of(product_doc), day, session_id)
+    if answer and not problem(allowed(company, product_doc, unit, day, session_id), answer):
         return (unit if unit_rules.told_factor(answer) else answer), False
     return unit, True
 
 
-__all__ = ["KIND", "OWN", "PREFIX", "READ", "SOURCE", "answer_of", "base_of", "book_pack", "default_unit", "factor_of", "former_base", "in_base_units", "kept_packs", "line_unit", "mark_written", "options", "posted_factor", "problem", "sent_unit", "settle", "spelled", "subject", "told", "unstated"]
+__all__ = ["KIND", "OWN", "PREFIX", "READ", "SOURCE", "allowed", "answer_of", "base_of", "book_pack", "default_unit", "factor_of", "former_base", "in_base_units", "kept_packs", "line_unit", "mark_written", "options", "posted_factor", "problem", "sent_unit", "settle", "spelled", "subject", "told", "unstated"]

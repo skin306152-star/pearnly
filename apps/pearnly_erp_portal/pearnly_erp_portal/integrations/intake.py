@@ -639,7 +639,7 @@ def _build_payload(doc, result) -> dict:
             line_items.settle_new(doc, chosen)
         payload = amendment.payload(doc.amends, result, chosen, line_items.received(doc))
         # 加的行：票面单位同新录入的票一样照答过的换（原单带来的行不动）
-        payload["lines"] = [_ticket_units([row], doc.company)[0] if row.pop(amendment.ADDED, None) else row for row in payload["lines"]]
+        payload["lines"] = [_ticket_units([row], doc.company, payload.get("doc_date"), getattr(doc, "session_id", None) or "")[0] if row.pop(amendment.ADDED, None) else row for row in payload["lines"]]
         return {**payload, "company": doc.company}
     # 识别出口已规整成纯数字（`purchasing.recognition.tidy_numbers`、`sales.contracts.map_recognised`）；规整之前存下的记录
     # 在这里再过一次（主会话 11-19：「1,234.50」入账报值无效、「฿100」静默变 0）
@@ -662,7 +662,8 @@ def _build_payload(doc, result) -> dict:
 
         # 小票 / 简易税票的税额抵不抵（用户 12-03，提交前问）：出卡前 / 复核前答过（按供应商记住）就按答案重算，提交的单一开始就对；
         # 还没答的带着「要问」（``slip_vat``），提交前的写账判定据此出题
-        answer = (chosen or {}).get(express_choices.SLIP_CHOICE) or express_choices.slip_answer(doc.company, result, doc.name)
+        answer = (chosen or {}).get(express_choices.SLIP_CHOICE) or express_choices.slip_answer(
+            doc.company, result, doc.name, str(getattr(doc, "session_id", None) or ""))
         result = recognition.with_vat_choice(result, answer)
         payload = {key: result[key] for key in recognition.HEADER_FIELDS
                    if result.get(key) not in (None, "")}
@@ -694,7 +695,7 @@ def _build_payload(doc, result) -> dict:
                     row["warehouse"] = doc.warehouse
                 lines.append(row)
             stock = {"update_stock": int(goods), "auto_create_product": int(goods)}
-        lines = _ticket_units(lines, doc.company)
+        lines = _ticket_units(lines, doc.company, payload.get("doc_date"), getattr(doc, "session_id", None) or "")
         payload.update(company=doc.company, lines=lines, is_paid=doc.is_paid,
                        payment_method=doc.payment_method or "cash", source="line", attachments=attachments, **stock,
                        **marks)  # 票面合计与识别标记（写账前核对，`express.contracts.printed_hold`）
@@ -727,7 +728,7 @@ def _build_payload(doc, result) -> dict:
         lines.append(row)
     if chosen:
         lines = _chosen_lines({"lines": lines}, chosen, line_items.received(doc))
-    lines = _ticket_units(lines, doc.company)
+    lines = _ticket_units(lines, doc.company, payload.get("doc_date"), getattr(doc, "session_id", None) or "")
     payload.update(company=doc.company, lines=lines, is_paid=doc.is_paid,
                    payment_method=doc.payment_method or None, source="line", attachments=attachments,
                    **(_place(chosen, lines) if chosen else {}), **marks)
@@ -799,7 +800,7 @@ def _chosen_lines(result, chosen, since=""):
     return lines
 
 
-def _ticket_units(lines, company=None):
+def _ticket_units(lines, company=None, day=None, session_id=""):
     """收单交单（LINE 保存、CC 引导直写、代录、开始前卡片）与 LINE「编辑」打开网页的预填共用（都经 :func:`build_payload`）：行上有物料、单位是
     票面读来的（人没在单位框里选过），单位不在这件物料的单位表里 → 照人答过的（`products.ticket_units.settle`）；还没答过的照票面留着，
     由收单自己出题（`express.operator.intake_items`），没答就交单时 ERP 按「单位未定义」拒。不替人换成物料的单位（12-14 问题 D 曾这样换，
@@ -815,7 +816,7 @@ def _ticket_units(lines, company=None):
                 docs[product] = frappe.get_doc("ERP Product", product) \
                     if frappe.db.exists("ERP Product", product) else None  # loop-query: 一张票里的几件物料，各取一次
             if docs[product] is not None:
-                row = {**row, "unit": ticket_units.settle(company, docs[product], row["unit"])[0], ticket_units.READ: 1}  # loop-query: 单位对不上的几行才查答案
+                row = {**row, "unit": ticket_units.settle(company, docs[product], row["unit"], day, session_id)[0], ticket_units.READ: 1}  # loop-query: 单位对不上的几行才查答案
         out.append(row)
     return out
 
@@ -967,7 +968,7 @@ def submit(name, payload, pick_party=False) -> dict:
                 found = same_new_item(made, row.get("description"), row.get("barcode"), row.get("unit"))
                 if found and not row.get("product"):
                     row.pop("new_item")
-                    row = _ticket_units([{**row, "product": found}], doc.company)[0]  # loop-query: 一张票里答了新建、又被别的票刚建出的那几行；答过的单位照套
+                    row = _ticket_units([{**row, "product": found}], doc.company, payload.get("doc_date"), getattr(doc, "session_id", None) or "")[0]  # loop-query: 一张票里答了新建、又被别的票刚建出的那几行；答过的单位照套
             lines.append(row)
         payload["lines"] = lines
     # 网页多票另建的照网页上传识别记「识别」（同网页新建，`contracts.SOURCE_OCR`）；LINE / CC 来的照旧记 line

@@ -130,7 +130,7 @@ def _customer_key(payload, company=None, *, claim=True, pick=False):
         # 同税号几个档（12-14 用户：每批必选、不预选）：分店号恰好对上一条也不挂它；用不挂码的本地档，写账时按票面记号问
         key = unlinked_party("customer", tax, branch_type=branch_type, branch_no=branch)
     elif not key and tax:
-        key = (match_party("customer", name, tax_id=tax, branch_type=branch_type, branch_no=branch, company=company,
+        key = (match_party("customer", name, tax_id=tax, branch_type=branch_type, branch_no=branch, company=company, day=payload.get("doc_date"),
                            ambiguous="none")
                or unlinked_party("customer", tax, branch_type=branch_type, branch_no=branch))
         ledger_branch = branch if branch_type == "branch" else "00000"
@@ -143,7 +143,7 @@ def _customer_key(payload, company=None, *, claim=True, pick=False):
     if not key and not booked and not several:
         # 同税号几个档分不出时不按名称认（连锁各送货点档名常一样，12-14）：建 / 用不挂码的本地档，写账时按票面记号问挂哪个
         # 读到税号的，同名却登记着另一个税号的档不挂（可能是另一家，12-27 D-139）：随单新建，写账时让人定（同采购）
-        key = match_party("customer", name, company=company, not_tax=tax, **({} if claim else {"ambiguous": "none"}))
+        key = match_party("customer", name, company=company, day=payload.get("doc_date"), not_tax=tax, **({} if claim else {"ambiguous": "none"}))
     return key, booked
 
 
@@ -342,7 +342,7 @@ def _post(payload, request_id, fingerprint, name, allow_duplicate=False, pick_pa
     doc.flags.sales_action = True
     doc.save()
     if kind == contracts.RECEIPT:
-        printed_payment.remember(company, "sales", payload, buyer_name)
+        printed_payment.remember(company, "sales", payload, buyer_name, day)
     line_memory.learn(company, "sales", party_tax, buyer_name, doc.lines, doc.name)
     for product in created:  # 随单新建的物料记下是哪张单建的（物料页「来由」）
         frappe.db.set_value("ERP Product", product, {"origin_doctype": DOCTYPE, "origin_name": doc.name},

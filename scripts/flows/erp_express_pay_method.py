@@ -79,14 +79,14 @@ def cleanup(lab, manifest, params):
     """账套资料原样还原、记住的选择删掉、建的单作废。成功、失败、超时都跑。"""
     lab.python(manifest["site"], f"""
 import os
-from pearnly_erp_portal.express import choices
+from pearnly_erp_portal.express import book_match, choices
 path, backup = {params.get("path")!r}, {params.get("backup")!r}
 if path and os.path.exists(path):
     os.remove(path)
 if backup and os.path.exists(backup):
     os.replace(backup, path)
 for kind, subject in {[*(params.get("remembered") or []), *[row[:2] for row in params.get("needed") or []]]!r}:
-    found = choices._name({params.get("company")!r}, kind, subject)
+    found = choices._name({params.get("company")!r}, kind, subject, book_match.answer_key({params.get("company")!r}))
     if frappe.db.exists(choices.CHOICE, found):
         frappe.delete_doc(choices.CHOICE, found, ignore_permissions=True, force=True)
 frappe.db.commit()
@@ -121,14 +121,14 @@ def judge(params, results, camera_code=None):
 
 def verify(lab, manifest, params, camera_code=None):
     got = lab.python(manifest["site"], f"""
-from pearnly_erp_portal.express import choices, push
+from pearnly_erp_portal.express import book_match, choices, push
 frappe.set_user({USER!r})
 kind, subject = {params['needed'][0][0]!r}, {params['needed'][0][1]!r}
 def body(name):
     made = push.prepare_only(push.PURCHASE, name)
     payload = made.get("payload") or {{}}
     return {{"hold": made.get("hold"), "needed": made.get("needed"), "doctype": payload.get("doctype"), "version": payload.get("payload_version"), "pay_method": payload.get("pay_method")}}
-print(json.dumps({{"kept": frappe.db.get_value(choices.CHOICE, choices._name({params['company']!r}, kind, subject), "value"),
+print(json.dumps({{"kept": frappe.db.get_value(choices.CHOICE, choices._name({params['company']!r}, kind, subject, book_match.answer_key({params['company']!r})), "value"),
     "first": body({params['doc']!r}), "second": body({params['second']!r}), "cash": body({params['cash']!r})}}, default=str))
 """)
     def right(row):

@@ -13,10 +13,11 @@ TICKET = {"supplier_name": "ACME", "buyer_name": "ACME", "document_type": "tax_i
 
 class WebPayment(unittest.TestCase):
     def setUp(self):
+        self.enterContext(mock.patch("pearnly_erp_portal.express.book_match.answer_key", return_value="BK"))   # 答案记在哪一本名下（12-29）
         self.memory = {}
         self.enterContext(mock.patch.object(payment, "_", lambda text: text))
-        self.enterContext(mock.patch.object(choices, "chosen", side_effect=lambda company, kind, subject: self.memory.get(subject, "")))
-        self.enterContext(mock.patch.object(choices, "remember", side_effect=lambda company, kind, subject, value, label="": self.memory.update({subject: value})))
+        self.enterContext(mock.patch.object(choices, "chosen", side_effect=lambda company, kind, subject, book=None: self.memory.get(subject, "")))
+        self.enterContext(mock.patch.object(choices, "remember", side_effect=lambda company, kind, subject, value, label="", book=None: self.memory.update({subject: value})))
         self.enterContext(mock.patch("pearnly_erp_portal.integrations.intake.buyer_tax", return_value=""))
 
     def test_only_a_basis_fills_it_in(self):

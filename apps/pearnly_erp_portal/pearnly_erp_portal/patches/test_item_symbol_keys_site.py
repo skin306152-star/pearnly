@@ -49,8 +49,8 @@ class ItemSymbolKeys(unittest.TestCase):
                 ("item", "stock|PRD-0012"): "P12"}
         patch.execute()
         self.assertEqual(self.saved(), want)
-        self.assertEqual(choices.chosen(CO, "item", rules.item_subject("purchase", TAX, "", "ท่อ 1 / 2 นิ้ว")), "P-HALF")
-        self.assertEqual(choices.chosen(CO, "item", rules.item_subject("purchase", TAX, "", "ท่อ 12 นิ้ว")), "")
+        self.assertEqual(choices.chosen(CO, "item", rules.item_subject("purchase", TAX, "", "ท่อ 1 / 2 นิ้ว"), ""), "P-HALF")
+        self.assertEqual(choices.chosen(CO, "item", rules.item_subject("purchase", TAX, "", "ท่อ 12 นิ้ว"), ""), "")
         # 上线后新记的（没有原名）、再跑一遍：不删、不动
         choice("item", HEAD + "ท่อ12นิ้ว", "P12")
         frappe.get_doc({"doctype": "Patch Log", "patch": patch.PATCH}).insert(ignore_permissions=True)

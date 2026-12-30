@@ -139,10 +139,10 @@ def judge(params, results, camera_code=None):
 def verify(lab, manifest, params, camera_code=None):
     checks = purchase.verify(lab, manifest, params, camera_code)
     got = lab.python(manifest["site"], f"""
-from pearnly_erp_portal.express import choices, operator
+from pearnly_erp_portal.express import book_match, choices, operator
 row = frappe.db.get_value("ERP LINE Intake", {params['intake']!r}, ["result", "direction", "company", "is_paid", "payment_method"], as_dict=True)
 subject = operator.payment_subject(row.direction, json.loads(row.result or "{{}}"))
-print(json.dumps({{"remembered": choices.chosen(row.company, operator.PAYMENT_KIND, subject) or "",
+print(json.dumps({{"remembered": choices.chosen(row.company, operator.PAYMENT_KIND, subject, book_match.answer_key(row.company)) or "",
                   "is_paid": row.is_paid, "payment_method": row.payment_method or ""}}))
 """)
     return checks + [

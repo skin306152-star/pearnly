@@ -585,7 +585,7 @@ def _land(company, book, made, inline=True):
     from pearnly_erp_portal.express import choices
 
     try:
-        choices.forget_several(company, facts.reported(data))
+        choices.forget_several(company, facts.reported(data), book["key"])
     except Exception:  # noqa: BLE001 — 失败不挡主档落地（判定本来就不用它们，写账准备、迁移补丁还会删）
         frappe.log_error(title="ERP several parties cleanup failed", message=frappe.get_traceback()[-1500:])
         frappe.clear_messages()

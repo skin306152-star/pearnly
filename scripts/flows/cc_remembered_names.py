@@ -25,12 +25,12 @@ def prepare(lab, manifest):
     company = manifest.get("company") or manifest["companies"][0]
     made = lab.python(manifest["site"], f"""
 from pearnly_core.assistant import sessions
-from pearnly_erp_portal.express import choices
+from pearnly_erp_portal.express import book_match, choices
 language = frappe.db.get_value("User", {USER!r}, "language")
 supplier = frappe.get_doc({{"doctype": "ERP Supplier", "supplier_name": "Flow D76 Supplier", "tax_id": {TAX!r}}}).insert(ignore_permissions=True)
 before = {{row.name for row in choices.listing({company!r})}}
 for kind, subject, value, label in {ROWS!r}:
-    choices.remember({company!r}, kind, subject, value, label)
+    choices.remember({company!r}, kind, subject, value, label, book=book_match.answer_key({company!r}))
 rows = [row.name for row in choices.listing({company!r}) if row.name not in before]
 frappe.set_user({USER!r})
 session = sessions.create(project={company!r})["id"]

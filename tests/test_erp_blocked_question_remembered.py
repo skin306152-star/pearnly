@@ -51,7 +51,7 @@ class BlockedQuestion(base.PushModule):
                 mock.patch.object(api.facts, "load", lambda key: {}),
                 mock.patch.object(api.guard, "has", lambda capability, user=None: True),
                 mock.patch.object(api.choices, "answered",
-                                  lambda company, kind, subject: self.answers.get((kind, subject), ("", None))),
+                                  lambda company, kind, subject, book: self.answers.get((kind, subject), ("", None)) if book == "BOOK-1" else ("", None)),
                 mock.patch.object(api.frappe.db, "get_value", self.get_value, create=True)):
             patch.start()
             self.addCleanup(patch.stop)
@@ -218,9 +218,9 @@ class Answered(unittest.TestCase):
         stored = {"value": "DM", "modified": AFTER}
         with mock.patch.object(choices.frappe.db, "get_value", lambda *args, **kwargs: dict(stored), create=True), \
                 choices.assuming("CO-1", {"stock_group": {"BOOK-1": "P002"}}):
-            self.assertEqual(choices.answered("CO-1", "stock_group", "BOOK-1"), ("DM", AFTER))
+            self.assertEqual(choices.answered("CO-1", "stock_group", "BOOK-1", "BOOK-1"), ("DM", AFTER))
         with mock.patch.object(choices.frappe.db, "get_value", lambda *args, **kwargs: None, create=True):
-            self.assertEqual(choices.answered("CO-1", "stock_group", "BOOK-1"), ("", None))
+            self.assertEqual(choices.answered("CO-1", "stock_group", "BOOK-1", "BOOK-1"), ("", None))
 
 
 if __name__ == "__main__":

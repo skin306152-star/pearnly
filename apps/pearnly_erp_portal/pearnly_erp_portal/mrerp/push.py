@@ -144,7 +144,7 @@ def prepare(doctype, name, document) -> dict:
     menu_view, master_view = choices.views(row, book)
     party_field = "supplier" if body["direction"] == "purchase" else "customer"
     found = frappe.db.get_value(doctype, name, ["doc_kind", "payment_method", party_field, "ocr_review"], as_dict=True) or {}
-    settled, party = units_of(row, book, body, found.get("doc_kind")), party_of(row, body)
+    settled, party = units_of(row, book, body, found.get("doc_kind")), party_of(row, body, book)
     needed = [*contracts.needed(menu_view, master_view, body["direction"]), *party["needed"], *settled["needed"]]  # 一次问齐
     if needed:
         return {"hold": contracts.CHOICE, "needed": needed, "book": book}
@@ -175,7 +175,7 @@ def for_mrerp(body) -> dict:
 PARTY_CODE_KEYS = ("party_code", "party_code_tax", "party_picked")  # 单上挂的档那几栏（`express.contracts.pages`）
 
 
-def party_of(row, body) -> dict:
+def party_of(row, body, book=None) -> dict:
     """这张单的对方在 MR.ERP 里是哪个档（D-104，判法与题同 Express、与 Cowork 同一份 `known_parties`）→ ``{"frozen": 冻结进载荷的, "needed": 要人选的}``。
     按这家公司从 MR.ERP 同步来的主档判；没同步过、散客与没有对方身份的不判（导入那一步现读，定不了就停下、回来再问）。"""
     from pearnly_core.express_rules.push import choices as rules
@@ -192,7 +192,7 @@ def party_of(row, body) -> dict:
     own = rules.party_document_subject(fields, direction)
     side = "buyer" if direction == "sales" else "seller"
     family = rules.party_subject(direction, fields.get(f"{side}_tax"), fields.get(f"{side}_branch"), fields.get(f"{side}_name"))
-    remembered = {subject: value for subject, value in express_choices.chosen_many(row.name, "party", [own, family]).items() if value}
+    remembered = {subject: value for subject, value in express_choices.chosen_many(row.name, "party", [own, family], choices.place(row, book)[1]).items() if value}
     question = known_parties.question(fields, direction, rows, remembered)
     code = rules.party_in_book(fields, direction, rows, remembered)[0] if rows and not question else ""
     # 这张票自己答过（同税号几个档）：同步来的主档可能还没跟上那几个档，不按它推的码直接挂，交导入那一步照现读的与这个答案再判
@@ -234,7 +234,7 @@ def _line_units_of(row, book, body) -> tuple:
     items = contracts.history(body, company_name="")["fields"]["items"]
     rows = item_units.rows_of(items, lambda name: _resolve_product_code(name, lookup), stored)
     subjects = [item_units.subject(code, item_units.printed(item)[0], units) for item, code, _label, units in rows]
-    remembered = express_choices.chosen_many(row.name, UNIT, subjects) if subjects else {}
+    remembered = express_choices.chosen_many(row.name, UNIT, subjects, choices.place(row, book)[1]) if subjects else {}
     answers, needed = item_units.judge(rows, direction, remembered)
     return answers, question_context.with_context(needed, express_contracts.pages(body)[0]["fields"], direction)
 
@@ -289,7 +289,7 @@ def new_units_of(row, book, body) -> tuple:
                                       for item, line in zip(shown, lines)]}
     known = {"observed": choices.observed(row, book), "mapped": contracts.products(body, _ledger_codes(row.name, body))}
     subjects = new_units.subjects(fields, direction)
-    units, needed = new_units.judge(fields, direction, remembered=express_choices.chosen_many(row.name, new_units.UNIT, subjects)
+    units, needed = new_units.judge(fields, direction, remembered=express_choices.chosen_many(row.name, new_units.UNIT, subjects, choices.place(row, book)[1])
                                     if subjects else {}, **known)
     return units, question_context.with_context(needed, fields, direction)
 
@@ -594,7 +594,7 @@ def party_asked(row, book, body, stopped=False) -> list:
     from pearnly_core.mrerp import masters as master_rules
     from pearnly_core.mrerp.push import known_parties
 
-    found = party_of(row, body)
+    found = party_of(row, body, book)
     if not found["frozen"] or not stopped and (found["needed"] or found["frozen"].get("code")):
         return found["needed"]  # 同步来的主档已定了码（同 :func:`prepare` 交给导入的）：不按存回的候选另问
     rows = ((choices.observed(row, book) or {}).get(master_rules.PARTIES) or {}).get(known_parties.SIDES[body["direction"]]) or []
@@ -612,14 +612,14 @@ def held_party(doctype, name, company) -> list | None:
     不是停在这一题上的回 None（调用方照旧按主档判，:func:`party_asked`）。"""
     from pearnly_erp_portal.express import choices as express_choices  # 同 :func:`prepare`
 
-    row = _row(doctype, name, ["ledger_state", "ledger_reason", "ledger_needed"]) or {}
+    row = _row(doctype, name, ["ledger_state", "ledger_reason", "ledger_needed", "ledger_book"]) or {}
     if row.get("ledger_state") != express_contracts.HELD or row.get("ledger_reason") != contracts.CHOICE:
         return None
     asked = [item for item in json.loads(row.get("ledger_needed") or "[]") if item.get("kind") == "party"]
     if not asked:
         return None
     key = lambda item: item.get("record_subject") or item["subject"]  # noqa: E731  答案记在哪个键上，同收答案那处
-    told = express_choices.chosen_many(company, "party", [key(item) for item in asked])
+    told = express_choices.chosen_many(company, "party", [key(item) for item in asked], row.get("ledger_book") or "")
     return [item for item in asked if told.get(key(item)) not in {option["code"] for option in item.get("options") or ()}]
 
 
@@ -762,6 +762,7 @@ def _record(doctype, name, answers):
         return None  # 答的那几题一道都不在问了：别人答完、重新准备后停在别的题或别的原因上
     # 菜单 / 默认值记在停下时选中的那本名下（单据上的 ``ledger_book``）；那本已不在这家名单里就不收
     book = catalog.pick(row.company, None, row.ledger_book)["book"] if row.ledger_book else None
+    where = str(row.ledger_book or "")
     for given in answers or []:
         item = needed.get((given.get("kind"), given.get("subject"))) if isinstance(given, dict) else None
         value = str(given.get("value") or "").strip() if item else ""
@@ -769,7 +770,7 @@ def _record(doctype, name, answers):
             told = item_units.accepted(item, value)  # 选一个单位，或填换算（已有物料，D-80）
             if told is None:
                 return False
-            express_choices.remember(row.company, UNIT, item["subject"], *told)  # loop-query: 一张单几件单位要人定的物料
+            express_choices.remember(row.company, UNIT, item["subject"], *told, book=where)  # loop-query: 一张单几件单位要人定的物料
             continue
         options = {option["code"]: option.get("name") or "" for option in (item or {}).get("options") or []}
         if not item or value not in options:
@@ -777,12 +778,12 @@ def _record(doctype, name, answers):
         if item["kind"] == "party":
             # 同税号几个档只记在这张单自己的键上（``record_subject``），其余按这一家记（同写 Express）
             express_choices.remember(row.company, "party", item.get("record_subject") or item["subject"], value,  # loop-query: 一张单一个对方
-                                     options[value] or item.get("label") or "")
+                                     options[value] or item.get("label") or "", book=where)
             continue
         if item["kind"] == express_choices.ACCOUNT_SET:
             # 同期两本选哪本：与 Express 同一个记忆（这家公司 × 这个会计年度），`catalog.pick` 下次照它选
-            express_choices.remember(row.company, item["kind"], item["subject"], value,  # loop-query: 停在单据上的几项
-                                     options[value] or item.get("label") or "")
+            express_choices.remember(row.company, express_choices.ACCOUNT_SET, item["subject"], value,  # loop-query: 停在单据上的几项
+                                     options[value] or item.get("label") or "")   # 用哪本：值就是账套，不带 ``book``
             continue
         if (row.ledger_book and book is None) or choices.choose(row.company, item["kind"], item["subject"], value, book) is None:
             return False

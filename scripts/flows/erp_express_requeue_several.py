@@ -30,7 +30,7 @@ def prepare(lab, manifest):
     return lab.python(manifest["site"], f"""
 import os, time
 from pearnly_core.cc_desktop import jobs
-from pearnly_erp_portal.express import choices, facts, push, target
+from pearnly_erp_portal.express import book_match, choices, facts, push, target
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.purchasing import entry
 frappe.set_user({USER!r})
@@ -96,7 +96,7 @@ def cleanup(lab, manifest, params):
     void_documents(lab, manifest["site"], [params.get("doc")])
     lab.python(manifest["site"], f"""
 import os
-from pearnly_erp_portal.express import choices
+from pearnly_erp_portal.express import book_match, choices
 frappe.set_user({USER!r})
 path, backup = {params.get("path")!r}, {params.get("backup")!r}
 if backup and os.path.exists(backup):
@@ -152,7 +152,7 @@ def verify(lab, manifest, params, camera_code=None):
     got = lab.python(manifest["site"], f"""
 import time
 from pearnly_core.cc_desktop import jobs
-from pearnly_erp_portal.express import choices, push
+from pearnly_erp_portal.express import book_match, choices, push
 for _ in range(40):
     frappe.db.rollback()
     if frappe.db.get_value("Purchase Document", {params['doc']!r}, "ledger_job"):
@@ -163,7 +163,7 @@ payload = {{}}
 if row.ledger_job:
     payload = json.loads(frappe.db.get_value(jobs.JOB, row.ledger_job, "payload") or "{{}}")
 supplier = (payload.get("supplier") or payload.get("party") or {{}})
-memory = {{k: v for k, v in (choices.remembered({params['company']!r}).get("party") or {{}}).items() if {TAX!r} in k}}
+memory = {{k: v for k, v in (choices.remembered({params['company']!r}, book_match.answer_key({params['company']!r})).get("party") or {{}}).items() if {TAX!r} in k}}
 print(json.dumps({{"row": row, "code": supplier.get("code") if isinstance(supplier, dict) else None, "memory": memory}}, default=str))
 """)
     row, memory = got.get("row") or {}, got.get("memory") or {}

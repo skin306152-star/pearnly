@@ -233,7 +233,7 @@ def _unanswered(row, job, needed) -> list:
     data = facts.load(row.get("ledger_book")) if row.get("ledger_book") else None
     still = []
     for item in needed:
-        value, at = choices.answered(row.company, item["kind"], item["subject"])  # loop-query: 被拦的只有一两项（对方档 / 存货组 / 服务口径），有界
+        value, at = choices.answered(row.company, item["kind"], item["subject"], row.get("ledger_book") or "")  # loop-query: 被拦的只有一两项（对方档 / 存货组 / 服务口径），有界
         if value and at and at > stopped and value in {option["code"] for option in _options(item, data)}:
             continue
         still.append(item)
@@ -595,9 +595,9 @@ def _record(doctype, name, answers) -> bool | None:
         # 同税号几个对方档：记在这张单自己的键上（12-14 每批必选，不进公司记忆）
         # overwrite-ok: 人答的，几个人答同一题以后到的为准（D-169）
         choices.remember(row.company, item["kind"], item.get("record_subject") or item["subject"], value,
-                         options[value] or value or item.get("label") or "")
+                         options[value] or value or item.get("label") or "", book=row.ledger_book or "")
     for subject, value, label in ticks:
-        choices.remember(row.company, new_item_negallow.KIND, subject, value, label)  # loop-query: 一张单几件新建物料
+        choices.remember(row.company, new_item_negallow.KIND, subject, value, label, book=row.ledger_book or "")  # loop-query: 一张单几件新建物料
     if blocked:
         jobs.cancel(job["job"], "replaced")  # 拦下的那件没写进去（整笔回滚）：撤掉，按选的对方档重新准备一件
         push._set(doctype, name, {"ledger_state": contracts.QUEUED, "ledger_job": None})
@@ -622,7 +622,7 @@ def _saved(doctype, name) -> bool | None:
 
 
 def remember_party_account(doctype, row, value) -> dict:
-    """按公司记住「这家对方的单记到某科目」（CC ``erp_party_account_save``，欠账 B52）。调用方已按单据页的写权限取到 ``row``、
+    """按公司、这张单所在的账套记住「这家对方的单记到某科目」（CC ``erp_party_account_save``，欠账 B52）。调用方已按单据页的写权限取到 ``row``、
     过了公司闸。科目码按这张单所在账套报来的科目表核过才记；归类键 = 共用写账规则的 `supplier_subject`（税号，没有按名称），
     之后这家对方的单准备写账时规则直接用它（`prepare` → `choice_rules.resolve`）。"""
     if doctype != push.PURCHASE:  # 记住的对方科目只有进项的费用科目用（`choice_rules`：销项收入科目按任务默认 / 账套记一个）
@@ -640,10 +640,10 @@ def remember_party_account(doctype, row, value) -> dict:
     party = push._party(doctype, row)
     subject = choice_rules.supplier_subject(push.DIRECTIONS[doctype], party.get("tax_id"), party.get("name"))
     label = str(found.get("name") or "")
-    choices.remember(row.company, "account", subject, value, label)
-    for line in choices.under(row.company, "account", subject + "|"):
+    choices.remember(row.company, "account", subject, value, label, book=book["key"])
+    for line in choices.under(row.company, "account", subject + "|", book["key"]):
         # 人说「这家对方的单记到这个科目」：这家对方按品名记过的（写成后按行记下的，12-10）一并改成它，不再盖过这一句
-        choices.remember(row.company, "account", line, value, label)  # loop-query: 这家对方按品名记过的几条
+        choices.remember(row.company, "account", line, value, label, book=book["key"])  # loop-query: 这家对方按品名记过的几条
     frappe.db.commit()
     return {"status": "saved", "company": row.company, "party": party.get("name") or party.get("tax_id") or "",
             "subject": subject, "account": value, "account_name": label}

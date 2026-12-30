@@ -27,12 +27,13 @@ def require(payload) -> None:
         frappe.throw(_(operator.NO_PAYMENT_TEXT))
 
 
-def remember(company, direction, payload, label="") -> None:
-    """人在「要选」的那一栏选了的按对方记住，下一张不再问（同 CC 卡上答的）；没读到客户的税票只管这一张。"""
-    from pearnly_erp_portal.express import choices, operator
+def remember(company, direction, payload, label="", day=None) -> None:
+    """人在「要选」的那一栏选了的按对方记在这张单（``day`` 单据日期）要写的那本账套名下，下一张不再问（同 CC 卡上答的）；没读到客户的税票只管这一张。"""
+    from pearnly_erp_portal.express import book_match, choices, operator
 
     subject = str(payload.get(ASK) or "")
     if not subject.startswith(f"{operator.INTAKE_PAY}{direction}|") or len(subject) > 140 or operator.UNREAD_CUSTOMER in subject:
         return
     paid = str(payload.get("is_paid")).lower() not in ("0", "false")
-    choices.remember(company, operator.PAYMENT_KIND, subject, str(payload.get("payment_method") or "") if paid else operator.UNPAID, label)
+    choices.remember(company, operator.PAYMENT_KIND, subject, str(payload.get("payment_method") or "") if paid else operator.UNPAID, label,
+                     book=book_match.answer_key(company, day))

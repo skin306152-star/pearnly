@@ -1142,6 +1142,7 @@ class LineItemsBase(Base):
 
     def setUp(self):
         super().setUp()
+        self.enterContext(patch("pearnly_erp_portal.express.book_match.answer_key", return_value="BK"))   # 答案记在哪一本名下（12-29）
         from pearnly_erp_portal.integrations import line_items
 
         self.items = line_items
@@ -1169,7 +1170,7 @@ class LineItemsBase(Base):
         self.express_items = []
         self.enterContext(patch("pearnly_erp_portal.express.choices.chosen", return_value=""))
         self.enterContext(patch("pearnly_erp_portal.express.choices.remember",
-                                side_effect=lambda *args: self.express_items.append(args)))
+                                side_effect=lambda *args, **more: self.express_items.append(args)))
         # 记过的仓（`line_memory.remembered_warehouse`，评估 12-10 第 15 节）：这组默认没记过
         self.enterContext(patch("pearnly_erp_portal.products.line_memory.remembered_warehouse", return_value=None))
         # 按行推荐（`operator.line_choice` 读科目表与行历史）：这组默认没有推荐，要测推荐排第一的用例自己给

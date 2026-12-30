@@ -77,7 +77,7 @@ def options(company, book, label) -> list:
 
     walk_in = [{"code": FALLBACK, "ref": "", "name": label}]
     named, more = _candidates(book)
-    if not named or choices.chosen(company, choices.PARTY, choice_rules.walk_in_subject(book["key"])):
+    if not named or choices.chosen(company, choices.PARTY, choice_rules.walk_in_subject(book["key"]), book["key"]):
         return walk_in
     return [{"code": PREFIX + row["code"], "ref": row["code"], "name": row.get("name") or row["code"]} for row in named[:SHOWN]] \
         + (walk_in if more or len(named) > SHOWN else [])
@@ -182,8 +182,8 @@ def settle(company, value, book) -> str:
         return ""
     whole = choice_rules.walk_in_subject(book["key"])
     if whole not in _ANSWERED.get() and any(row["code"] == code for row in _candidates(book)[0]) \
-            and not choices.chosen(company, choices.PARTY, whole):
-        choices.remember(company, choices.PARTY, whole, code, str(values.get("customer_name") or ""))
+            and not choices.chosen(company, choices.PARTY, whole, book["key"]):
+        choices.remember(company, choices.PARTY, whole, code, str(values.get("customer_name") or ""), book=book["key"])
     return customer
 
 

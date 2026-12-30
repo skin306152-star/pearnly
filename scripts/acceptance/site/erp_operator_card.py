@@ -59,7 +59,7 @@ try:
     from pearnly_core.express_rules.targets import stock_groups
     from pearnly_core.write_precheck import api as precheck_api
     from pearnly_core.write_precheck import contracts as card_rules
-    from pearnly_erp_portal.express import choices, facts, push, target
+    from pearnly_erp_portal.express import book_match, choices, facts, push, target
 
     if not (TEST_SITES.fullmatch(site) or site.endswith(".maclab.localhost")):
         raise SystemExit(f"refuse: {site} is not a test tenant")
@@ -281,12 +281,12 @@ finally:
     if restore_groups is not None:
         # 还原开跑前这家公司记的存货科目组选择（这一轮答的不留）
         try:
-            from pearnly_erp_portal.express import choices
+            from pearnly_erp_portal.express import book_match, choices
 
             frappe.db.rollback()
             frappe.db.delete(choices.CHOICE, {"company": result.get("company"), "kind": choices.STOCK_GROUP})
             for row in restore_groups:
-                choices.remember(result["company"], choices.STOCK_GROUP, row.subject, row.value, row.label)
+                choices.remember(result["company"], choices.STOCK_GROUP, row.subject, row.value, row.label, book=book_match.answer_key(result["company"]))
             frappe.db.commit()
         except Exception:
             result["restore_error"] = frappe.get_traceback()[-500:]

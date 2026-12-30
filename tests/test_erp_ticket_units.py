@@ -182,7 +182,7 @@ class Settle(unittest.TestCase):
         selection = types.ModuleType("pearnly_erp_portal.masters.selection")
         selection.units_of = lambda item: ["ชิ้น", "กล่อง"]
         with mock.patch.dict(sys.modules, {"pearnly_erp_portal.masters.selection": selection}), \
-                mock.patch.object(ticket_units, "answer_of", return_value=told):
+                mock.patch.object(ticket_units, "answer_of", return_value=told), mock.patch.object(ticket_units, "allowed", lambda *a: ["ชิ้น", "กล่อง"]):
             return ticket_units.settle("CO-1", self.item, unit)
 
     def test_units_of_the_item_and_other_spellings_are_not_asked(self):
@@ -198,7 +198,10 @@ class Settle(unittest.TestCase):
 
     def test_the_conversion_is_only_what_a_person_filled_in(self):
         for told, wanted in (("factor:12", Decimal(12)), ("factor:0.5", Decimal("0.5")), ("factor:0", None), ("factor:x", None), ("per:4", Decimal("0.25")), ("per:0", None), ("กล่อง", None), ("", None)):
-            with self.subTest(told=told), mock.patch.object(ticket_units, "answer_of", return_value=told):
+            choices = types.ModuleType("pearnly_erp_portal.express.choices")
+            choices.given_anywhere = lambda *a: []
+            with self.subTest(told=told), mock.patch.object(ticket_units, "answer_of", return_value=told), \
+                    mock.patch.dict(sys.modules, {choices.__name__: choices}), mock.patch("pearnly_erp_portal.express.choices", choices, create=True):
                 self.assertEqual(ticket_units.factor_of("CO-1", "P-1", "โหล", "ชิ้น"), wanted)
         self.assertEqual([ticket_units.problem(["ชิ้น"], value) for value in ("ชิ้น", "factor:12")], ["", ""])
         self.assertTrue(all(ticket_units.problem(["ชิ้น"], value) for value in ("", "โหล", "factor", "factor:0", "factor:-1", "factor:abc")))

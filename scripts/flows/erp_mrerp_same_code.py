@@ -39,7 +39,7 @@ def prepare(lab, manifest):
             "mrerp_defaults": json.dumps({base.SET: units.CHOSEN})})
         out = lab.python(site, units.MASTERS + f"""
 from pearnly_core.express_rules.push import choices as rules
-from pearnly_erp_portal.express import choices, masters, push
+from pearnly_erp_portal.express import book_match, choices, masters, push
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.mrerp import choices as mr_choices, push as mr_push
 from pearnly_erp_portal.purchasing import entry
@@ -66,7 +66,7 @@ try:
     frappe.db.commit()
     record = {{code: frappe.db.get_value("ERP Supplier", {{"express_company": co, "express_code": code, "ledger": "mrerp"}}, "name") for code in ("V001", "V002")}}
     used = post(2, supplier=record["V001"])  # 最近在单据上用过的是 V001
-    choices.remember(co, "party", rules.party_subject("purchase", "", "", "ร้าน " + tag), rules.NEW)  # 这一家以前答过「新建」
+    choices.remember(co, "party", rules.party_subject("purchase", "", "", "ร้าน " + tag), rules.NEW, book=book_match.answer_key(co))  # 这一家以前答过「新建」
     frappe.db.commit()
     unpicked = post(3, supplier_name="ร้าน " + tag)
     chosen = post(4, picked=True, supplier=record["V002"], supplier_name="ร้าน " + tag)
@@ -150,7 +150,7 @@ def cleanup(lab, manifest, params):
     if docs:
         void_documents(lab, manifest["site"], docs)
     lab.python(manifest["site"], f"""
-from pearnly_erp_portal.express import choices
+from pearnly_erp_portal.express import book_match, choices
 frappe.db.delete(choices.CHOICE, {{"company": {params['company']!r}}})
 frappe.db.delete("ERP Supplier", {{"express_company": {params['company']!r}}})
 frappe.db.commit()

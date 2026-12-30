@@ -68,6 +68,12 @@ def book(path=PATH, uid="vsn:1/2", start="2026-01-01", end="2026-12-31"):
 COMPANY = {"name": "CO-00001", "company_name": "นิภา", "tax_id": OWN, "branch": "00012"}
 
 
+def the_book() -> str:
+    """只报了一本账套的场景：那一本的键（答案都记在某一本名下，12-29）。"""
+    key, = {row["book_key"] for row in fake.STATE.db.table(books.BOOK).values()}
+    return key
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -120,7 +126,7 @@ class Prepare(Base):
                                         stock_pack={"unit": "อัน", "factor": "0.3333"})
                 for need in self.prepare(body).get("needed") or []:
                     if need["kind"] == "item":
-                        choices.remember(COMPANY["name"], "item", need["subject"], C.NEW)
+                        choices.remember(COMPANY["name"], "item", need["subject"], C.NEW, book=the_book())
                 result = self.prepare(body)
                 self.assertNotIn("hold", result, result)
                 item = result["payload"]["items"][0]
@@ -135,8 +141,8 @@ class Prepare(Base):
         body = doc()
         body["items"][0].update(name="Pack item", code="", unit="กล่อง", qty="2", factor="12", stock_pack={"unit": "ก้อน", "factor": "12"})
         subject = next(need["subject"] for need in self.prepare(body)["needed"] if need["kind"] == "unit")  # กล่อง 账套有，ก้อน 没有
-        choices.remember(COMPANY["name"], "item", subject, C.NEW)
-        choices.remember(COMPANY["name"], "unit", subject, "ชน")
+        choices.remember(COMPANY["name"], "item", subject, C.NEW, book=the_book())
+        choices.remember(COMPANY["name"], "unit", subject, "ชน", book=the_book())
         item = self.prepare(body)["payload"]["items"][0]
         self.assertEqual((item["unit_code"], item["qty"], item.get("factor")), ("ชน", "24", None))
 
@@ -201,9 +207,9 @@ class Prepare(Base):
         self.assertEqual([q["kind"] for q in asked["needed"]], ["item", "unit"])
         subject = asked["needed"][0]["subject"]
         self.assertEqual(asked["needed"][1]["when"], {"kind": "item", "subject": subject, "value": C.NEW})
-        choices.remember(COMPANY["name"], "item", subject, C.NEW)
+        choices.remember(COMPANY["name"], "item", subject, C.NEW, book=the_book())
         self.assertEqual([q["kind"] for q in prepare.units_asked(self.prepare(body))], ["unit"])
-        choices.remember(COMPANY["name"], "unit", subject, "กล")
+        choices.remember(COMPANY["name"], "unit", subject, "กล", book=the_book())
         result = self.prepare(body)
         self.assertNotIn("hold", result, result)
         self.assertEqual([item.get("unit_code") for item in result["payload"]["items"]], ["กล", None])
@@ -313,7 +319,7 @@ class Prepare(Base):
         # 选项写明位置（同名的副本与真账只有位置不同）
         self.assertEqual(sorted(option["name"] for option in needed["options"]),
                          sorted(["นิภา · " + PATH, r"นิภา · C:\PearnlyExpress\70EXP\T9COPY"]))
-        choices.remember(COMPANY["name"], needed["kind"], needed["subject"], second)
+        choices.remember(COMPANY["name"], needed["kind"], needed["subject"], second)   # 问的是用哪本
         result = self.prepare(doc())
         self.assertEqual(result["book"]["key"], second)
         self.assertEqual(result["payload"]["account_dir"], r"C:\PearnlyExpress\70EXP\T9COPY")
@@ -326,7 +332,7 @@ class Prepare(Base):
         held = self.prepare(doc(items=service))
         self.assertEqual(held["hold"], "choice_needed:account")
         needed, = held["needed"]
-        choices.remember(COMPANY["name"], "account", needed["subject"], "52-08-00-00")
+        choices.remember(COMPANY["name"], "account", needed["subject"], "52-08-00-00", book=the_book())
         payload = self.prepare(doc(items=service))["payload"]
         self.assertIn("52-08-00-00", [line["acc"] for line in payload["lines"] if line["side"] == "D"])
 
@@ -343,7 +349,7 @@ class Prepare(Base):
         held = self.prepare(doc(items=repair))
         self.assertEqual(held["hold"], "choice_needed:account")   # 认不出物料的那一行照旧要选费用科目
         needed, = held["needed"]
-        choices.remember(COMPANY["name"], "account", needed["subject"], "53-30-02-00")   # 这家记住的是电费
+        choices.remember(COMPANY["name"], "account", needed["subject"], "53-30-02-00", book=the_book())   # 这家记住的是电费
         payload = self.prepare(doc(items=repair))["payload"]
         debits = {line["acc"]: line["amount"] for line in payload["lines"] if line["side"] == "D"}
         self.assertEqual((debits["53-20-02-00"], debits["53-30-02-00"]), ("200.00", "100.00"))   # 维修记维修，运费记记住的
@@ -364,7 +370,7 @@ class Prepare(Base):
         held = self.prepare(body)
         self.assertEqual(held["hold"], "choice_needed:item")  # 不把认不出的码交给电脑
         needed, = held["needed"]
-        choices.remember(COMPANY["name"], "item", needed["subject"], "ICE-01")
+        choices.remember(COMPANY["name"], "item", needed["subject"], "ICE-01", book=the_book())
         payload = self.prepare(body)["payload"]
         self.assertEqual([item.get("loccod") for item in payload["items"]], ["02", "02"])
         self.assertEqual(payload["items"][1]["code"], "ICE-02")
@@ -402,13 +408,13 @@ class Prepare(Base):
         self.assertNotIn("existing_only", needed)  # 现成档之外也能选新建（10-24 验收：真是新客户被误判时）
         self.assertEqual([option["code"] for option in needed["options"]], ["B004", "B005"])  # 同税号的现成档
         key = needed.get("record_subject") or needed["subject"]  # 同税号几个档：答案记在这张票上（12-14 每批必选）
-        choices.remember(COMPANY["name"], "party", key, "B005")
+        choices.remember(COMPANY["name"], "party", key, "B005", book=the_book())
         payload = self.prepare(doc(party={"code": "", "name": "BANGCHAK PETROLEUM", "tax_id": SUPPLIER,
                                           "branch": "00000"}))["payload"]
         # 照选的写，名称与税号用那条档登记的（10-24 验收：ISVAT 税号空、名称是手输的）
         self.assertEqual((payload["supplier"]["code"], payload["supplier"]["name"], payload["supplier"]["tax_id"]),
                          ("B005", "BANGCHAK (สาขา 2)", SUPPLIER))
-        choices.remember(COMPANY["name"], "party", key, C.NEW)
+        choices.remember(COMPANY["name"], "party", key, C.NEW, book=the_book())
         payload = self.prepare(doc(party={"code": "", "name": "BANGCHAK PETROLEUM", "tax_id": SUPPLIER,
                                           "branch": "00000"}))["payload"]
         self.assertTrue(payload["supplier"]["confirmed_new"])  # 选新建：电脑不再按疑似重复拦
@@ -440,10 +446,10 @@ class Prepare(Base):
                                        lines=[{"name": "ค่าบริการ", "code": "", "unit": "", "qty": 1, "amount": "100.00", "stock": False}])
             self.assertEqual(built["party"].get("printed_tax", ""), printed if wanted == printed else "", code)
             self.assertEqual(contracts.pages(built)[0]["fields"]["buyer_tax"], tax, code)
-            choices.remember(COMPANY["name"], "account", choices.choice_rules.REVENUE_SUBJECT, "4100")
+            choices.remember(COMPANY["name"], "account", choices.choice_rules.REVENUE_SUBJECT, "4100", book=the_book())
             for need in self.prepare(built).get("needed") or []:  # 服务行挂不挂物料：与本题无关，先答掉
                 self.assertEqual(need["kind"], "item", need)
-                choices.remember(COMPANY["name"], "item", need["subject"], C.NEW)
+                choices.remember(COMPANY["name"], "item", need["subject"], C.NEW, book=the_book())
             result = self.prepare(built)
             block = (result.get("payload") or {}).get("customer")
             self.assertTrue(block, (code, result))
@@ -458,7 +464,7 @@ class Prepare(Base):
         self.masters(key, facts={"accounts": ACCOUNTS, "mapping": MAPPING, "catalog": {"isacc_candidates": groups}})
         needed, = P.group_needed(doc(), COMPANY)
         self.assertEqual((needed["kind"], [option["code"] for option in needed["options"]]), ("stock_group", ["DM"]))
-        choices.remember(COMPANY["name"], needed["kind"], needed["subject"], "DM")
+        choices.remember(COMPANY["name"], needed["kind"], needed["subject"], "DM", book=the_book())
         self.assertEqual(self.prepare(doc())["payload"]["stock_acccod"], "DM")
 
     def test_a_book_with_stock_items_decides_the_group_for_new_items_before_the_computer_does(self):
@@ -473,14 +479,14 @@ class Prepare(Base):
                {"code": "ST01", "desc": "อุปกรณ์", "inv_acc": "14-01-03-00", "fit": False}]
         self.masters(key, facts={"accounts": ACCOUNTS, "mapping": MAPPING, "catalog": {"isacc_candidates": one}})
         item, = self.prepare(doc(items=new))["needed"]  # 新物料先答「新建」（H5 当时选的）
-        choices.remember(COMPANY["name"], item["kind"], item["subject"], C.NEW)
+        choices.remember(COMPANY["name"], item["kind"], item["subject"], C.NEW, book=the_book())
         self.assertEqual(self.prepare(doc(items=new))["payload"]["stock_acccod"], "DM")
         two = one + [{"code": "P002", "desc": "สินค้า", "inv_acc": "11-04-02-00", "fit": True}]
         self.masters(key, facts={"accounts": ACCOUNTS, "mapping": MAPPING, "catalog": {"isacc_candidates": two}})
         held = self.prepare(doc(items=new))
         self.assertEqual(held["hold"], K.CHOICE + ":stock_group")
         self.assertEqual([option["code"] for option in held["needed"][0]["options"]], ["DM", "P002"])
-        choices.remember(COMPANY["name"], held["needed"][0]["kind"], held["needed"][0]["subject"], "P002")
+        choices.remember(COMPANY["name"], held["needed"][0]["kind"], held["needed"][0]["subject"], "P002", book=the_book())
         self.assertEqual(self.prepare(doc(items=new))["payload"]["stock_acccod"], "P002")
 
     def test_a_sale_that_creates_stock_items_decides_the_group_before_the_computer_does_too(self):
@@ -496,7 +502,7 @@ class Prepare(Base):
                {"code": "ST01", "desc": "อุปกรณ์", "inv_acc": "14-01-03-00", "fit": False}]
         self.masters(key, facts={"accounts": ACCOUNTS, "mapping": MAPPING, "catalog": {"isacc_candidates": one}})
         item, = self.prepare(doc(**sale))["needed"]  # 新物料先答「新建」（全部新建并出库）
-        choices.remember(COMPANY["name"], item["kind"], item["subject"], C.NEW)
+        choices.remember(COMPANY["name"], item["kind"], item["subject"], C.NEW, book=the_book())
         payload = self.prepare(doc(**sale))["payload"]
         self.assertEqual([row["item_mode"] for row in payload["items"]], ["stock_sale"])
         self.assertEqual(payload["stock_acccod"], "DM")
@@ -505,7 +511,7 @@ class Prepare(Base):
         held = self.prepare(doc(**sale))
         self.assertEqual(held["hold"], K.CHOICE + ":stock_group")
         self.assertEqual([option["code"] for option in held["needed"][0]["options"]], ["DM", "P002"])
-        choices.remember(COMPANY["name"], held["needed"][0]["kind"], held["needed"][0]["subject"], "P002")
+        choices.remember(COMPANY["name"], held["needed"][0]["kind"], held["needed"][0]["subject"], "P002", book=the_book())
         self.assertEqual(self.prepare(doc(**sale))["payload"]["stock_acccod"], "P002")
         second = dict(sale, ref="SAL-2026-00013@20261201101010000000", number="IV-890")
         self.assertEqual(self.prepare(doc(**second))["payload"]["stock_acccod"], "P002")  # 第二张不再问
@@ -528,7 +534,7 @@ class Prepare(Base):
         needed, = held["needed"]
         self.assertTrue(needed["subject"].startswith(key + "|"))
         self.assertEqual(P.service_vat_needed(doc(items=service), COMPANY)[0]["subject"], needed["subject"])
-        choices.remember(COMPANY["name"], V.KIND, needed["subject"], "cash_basis")
+        choices.remember(COMPANY["name"], V.KIND, needed["subject"], "cash_basis", book=the_book())
         payload = self.prepare(doc(items=service))["payload"]
         self.assertEqual((payload[V.PAYLOAD_KEY], payload["payload_version"] >= V.PAYLOAD_VERSION), ("2", True))
         self.assertNotIn(V.PAYLOAD_KEY, self.prepare(doc(items=service, paid=True))["payload"])  # 现购单恒 1，不问不带
@@ -1675,7 +1681,7 @@ class CompanyMasters(Base):
             subject = f"{'sales' if kind == 'customer' else 'purchase'}|name:ร้านเอ|00000|ร้านเอ"
             ask = lambda: self.selection.match_party(kind, "ร้านเอ", company="CO-1")  # noqa: B023,E731
             answered = lambda value: mock.patch.object(choices, "chosen_many",  # noqa: E731
-                                                       lambda company, _kind, subjects: {key: value if key == subject else "" for key in subjects})  # noqa: B023
+                                                       lambda company, _kind, subjects, book: {key: value if key == subject else "" for key in subjects})  # noqa: B023
             self.assertEqual(ask(), one)  # 没答过：最近用过的
             with answered("V002"):
                 self.assertEqual(ask(), two)
@@ -1895,12 +1901,12 @@ class PartyAccount(PushModule):
         self.assertEqual(self.prepare(doc(items=service))["hold"], "choice_needed:account")
         # 这家对方按品名记过的（写成后按行记下的，12-10）：人说「这家的单记到某科目」时一并改成它，不再盖过这一句
         line_key = C.item_subject("purchase", SUPPLIER, "BANGCHAK", "ค่าขนส่ง")
-        choices.remember(COMPANY["name"], "account", line_key, "53-30-02-00")
+        choices.remember(COMPANY["name"], "account", line_key, "53-30-02-00", book=the_book())
         with mock.patch.object(frappe.db, "commit", lambda: None, create=True):
             missing = api.remember_party_account("Purchase Document", row, "99-99-99-99")
             sales = api.remember_party_account("ERP Sales Document", row, "52-08-00-00")
             saved = api.remember_party_account("Purchase Document", row, " 52-08-00-00 ")
-        self.assertEqual(choices.chosen(COMPANY["name"], "account", line_key), "52-08-00-00")
+        self.assertEqual(choices.chosen(COMPANY["name"], "account", line_key, the_book()), "52-08-00-00")
         self.assertEqual(missing["status"], "not_saved")
         self.assertTrue(missing["reason"].startswith("account_not_in_book"))
         self.assertTrue(sales["reason"].startswith("purchase_only"))
@@ -4568,7 +4574,7 @@ class OperatorPrecheck(PushModule):
                 mock.patch.object(self.push, "company_of", lambda doctype, name: "CO-1"), \
                 self.prepared(lambda doctype, name: needed), \
                 mock.patch.object(api, "_options", lambda item, data: [{"code": C.NEW, "name": ""}]), \
-                mock.patch.object(choices, "remember", lambda *args: calls.append(("remember",) + args)), \
+                mock.patch.object(choices, "remember", lambda *args, **more: calls.append(("remember",) + args)), \
                 mock.patch.object(self.push, "release_operator", lambda doctype, name: calls.append(("release", name))), \
                 mock.patch.object(self.push, "send", lambda doctype, name, operator=None, **kw: calls.append(
                     ("send", name, operator["id"])) or {"status": "sent"}), \
@@ -4650,9 +4656,9 @@ class OperatorPrecheck(PushModule):
                 mock.patch.object(self.push, "company_of", lambda doctype, name: "CO-1"), \
                 self.prepared(prepare), \
                 mock.patch.object(api, "_options", lambda item, data: [{"code": "BK1", "name": "TEST"}]), \
-                mock.patch.object(choices, "remember", lambda company, kind, subject, *rest: remembered.add(subject) or
+                mock.patch.object(choices, "remember", lambda company, kind, subject, *rest, **more: remembered.add(subject) or
                                   calls.append(("remember", subject))), \
-                mock.patch.object(choices, "chosen", lambda company, kind, subject: "BK1" if subject in remembered else ""), \
+                mock.patch.object(choices, "chosen", lambda company, kind, subject, book=None: "BK1" if subject in remembered else ""), \
                 mock.patch.object(self.push, "release_operator", lambda doctype, name: None), \
                 mock.patch.object(self.push, "send", lambda doctype, name, operator=None, **kw: calls.append(("send", name))
                                   or {"status": "sent"}), \
@@ -4956,9 +4962,9 @@ class LinkParty(PushModule):
         for state, kept in (({}, subjects), ({"mrerp_connection": "C1"}, subjects[1:]),
                             ({"express_enabled": 0, "mrerp_enabled": 1, "mrerp_linked_at": "2026-10-01 00:00:00"}, subjects[1:])):
             company.update(state)
-            self.assertEqual({key for key, value in choices.chosen_many("CO-1", "party", subjects).items() if value}, set(kept), state)
-            self.assertEqual(set(choices.remembered("CO-1").get("party") or {}), set(kept), state)
-            self.assertEqual([subject for subject in subjects if choices.chosen("CO-1", "party", subject)], list(kept), state)
+            self.assertEqual({key for key, value in choices.chosen_many("CO-1", "party", subjects, "").items() if value}, set(kept), state)
+            self.assertEqual(set(choices.remembered("CO-1", "").get("party") or {}), set(kept), state)
+            self.assertEqual([subject for subject in subjects if choices.chosen("CO-1", "party", subject, "")], list(kept), state)
 
     def test_reconnecting_the_same_ledger_keeps_the_answers(self):
         """D-147：断开再连同一本账，接上时刻重记，答过的对方照旧算数（MR.ERP、Express 同一条）；真换成另一种账本的不算，换回来又算。"""
@@ -4969,20 +4975,20 @@ class LinkParty(PushModule):
         off = {"express_enabled": 0, "express_linked_at": None, "mrerp_enabled": 0, "mrerp_linked_at": None, "mrerp_connection": "C1"}
 
         def seen(key=subject):
-            return (choices.chosen("CO-1", "party", key), choices.chosen_many("CO-1", "party", [key])[key],
-                    (choices.remembered("CO-1").get("party") or {}).get(key, ""))
+            return (choices.chosen("CO-1", "party", key, ""), choices.chosen_many("CO-1", "party", [key], "")[key],
+                    (choices.remembered("CO-1", "").get("party") or {}).get(key, ""))
 
         for now, back in (({"mrerp_enabled": 1}, "mrerp_linked_at"), ({"express_enabled": 1}, "express_linked_at")):
             other_one = {"express_enabled": 1} if back == "mrerp_linked_at" else {"mrerp_enabled": 1}
             table.clear()
             company.update({**off, **now, back: "2026-10-01 00:00:00"})
-            choices.remember("CO-1", "party", subject, "S001")
+            choices.remember("CO-1", "party", subject, "S001", book="")
             table[choices._name("CO-1", "party", subject)]["modified"] = "2026-10-02 00:00:00"
             company.update({**off, **now, back: "2026-10-20 00:00:00"})  # 断开、过几天又连上同一本
             self.assertEqual(seen(), ("S001",) * 3, back)
             company.update({**off, **other_one, "express_linked_at": "2026-10-25 00:00:00", "mrerp_linked_at": "2026-10-25 00:00:00"})
             self.assertEqual(seen(), ("",) * 3, back)
-            choices.remember("CO-1", "party", other, "S009")
+            choices.remember("CO-1", "party", other, "S009", book="")
             company.update({**off, **now, back: "2026-10-30 00:00:00"})
             self.assertEqual((seen(), seen(other)), (("S001",) * 3, ("",) * 3), back)
 
@@ -4995,12 +5001,12 @@ class LinkParty(PushModule):
         name = choices._name("CO-1", "party", subject)
         fake.STATE.db.table(choices.CHOICE)[name] = {"name": name, "company": "CO-1", "kind": "party", "subject": subject, "value": C.NEW,
                                                      "ledger": "express", "modified": "2026-09-01 00:00:00"}
-        self.assertFalse(choices.replace("CO-1", "party", subject, C.NEW, "V-7", "mrerp"))   # 另一种账本名下答的「新建」：不是它写的
+        self.assertFalse(choices.replace("CO-1", "party", subject, C.NEW, "V-7", "mrerp", ""))   # 另一种账本名下答的「新建」：不是它写的
         rows = fake.STATE.db.table(choices.CHOICE)
         for ledger in ("mrerp", None):                                                       # 没记账本的旧答案照改
             rows[name].update(value=C.NEW, ledger=ledger)
-            self.assertTrue(choices.replace("CO-1", "party", subject, C.NEW, "V-7", "mrerp"))
-            self.assertEqual((choices.chosen("CO-1", "party", subject), rows[name]["ledger"]), ("V-7", "mrerp"))
+            self.assertTrue(choices.replace("CO-1", "party", subject, C.NEW, "V-7", "mrerp", ""))
+            self.assertEqual((choices.chosen("CO-1", "party", subject, ""), rows[name]["ledger"]), ("V-7", "mrerp"))
 
     def test_a_receipt_that_comes_after_the_company_changed_its_ledger(self):
         """D-170：写的时候接着一种账本，写成的回执到时公司已换成另一种：「新建」换成的编码记在写成的那种名下，新账本里照旧要答；
@@ -5016,11 +5022,11 @@ class LinkParty(PushModule):
             self.parties["CUS-1"] = {"name": "CUS-1", "customer_name": "a", "express_company": "CO-1", "is_active": 1}
             self.docs["SD-1"] = {"name": "SD-1", "customer": "CUS-1", "company": "CO-1"}
             with mock.patch.object(self.push.mrerp_push, "handles", lambda _company: now == "mrerp"):
-                self.assertTrue(choices.replace("CO-1", "party", subject, C.NEW, "V-7", wrote))
+                self.assertTrue(choices.replace("CO-1", "party", subject, C.NEW, "V-7", wrote, ""))
                 self.push.link_party("ERP Sales Document", "SD-1", "CO-1", "V-7", wrote)
                 with mock.patch.object(self.push, "_product_lines", side_effect=AssertionError("must not link")):
                     self.push.link_products("ERP Sales Document", "SD-1", "CO-1", [{"seq": 1, "code": "P1", "name": "x"}], (), wrote)
-            self.assertEqual((rows[name]["value"], rows[name]["ledger"], choices.chosen("CO-1", "party", subject)), ("V-7", wrote, ""), wrote)
+            self.assertEqual((rows[name]["value"], rows[name]["ledger"], choices.chosen("CO-1", "party", subject, "")), ("V-7", wrote, ""), wrote)
             self.assertFalse(self.parties["CUS-1"].get("express_code"), wrote)
 
     def test_a_receipt_after_only_disconnecting_still_leaves_its_code(self):
@@ -5049,11 +5055,11 @@ class LinkParty(PushModule):
             return change(True)
 
         with mock.patch.object(choices.keyed, "write", beaten):
-            choices.remember("CO-1", "party", subject, C.NEW)
+            choices.remember("CO-1", "party", subject, C.NEW, book="")
         self.assertEqual((rows[name]["value"], rows[name]["ledger"]), (C.NEW, "mrerp"))
-        self.assertFalse(choices.replace("CO-1", "party", subject, C.NEW, "V-9", "express"))
-        self.assertEqual(choices.chosen("CO-1", "party", subject), C.NEW)
-        self.assertTrue(choices.replace("CO-1", "party", subject, C.NEW, "PG-9", "mrerp"))
+        self.assertFalse(choices.replace("CO-1", "party", subject, C.NEW, "V-9", "express", ""))
+        self.assertEqual(choices.chosen("CO-1", "party", subject, ""), C.NEW)
+        self.assertTrue(choices.replace("CO-1", "party", subject, C.NEW, "PG-9", "mrerp", ""))
 
     def test_a_local_record_other_companies_use_stays_shared(self):
         self.parties["CUS-1"] = {"name": "CUS-1", "customer_name": "เงินสด", "is_active": 1}
@@ -5685,12 +5691,12 @@ class StockEntries(Base):
             self.assertEqual(result["hold"], E.CHOICE + ":item")
             self.assertEqual(result["needed"], [{"kind": "item", "subject": "stock|PRD-9", "label": "น้ำแข็งหลอด",
                                                  "current": ""}])  # 同一件商品两行只问一次
-            choices.remember(COMPANY["name"], "item", "stock|PRD-9", C.NEW)
+            choices.remember(COMPANY["name"], "item", "stock|PRD-9", C.NEW, book=the_book())
             payload = self.prepared(self.body(doctype=doctype, lines=[self.new_item()], **extra))["payload"]
             self.assertEqual(payload["payload_version"], self.stock.NEW_ITEM_PAYLOAD_VERSION)
             self.assertEqual(payload["items"], [{"code": "", "name": "น้ำแข็งหลอด", "qty": "4", "unit": "ถุง", "loccod": "02",
                                                  "new_ok": True}])
-            choices.remember(COMPANY["name"], "item", "stock|PRD-9", "ICE-02")
+            choices.remember(COMPANY["name"], "item", "stock|PRD-9", "ICE-02", book=the_book())
             payload = self.prepared(self.body(doctype=doctype, lines=[self.new_item()], **extra))["payload"]
             self.assertEqual(payload["payload_version"], 6 if doctype == "OU" else self.stock.TRANSFER_PAYLOAD_VERSION)
             self.assertEqual(payload["items"][0]["code"], "ICE-02")
@@ -5701,12 +5707,12 @@ class StockEntries(Base):
         key = self.computer([book()])[0]
         self.masters(key, units=[{"code": "กล", "name": "กล่อง"}, {"code": "อน", "name": "อัน"}])
         line = {"qty": "2", "unit": "กล่อง", "factor": "12", "unit_cost": "100", "stock_pack": {"unit": "อัน", "factor": "12"}}
-        choices.remember(COMPANY["name"], "item", "stock|PRD-9", C.NEW)
+        choices.remember(COMPANY["name"], "item", "stock|PRD-9", C.NEW, book=the_book())
         payload = self.prepared(self.body(doctype="OU", lines=[self.new_item(**line)]))["payload"]
         self.assertEqual(payload["items"], [{"code": "", "name": "น้ำแข็งหลอด", "qty": "24", "unit": "อัน", "loccod": "02", "new_ok": True,
                                              "unit_cost": "8.3333333333"}])
         self.assertEqual(payload["payload_version"], self.stock.NEW_ITEM_PAYLOAD_VERSION)
-        choices.remember(COMPANY["name"], "item", "stock|PRD-9", "ICE-02")
+        choices.remember(COMPANY["name"], "item", "stock|PRD-9", "ICE-02", book=the_book())
         item = self.prepared(self.body(doctype="OU", lines=[self.new_item(**line)]))["payload"]["items"][0]
         self.assertEqual((item["code"], item["qty"], item["factor"], item["unit_cost"], "stock_pack" in item), ("ICE-02", "2", "12", "100", False))
 
@@ -5714,13 +5720,13 @@ class StockEntries(Base):
         """12-17：选新建的行，这件商品答过「允许负库存」就带 ``negallow``、载荷盖 25；没答（默认跟账套）不带键、照旧 15。"""
         key = self.computer([book()])[0]
         self.masters(key)
-        choices.remember(COMPANY["name"], "item", "stock|PRD-9", C.NEW)
-        choices.remember(COMPANY["name"], "negallow", "stock|PRD-9", "Y")
+        choices.remember(COMPANY["name"], "item", "stock|PRD-9", C.NEW, book=the_book())
+        choices.remember(COMPANY["name"], "negallow", "stock|PRD-9", "Y", book=the_book())
         payload = self.prepared(self.body(doctype="OU", lines=[self.new_item()]))["payload"]
         self.assertEqual(payload["items"][0]["negallow"], "Y")
         self.assertEqual(payload["payload_version"], self.stock.STOCK_NEGALLOW_PAYLOAD_VERSION)
         fake.STATE.db.table(choices.CHOICE).clear()
-        choices.remember(COMPANY["name"], "item", "stock|PRD-9", C.NEW)
+        choices.remember(COMPANY["name"], "item", "stock|PRD-9", C.NEW, book=the_book())
         payload = self.prepared(self.body(doctype="OU", lines=[self.new_item()]))["payload"]
         self.assertNotIn("negallow", payload["items"][0])
         self.assertEqual(payload["payload_version"], self.stock.NEW_ITEM_PAYLOAD_VERSION)
@@ -5731,12 +5737,12 @@ class StockEntries(Base):
         self.masters(key, units=[{"code": "ชน", "name": "ชิ้น"}, {"code": "กล", "name": "กล่อง"}])
         asked = self.prepared(self.body(doctype="OU", lines=[self.new_item()]))
         self.assertEqual([(q["kind"], q.get("when", {}).get("value")) for q in asked["needed"]], [("item", None), ("unit", C.NEW)])
-        choices.remember(COMPANY["name"], "item", "stock|PRD-9", C.NEW)
+        choices.remember(COMPANY["name"], "item", "stock|PRD-9", C.NEW, book=the_book())
         for doctype, extra in (("OU", {}), ("PI", {}), ("RL", {"to_loccod": "03"})):   # 出库、入库 / 调整、仓间调拨同一处
             asked = self.prepared(self.body(doctype=doctype, lines=[self.new_item()], **extra))
             self.assertEqual([q["subject"] for q in prepare.units_asked(asked)], ["stock|PRD-9"], doctype)
         self.assertEqual((asked["hold"], [row["code"] for row in asked["needed"][0]["options"]]), (E.CHOICE + ":unit", ["ชน", "กล"]))
-        choices.remember(COMPANY["name"], "unit", "stock|PRD-9", "กล")
+        choices.remember(COMPANY["name"], "unit", "stock|PRD-9", "กล", book=the_book())
         self.assertEqual(self.prepared(self.body(doctype="OU", lines=[self.new_item()]))["payload"]["items"][0]["unit"], "กล")
         self.assertEqual(self.prepared(self.body(doctype="OU", lines=[self.new_item(unit="ชิ้น")]))["payload"]["items"][0]["unit"], "ชิ้น")
 
@@ -5754,7 +5760,7 @@ class StockEntries(Base):
         self.assertEqual(payload["payload_version"], 6)  # 同名：电脑照名认；行上带码：照码写
         self.assertEqual([item["code"] for item in payload["items"]], ["", "ICE-01"])
         # 记住的码在这份账套里已经没有了：再问一次，带上原来的值
-        choices.remember(COMPANY["name"], "item", "stock|PRD-9", "GONE-01")
+        choices.remember(COMPANY["name"], "item", "stock|PRD-9", "GONE-01", book=the_book())
         result = self.prepared(self.body(lines=[self.new_item()]))
         self.assertEqual(result["needed"][0]["current"], "GONE-01")
 
@@ -5762,10 +5768,10 @@ class StockEntries(Base):
         """新建存货挂的存货科目组同采购：这份账套选过就带 ``stock_acccod``（只在有新建行时带），没选过不带。"""
         key = self.computer([book()])[0]
         self.masters(key)
-        choices.remember(COMPANY["name"], "item", "stock|PRD-9", C.NEW)
+        choices.remember(COMPANY["name"], "item", "stock|PRD-9", C.NEW, book=the_book())
         payload = self.prepared(self.body(lines=[self.new_item()]))["payload"]
         self.assertNotIn("stock_acccod", payload)
-        choices.remember(COMPANY["name"], choices.STOCK_GROUP, key, "ST02")
+        choices.remember(COMPANY["name"], choices.STOCK_GROUP, key, "ST02", book=the_book())
         payload = self.prepared(self.body(lines=[self.new_item()]))["payload"]
         self.assertNotIn("stock_acccod", payload)  # 11-22：选过的组不在这份账套的合格名单里，当没选过
         groups = [{"acccod": "ST02", "fit": True, "used_by": 3}]
@@ -5879,15 +5885,15 @@ class StockEntries(Base):
             self.assertEqual(result["needed"][0]["subject"], f"stock:{doctype}")
         result = self.stock.prepare(self.body(doctype="TK"), COMPANY, ensure)  # 默认科目能记账：不问、不带科目
         self.assertNotIn("account", result["payload"])
-        choices.remember(COMPANY["name"], "account", "stock:OU", "52-08-00-00", "")
+        choices.remember(COMPANY["name"], "account", "stock:OU", "52-08-00-00", "", book=the_book())
         result = self.stock.prepare(self.body(doctype="OU"), COMPANY, ensure)
         self.assertEqual(result["payload"]["account"], "52-08-00-00")
         # 11-22：记住的科目这份账套的科目表里已经没有了 → 当没记过：默认科目也不能记账，重新出题
-        choices.remember(COMPANY["name"], "account", "stock:OU", "99-99-99-99", "")
+        choices.remember(COMPANY["name"], "account", "stock:OU", "99-99-99-99", "", book=the_book())
         result = self.stock.prepare(self.body(doctype="OU"), COMPANY, ensure)
         self.assertEqual(result["hold"], E.CHOICE + ":account")
         # 默认科目能记账的单别：记住的科目不在表里时按默认写，不带记住的
-        choices.remember(COMPANY["name"], "account", "stock:TK", "99-99-99-99", "")
+        choices.remember(COMPANY["name"], "account", "stock:TK", "99-99-99-99", "", book=the_book())
         result = self.stock.prepare(self.body(doctype="TK"), COMPANY, ensure)
         self.assertNotIn("account", result["payload"])
 
@@ -5944,7 +5950,7 @@ class PosDaySummaries(Base):
         result = self.prepare(body)
         self.assertEqual(result["hold"], E.CHOICE + ":receipt")
         self.assertEqual(result["needed"][0]["label"], "พร้อมเพย์")
-        choices.remember(COMPANY["name"], "receipt", result["needed"][0]["subject"], "11-02-01-00", "")
+        choices.remember(COMPANY["name"], "receipt", result["needed"][0]["subject"], "11-02-01-00", "", book=the_book())
         result = self.prepare(body)
         payload = result["payload"]
         self.assertGreaterEqual(payload["payload_version"], 3)  # 带仓库码的明细是 4，CC 认 4 就认 3
@@ -5961,9 +5967,9 @@ class PosDaySummaries(Base):
         asked = self.prepare(body)
         self.assertEqual([q["kind"] for q in asked["needed"]], ["item", "unit"])
         subject = asked["needed"][0]["subject"]
-        choices.remember(COMPANY["name"], "item", subject, C.NEW)
+        choices.remember(COMPANY["name"], "item", subject, C.NEW, book=the_book())
         self.assertEqual([q["subject"] for q in prepare.units_asked(self.prepare(body))], [subject])
-        choices.remember(COMPANY["name"], "unit", subject, "ชน")
+        choices.remember(COMPANY["name"], "unit", subject, "ชน", book=the_book())
         self.assertEqual([item.get("unit_code") for item in self.prepare(body)["payload"]["items"]], ["ชน", None])
 
     def test_a_refund_summary_asks_for_the_returns_account_once_and_becomes_an_sr(self):
@@ -5977,7 +5983,7 @@ class PosDaySummaries(Base):
         self.assertEqual(page["_extraction_audit"]["refund"], {"against": "HS0000039", "against_total": "500.00"})
         result = self.prepare(body)
         self.assertEqual(result["hold"], E.CHOICE + ":refund")
-        choices.remember(COMPANY["name"], "refund", result["needed"][0]["subject"], ACCOUNTS[0]["code"], "")
+        choices.remember(COMPANY["name"], "refund", result["needed"][0]["subject"], ACCOUNTS[0]["code"], "", book=the_book())
         payload = self.prepare(body)["payload"]
         self.assertEqual(payload["doctype"], "SR")
         self.assertEqual((payload["refund"]["against"], payload["refund"]["cntyp"], payload["refund"]["retstk"]),
@@ -6122,7 +6128,7 @@ class PosDaySummaries(Base):
                 mock.patch.object(self.pos_day.receipt_vat, "refresh", lambda names: refreshed.append(list(names))), \
                 mock.patch.object(self.pos_day.receipt_vat, "exempt_total", lambda names: D(exempt)), \
                 mock.patch.object(self.pos_day, "_cross_year", lambda company, first, second, recorded="", original="": cross_year), \
-                mock.patch.object(self.pos_day, "_exempt_mode", lambda company, day, recorded="": exempt_mode), \
+                mock.patch.object(self.pos_day, "_exempt_mode", lambda company, day, recorded="": (exempt_mode, {})), \
                 mock.patch.object(self.pos_day, "_book_path", lambda company, day, original="": r"C:\Books\T8ACME"), \
                 mock.patch.object(frappe, "utils", types.SimpleNamespace(getdate=lambda value: __import__("datetime").date(2026, 10, 24)),
                                   create=True):
@@ -6322,8 +6328,8 @@ class PosDaySummaries(Base):
             with mock.patch.object(push, "_company", lambda name: types.SimpleNamespace(name=name), create=True), \
                     mock.patch.object(target, "pick", lambda row, day, wanted=None: {"book": {"key": "BK"}}), \
                     mock.patch.object(facts, "load", lambda key: {"facts": {} if initem is None else {"vat_initem": initem}}), \
-                    mock.patch.object(choices, "chosen", lambda company, kind, subject: remembered.get((company, kind, subject), "")):
-                self.assertEqual(self.pos_day._exempt_mode("CO-1", "2026-10-24") or None, want, (initem, chosen))
+                    mock.patch.object(choices, "chosen", lambda company, kind, subject, book: remembered.get((company, kind, subject), "") if book == "BK" else ""):
+                self.assertEqual(self.pos_day._exempt_mode("CO-1", "2026-10-24")[0] or None, want, (initem, chosen))
 
     def test_the_vat_status_comes_from_the_revenue_department_and_is_unknown_on_any_failure(self):
         """查到 VAT 登记 → 是；其余都记「未知」，走单据上问一次，不挡建公司和写单（主会话 10-26）。税号存在没登记的也不替人记「不是」
@@ -7036,7 +7042,7 @@ class ExpressWaiting(PushModule):
         from pearnly_core.transaction import conflicts
         Deadlock = type("QueryDeadlockError", (Exception,), {})
         question = json.dumps([{"kind": "party", "subject": "purchase|x", "options": [{"code": "V1", "name": "a"}]}])
-        row = Row({"name": "PUR-1", "company": "CO-1", "ledger_state": "held", "ledger_job": None, "ledger_book": None, "ledger_docnum": "",
+        row = Row({"name": "PUR-1", "company": "CO-1", "ledger_state": "held", "ledger_job": None, "ledger_book": "BK", "ledger_docnum": "",
                    "ledger_reason": "choice_needed:party", "ledger_needed": question, "ledger_target": "express", "status": "submitted"})
         for broken in ("remember", "requeue"):
             tried, sent = {"remember": 0, "requeue": 0}, []
@@ -7044,6 +7050,8 @@ class ExpressWaiting(PushModule):
             def step(name, result=None):
                 def run(*_args, **_kwargs):
                     tried[name] += 1
+                    if name == "remember":
+                        self.assertEqual(_kwargs["book"], "BK")   # 记在停下时选中的那本名下（12-29）
                     if name == broken and tried[name] == 1:
                         raise Deadlock("1213")
                     return result

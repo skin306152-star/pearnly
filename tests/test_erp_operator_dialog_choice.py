@@ -89,7 +89,7 @@ class Judge(Case):
                          {"kind": "operator_dialog", "subject": DIGEST, "value": "", "direction": "purchase"})
         self.assertIn("เลือกวิธีบันทึกรายการนี้", item["label"])
         self.assertEqual(item["options"], [{"code": "แบบ ก", "name": "แบบ ก"}, {"code": "แบบ ข", "name": "แบบ ข"}])
-        choices.remember("CO-1", choices.OPERATOR_DIALOG, DIGEST, "แบบ ข", "x")
+        choices.remember("CO-1", choices.OPERATOR_DIALOG, DIGEST, "แบบ ข", "x", book="BK-1")
         with self.ready():
             item, = self.precheck.document_view("P:PI-1", self.push.PURCHASE, "PI-1")["items"]
         self.assertEqual((item["value"], item["source"]), ("แบบ ข", card.REMEMBERED))
@@ -107,7 +107,7 @@ class Judge(Case):
             row, = operator.precheck("CO-1", ["P:PI-1"])["documents"]
             self.assertEqual((row["state"], row["reason"]), ("choose", "choice_needed:operator_dialog"))
             self.assertEqual([need["kind"] for need in row["needed"]], ["operator_dialog"])
-            choices.remember("CO-1", choices.OPERATOR_DIALOG, DIGEST, "แบบ ข", "x")
+            choices.remember("CO-1", choices.OPERATOR_DIALOG, DIGEST, "แบบ ข", "x", book="BK-1")
             row, = operator.precheck("CO-1", ["P:PI-1"])["documents"]
         self.assertEqual(row["state"], "ready")
 
@@ -116,10 +116,10 @@ class Remember(Case):
     def test_the_answer_is_kept_per_company_and_fingerprint_and_the_holding_computer_is_told(self):
         self.stopped()
         self.assertEqual(self.precheck.remember("CO-1", {"P:PI-1": [self.answer()]}), {"saved": 1})
-        self.assertEqual(choices.operator_dialogs("CO-1"), {DIGEST: "แบบ ข"})
+        self.assertEqual(choices.operator_dialogs("CO-1", "BK-1"), {DIGEST: "แบบ ข"})
         self.assertEqual(self.sent, [("PC-1", "b1", "P:PI-1", "answer", DIGEST, "แบบ ข")])
-        self.assertEqual(choices.operator_dialogs("CO-2"), {})
-        self.assertNotIn(choices.OPERATOR_DIALOG, choices.remembered("CO-1"))  # 不是写账规则
+        self.assertEqual(choices.operator_dialogs("CO-2", "BK-1"), {})
+        self.assertNotIn(choices.OPERATOR_DIALOG, choices.remembered("CO-1", "BK-1"))  # 不是写账规则
 
     def test_a_button_not_on_the_box_is_refused_and_another_fingerprint_is_skipped(self):
         self.stopped()
@@ -153,7 +153,7 @@ class Payload(Case):
     def test_without_answers_the_payload_is_as_before_and_with_them_they_ride_along(self):
         sent, before = self.send()
         self.assertEqual(json.dumps(sent, sort_keys=True), json.dumps(before, sort_keys=True))
-        choices.remember("CO-1", choices.OPERATOR_DIALOG, DIGEST, "แบบ ข", "x")
+        choices.remember("CO-1", choices.OPERATOR_DIALOG, DIGEST, "แบบ ข", "x", book="BK-1")
         sent, before = self.send()
         self.assertEqual(sent["operator"]["dialog_answers"], {DIGEST: "แบบ ข"})
         self.assertEqual({k: v for k, v in sent["operator"].items() if k != "dialog_answers"}, before["operator"])

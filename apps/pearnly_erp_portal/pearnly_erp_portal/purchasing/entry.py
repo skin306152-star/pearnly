@@ -70,7 +70,7 @@ def _supplier_key(payload, company=None, *, claim=True, pick=False):
         # 同税号几个档（12-14 用户：每批必选、不预选）：分店号恰好对上一条也不挂它；用不挂码的本地档（没有就随单新建），写账时按记号问
         return unlinked_party("supplier", tax, **options), None
     # 同税号几条分不出：先用 ERP 自己先前建过的那条，没有再按名称 / 新建；挂哪条 Express 档写账时在 ERP 里选一次
-    key = match_party("supplier", name, tax_id=tax, company=company,
+    key = match_party("supplier", name, tax_id=tax, company=company, day=payload.get("doc_date"),
                       ambiguous="none" if tax or not claim else "throw", **options) \
         or (unlinked_party("supplier", tax, **options) if tax else None)
     if key or not tax:
@@ -346,7 +346,7 @@ def _post(payload, request_id, fingerprint, name, amended_from, allow_duplicate=
         doc.append("payments", {"payment_date": day, "amount": doc.paid_amount, "method": doc.payment_method})
     doc.flags.purchase_action = True
     doc.save()
-    printed_payment.remember(company, "purchase", payload, supplier_name)
+    printed_payment.remember(company, "purchase", payload, supplier_name, day)
     category_memory.learn(supplier, doc.lines)
     line_memory.learn(company, "purchase", doc.supplier_tax_id, supplier_name, doc.lines, doc.name)
     for product in created:  # 随单新建的物料记下是哪张单建的（物料页「来由」）

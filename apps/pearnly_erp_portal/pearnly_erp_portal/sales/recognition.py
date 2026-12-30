@@ -121,7 +121,7 @@ def _customer(result, company):
     if _several(result, company):
         return None  # 同税号几个客户档：不预选（连分店号恰好对上一条也不选，12-14 用户：分店是主档、每批必选）
     branch = result.get("buyer_branch_no")
-    return match_party("customer", result.get("buyer_name"), tax_id=tax, company=company, ambiguous="none",
+    return match_party("customer", result.get("buyer_name"), tax_id=tax, company=company, ambiguous="none", day=result.get("doc_date"),
                        branch_type="branch" if branch and branch != "00000" else "hq", branch_no=branch)
 
 

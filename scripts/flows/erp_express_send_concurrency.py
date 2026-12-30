@@ -54,7 +54,7 @@ print(json.dumps({{"key": key, "seeded": seeded, "first": first, "second": secon
 # 两条线程各自连库跑的那一段（站点里执行）：线程甲 slow=True，准备（`_prepare_body`）算完后睡 3 秒再交回
 RACE = '''
 import threading, time
-from pearnly_erp_portal.express import api as express_api, choices, contracts, facts, push
+from pearnly_erp_portal.express import book_match, api as express_api, choices, contracts, facts, push
 site, sites = frappe.local.site, frappe.local.sites_path
 real = push._prepare_body
 slow = threading.local()
@@ -114,7 +114,7 @@ for item in asked:
         answers.append((item["kind"], item["subject"], rows[0]["code"], rows[0].get("name") or ""))
 def answer():  # 同 `express.api.answer`：记下、清停下原因、提交、再交
     for kind, subject, value, label in answers:
-        choices.remember({params['company']!r}, kind, subject, value, label)
+        choices.remember({params['company']!r}, kind, subject, value, label, book=book_match.answer_key({params['company']!r}))
     push._set(push.PURCHASE, first, {{"ledger_reason": "", "ledger_needed": None}})
     frappe.db.commit()
     return push.send(push.PURCHASE, first)

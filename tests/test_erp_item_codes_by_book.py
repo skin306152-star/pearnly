@@ -83,7 +83,7 @@ class Documents(Books, base.Base):
                 body = self.ticket(said="file TK")
                 asked = self.into(self.there, body)
                 self.assertEqual(asked["hold"], ASK, asked)
-                choices.remember(COMPANY["name"], "item", asked["needed"][0]["subject"], "PN00090", WRENCH)   # 人在这本里选了 PN00090
+                choices.remember(COMPANY["name"], "item", asked["needed"][0]["subject"], "PN00090", WRENCH, book=self.there)   # 人在这本里选了 PN00090
                 self.assertEqual(self.into(self.there, body)["payload"]["items"][0]["code"], "PN00090")
 
     def test_the_same_barcode_is_the_same_item_even_under_another_name(self):
@@ -91,17 +91,17 @@ class Documents(Books, base.Base):
         self.assertEqual(self.into(self.there, self.ticket(code_barcode="885001"))["payload"]["items"][0]["code"], "PN00090")
 
     def test_an_answer_given_in_the_other_book_does_not_count_here(self):
-        """选过的物料、对方按公司记：在甲本选的 PN00090、S01，到乙本不拿去写成别的东西；没存名称的旧答案按 ERP 档的名称核。"""
+        """在甲本选的 PN00090、S01，到乙本不拿去写成别的东西，哪怕两本里那个编码恰好同名：重新问。"""
         body = self.ticket(said="file TK", code="", name="")
         subject = self.into(self.here, body)["needed"][0]["subject"]
         for label in (FILE, "", "file TK"):
             with self.subTest(label=label):
-                choices.remember(COMPANY["name"], "item", subject, "PN00090", label)
+                choices.remember(COMPANY["name"], "item", subject, "PN00090", label, book=self.here)
                 self.assertEqual(self.into(self.here, body)["payload"]["items"][0]["code"], "PN00090")
                 self.assertEqual(self.into(self.there, body)["hold"], ASK)
         body = self.ticket()
         body["party"] = {"code": "", "name": "ลุงดำ พาณิชย์", "tax_id": "", "branch": ""}
-        choices.remember(COMPANY["name"], "party", C.party_subject("purchase", "", "", "ลุงดำ พาณิชย์"), "S01", "ร้านลุงดำ")
+        choices.remember(COMPANY["name"], "party", C.party_subject("purchase", "", "", "ลุงดำ พาณิชย์"), "S01", "ร้านลุงดำ", book=self.here)
         self.assertEqual(self.into(self.here, body)["payload"]["supplier"]["code"], "S01")
         self.assertNotEqual(((self.into(self.there, body).get("payload") or {}).get("supplier") or {}).get("code"), "S01")
 
@@ -109,7 +109,7 @@ class Documents(Books, base.Base):
         """开始前判定里人刚答的（还没存）就是在这本里答的，不核。"""
         body = self.ticket(said="file TK", code="", name="")
         subject = self.into(self.there, body)["needed"][0]["subject"]
-        choices.remember(COMPANY["name"], "item", subject, "PN00090", FILE)
+        choices.remember(COMPANY["name"], "item", subject, "PN00090", FILE, book=self.here)
         with choices.assuming(COMPANY["name"], {"item": {subject: "PN00090"}}):
             self.assertEqual(self.into(self.there, body)["payload"]["items"][0]["code"], "PN00090")
 
@@ -141,16 +141,6 @@ class Documents(Books, base.Base):
         prepare.book_codes.settle_party(fields, "seller", facts.load(self.there))
         self.assertEqual(fields["party_code"], "S01")
 
-    def test_which_remembered_parties_count(self):
-        """税号就是归类键上那个的，名称不同也算；供应商的答案只和供应商表比；这本里那一行没有名称的比不出来，算。"""
-        tax, data = base.SUPPLIER, {"customers": [{"code": "S01", "name": "ก"}], "suppliers": [{"code": "S01", "name": "ข", "tax_id": base.SUPPLIER}, {"code": "S02", "name": ""},
-                                                                                                {"code": "S03", "name": "ค"}], "products": []}
-        for subject, value, label, kept in ((f"purchase|{tax}|00000|x", "S01", "ก", True), ("purchase|name:x|00000|x", "S01", "ก", False),
-                                            ("sales|name:x|00000|x", "S01", "ก", True), ("purchase|name:x|00000|x", "S02", "ก", True), ("purchase|name:x|00000|x", "S03", "ก", False)):
-            with self.subTest(subject=subject, value=value):
-                found = prepare.book_codes.remembered(COMPANY["name"], {"party": {subject: value}}, {("party", subject): label}, data)
-                self.assertEqual(subject in found["party"], kept)
-
     def test_the_warehouse_goes_by_its_name_too(self):
         """仓码 02 在甲本是分店仓、在乙本是废品仓；分店仓在乙本是 03。乙本里找不到同名的出题，按乙本记住，甲本照旧；两边都是主仓的算同一个。"""
         self.assertEqual(self.into(self.there, self.ticket(loccod="02"))["payload"]["items"][0]["loccod"], "03")
@@ -162,7 +152,7 @@ class Documents(Books, base.Base):
         self.assertEqual((question["context"]["why"], question["context"]["scope"], question["context"]["ask"]), ("choice.why.warehouse_match", "book", "location"))
         with choices.assuming(COMPANY["name"], {question["kind"]: {question["subject"]: "02"}}):   # 开始前判定里刚答的
             self.assertEqual(self.into(self.there, self.ticket(loccod="02"))["payload"]["items"][0]["loccod"], "02")
-        choices.remember(COMPANY["name"], question["kind"], question["subject"], "01", "สำนักงาน")
+        choices.remember(COMPANY["name"], question["kind"], question["subject"], "01", "สำนักงาน", book=self.there)
         self.assertEqual(self.into(self.there, self.ticket(loccod="02"))["payload"]["items"][0]["loccod"], "01")
         self.assertEqual(self.into(self.here, self.ticket(loccod="02"))["payload"]["items"][0]["loccod"], "02")
         self.assertIn("payload", self.into(self.there, self.ticket(loccod="01")))
@@ -204,7 +194,7 @@ class Documents(Books, base.Base):
                 body = self.ticket(said="ของใหม่", name="ของใหม่", code="", code_base="อัน", code_qty="2", code_unit="กล่อง", unit="กล่อง", qty="2", factor="12",
                                    stock_pack={"unit": "อัน", "factor": "12"})
                 for need in self.into(key, body).get("needed") or []:
-                    choices.remember(COMPANY["name"], need["kind"], need["subject"], C.NEW)
+                    choices.remember(COMPANY["name"], need["kind"], need["subject"], C.NEW, book=key)
                 item = self.into(key, body)["payload"]["items"][0]
                 self.assertEqual((item["unit"], item["qty"], item.get("factor")), ("อัน", "24", None))
 
@@ -265,12 +255,12 @@ class Documents(Books, base.Base):
         self.assertEqual(self.into(self.here, self.ticket(said=FILE, name=WRENCH))["payload"]["items"][0]["code"], "PN00090")
 
     def test_with_one_book_nothing_is_compared(self):
-        """只有一本的公司：编码照用，哪怕名称对不上（同以前），记住的答案也不核。"""
+        """只有一本的公司：编码照用，哪怕名称对不上（同以前）。"""
         self.there, = self.computer([book(path=OTHER, uid="vsn:9/9")])
         self.assertEqual(self.prepare(self.ticket())["payload"]["items"][0]["code"], "PN00090")
         self.assertEqual(self.prepare(self.ticket(loccod="02"))["payload"]["items"][0]["loccod"], "02")
         body = self.ticket(said="file TK", code="", name="")
-        choices.remember(COMPANY["name"], "item", self.prepare(body)["needed"][0]["subject"], "PN00090", FILE)
+        choices.remember(COMPANY["name"], "item", self.prepare(body)["needed"][0]["subject"], "PN00090", FILE, book=self.there)
         self.assertEqual(self.prepare(body)["payload"]["items"][0]["code"], "PN00090")
 
 
@@ -312,11 +302,11 @@ class RealDocuments(Books, base.PushModule):
         """收单上答过的对方转记到单据：名称照答的时候那一项，不换成单上的写法——换了就认不出是在哪本里答的。"""
         fields = {"seller_name": "ใบเสร็จเขียนว่าดำ", "seller_tax": base.SUPPLIER, "ticket_key": "PE-1", "direction": "purchase"}
         asked = C.party_document_subject({**fields, "ticket_key": "LI-1"}, "purchase")
-        choices.remember(COMPANY["name"], "party", asked, "S01", "ร้านลุงดำ")
-        with mock.patch.object(self.push, "_face", lambda *a: (COMPANY["name"], "purchase", fields)):
+        choices.remember(COMPANY["name"], "party", asked, "S01", "ร้านลุงดำ", book=self.here)
+        with mock.patch.object(self.push, "_face", lambda *a: (COMPANY["name"], "purchase", fields, self.here)):
             self.assertTrue(self.push.carry_party_answer("LI-1", self.push.PURCHASE, "D-1"))
         kept = C.party_document_subject(fields, "purchase")
-        self.assertEqual(choices.labels_of(COMPANY["name"], "party", [kept]), {("party", kept): "ร้านลุงดำ"})
+        self.assertEqual(choices.labels_of(COMPANY["name"], "party", [kept], self.here), {("party", kept): "ร้านลุงดำ"})
 
     def test_the_form_shows_the_party_that_was_picked_not_the_other_one_with_its_code(self):
         table = fake.STATE.db.table("ERP Supplier")
@@ -327,10 +317,11 @@ class RealDocuments(Books, base.PushModule):
 
         subject = C.party_document_subject(fields, "purchase")
         with mock.patch.object(operator, "intake_payload", lambda doc: {}), mock.patch.object(self.push, "form_document", lambda *a: {}), \
-                mock.patch.object(self.push, "enabled", lambda company: True), mock.patch.object(self.push.contracts, "checked", lambda face: {"direction": "purchase"}), \
-                mock.patch.object(self.push.contracts, "pages", lambda face: [{"fields": fields}]):
+                mock.patch.object(self.push, "enabled", lambda company: True), mock.patch.object(self.push.contracts, "checked", lambda face: {"direction": "purchase", "date": "2026-10-20"}), \
+                mock.patch.object(self.push.contracts, "pages", lambda face: [{"fields": fields}]), \
+                mock.patch("pearnly_erp_portal.express.book_match.answer_key", lambda *a, **k: self.here):
             for label, shown in (("ร้านลุงดำ", "SUP-2"), ("ร้านอื่น", "SUP-1"), ("", "")):
-                choices.remember(COMPANY["name"], "party", subject, "S01", label)
+                choices.remember(COMPANY["name"], "party", subject, "S01", label, book=self.here)
                 self.assertEqual(self.push.answered_party(base.Row(direction="purchase", company=COMPANY["name"])), shown)
 
     def test_the_receipts_of_a_day_carry_it_too(self):
@@ -372,11 +363,11 @@ class Stock(Books, base.StockEntries):
         body["lines"][0].update(code="PN00090", loccod="01")
         body.update({"loccod": "01", "to_loccod": "02"})
         question = f"{self.there}|location|02"
-        choices.remember(COMPANY["name"], "location", question, "01", "")
+        choices.remember(COMPANY["name"], "location", question, "01", "", book=self.there)
         asked = self.stock.prepare(body, COMPANY, lambda *a: None)
         self.assertEqual([(need["subject"], [row["code"] for row in need["options"]], need["context"]["why"]) for need in asked["needed"]],
                          [(question, ["02"], "choice.why.warehouse_match")])
-        choices.remember(COMPANY["name"], "location", question, "02", "")
+        choices.remember(COMPANY["name"], "location", question, "02", "", book=self.there)
         body["lines"][0].update(code="PN00090", loccod="01")
         body.update({"loccod": "01", "to_loccod": "02"})
         self.assertEqual(self.stock.prepare(body, COMPANY, lambda *a: None)["payload"]["to_loccod"], "02")
@@ -399,11 +390,11 @@ class Stock(Books, base.StockEntries):
         asked = self.stock.prepare(body, COMPANY, lambda *a: None)
         self.assertEqual([need["kind"] for need in asked["needed"]], ["item"])
         subject = asked["needed"][0]["subject"]
-        choices.remember(COMPANY["name"], "item", subject, "PN00090", FILE)     # 在甲本选过的
+        choices.remember(COMPANY["name"], "item", subject, "PN00090", FILE, book=self.here)     # 在甲本选过的
         self.assertEqual(self.stock.prepare(body, COMPANY, lambda *a: None)["hold"], ASK)
         with choices.assuming(COMPANY["name"], {"item": {subject: "PN00090"}}):   # 开始前判定里刚答的，不核
             self.assertEqual(self.stock.prepare(body, COMPANY, lambda *a: None)["payload"]["items"][0]["code"], "PN00090")
-        choices.remember(COMPANY["name"], "item", subject, "PN00090", WRENCH)   # 在这本选的
+        choices.remember(COMPANY["name"], "item", subject, "PN00090", WRENCH, book=self.there)   # 在这本选的
         self.assertEqual(self.stock.prepare(body, COMPANY, lambda *a: None)["payload"]["items"][0]["code"], "PN00090")
 
 

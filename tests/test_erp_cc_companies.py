@@ -554,7 +554,7 @@ class CompanyApiTests(unittest.TestCase):
         BOOKS[(TAX_A, "00000")] = [book("K69", "Siam 69", "2026-01-01", "2026-12-31"),
                                    book("K69B", "Siam 69 copy", "2026-01-01", "2026-12-31")]
         self.assertIsNone(cc_companies.detail("CO-00001", "2026-10")["period_set"])
-        with mock.patch.object(choices, "chosen", lambda company, kind, subject: "K69B"):
+        with mock.patch.object(choices, "chosen", lambda company, kind, subject, book=None: "K69B"):
             self.assertEqual(cc_companies.detail("CO-00001", "2026-10")["period_set"],
                              {"key": "K69B", "label": "Siam 69 copy", "connection": ""})
         with self.assertRaises(ValidationError):
@@ -578,7 +578,7 @@ class CompanyApiTests(unittest.TestCase):
         ]
         for name, kind, subject, value, label, modified in rows:
             table[name] = {"name": name, "company": "CO-00001", "kind": kind, "subject": subject, "value": value,
-                           "label": label, "chosen_by": "boss@x", "modified": modified}
+                           "label": label, "chosen_by": "boss@x", "modified": modified, "book": "" if kind == "account_set" else "K69"}
         table["EXC-9"] = {"name": "EXC-9", "company": "CO-00002", "kind": "account_set", "subject": "year:2026-01-01",
                           "value": "X", "label": "", "chosen_by": "boss@x", "modified": "2026-11-14 09:00:00"}
         found = cc_companies.detail("CO-00001", "2026-10")["choices"]
@@ -621,7 +621,7 @@ class CompanyApiTests(unittest.TestCase):
         ]
         for index, (kind, subject, value, label, _shown) in enumerate(rows):
             table[f"EXN-{index}"] = {"name": f"EXN-{index}", "company": "CO-00001", "kind": kind, "subject": subject, "value": value,
-                                     "label": label, "chosen_by": "boss@x", "modified": f"2026-11-{28 - index} 09:00:00"}
+                                     "label": label, "chosen_by": "boss@x", "modified": f"2026-11-{28 - index} 09:00:00", "book": "K69"}
         # 只管一张单的不列（同 Cowork）
         table["EXN-D"] = {"name": "EXN-D", "company": "CO-00001", "kind": "detail", "subject": "detail|purchase||acme|IV1",
                           "value": "amount_only", "label": "", "chosen_by": "boss@x", "modified": "2026-11-29 09:00:00"}
@@ -629,6 +629,12 @@ class CompanyApiTests(unittest.TestCase):
         self.assertEqual([(row["kind"], row["subject_label"], row["value_label"]) for row in found],
                          [(kind, *shown) for kind, _subject, _value, _label, shown in rows])
         self.assertEqual([row.get("account_group") for row in found if row["kind"] == "account"], [None, None, "sales"])
+        # 几本账套里都答过的（12-29 起按账套记）：每条写明是哪一本；对象里本来就有账套名的不重复写
+        BOOKS[(TAX_A, "00000")].append(book("K70", "Siam 70", "2027-01-01", "2027-12-31"))
+        table["EXN-X"] = {**table["EXN-5"], "name": "EXN-X", "book": "K70"}
+        table["EXN-Y"] = {**table["EXN-5"], "name": "EXN-Y", "kind": "stock_group", "subject": "K70", "value": "ST01", "label": "Stock", "book": "K70"}
+        shown = {row["key"]: row["subject_label"] for row in cc_companies.detail("CO-00001", "2026-10")["choices"]}
+        self.assertEqual([shown[key] for key in ("EXN-5", "EXN-X", "EXN-Y")], ["ACME Co. · Siam 69", "ACME Co. · Siam 70", "Siam 70"])
 
     def test_settings_connections_lists_the_computers_read_only(self):
         # 欠账 B50：ERP 浏览器里也有「连接」，电脑一台一行（形状同 Cowork）；第二阶段 4.10 起不在线的能管公司的人可移除；看不了公司的人不给

@@ -36,7 +36,7 @@ import os
 from pearnly_core.assistant import sessions
 from pearnly_core.cc_desktop import operator_controls
 from pearnly_core.express_operator import feed, tasks
-from pearnly_erp_portal.express import choices, conversation, facts, operator, precheck, push, target
+from pearnly_erp_portal.express import book_match, choices, conversation, facts, operator, precheck, push, target
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.products import service as products
 from pearnly_erp_portal.purchasing import entry, suppliers
@@ -81,12 +81,12 @@ out = {{"doc": name, "company": company, "book": key, "backup": backup, "path": 
 first = precheck.collect_document(push.PURCHASE, name)
 for item in first["items"]:
     if item["kind"] == "item":
-        choices.remember(company, "item", item["subject"], "__new__")
+        choices.remember(company, "item", item["subject"], "__new__", book=book_match.answer_key(company))
         out["item_subject"] = item["subject"]
 frappe.db.commit()
 for item in precheck.collect_document(push.PURCHASE, name)["items"]:
     if item["kind"] == choices.STOCK_GROUP:
-        choices.remember(company, choices.STOCK_GROUP, item["subject"], "DM")
+        choices.remember(company, choices.STOCK_GROUP, item["subject"], "DM", book=book_match.answer_key(company))
         out["group_subject"] = item["subject"]
 frappe.db.commit()
 # 代录交单都带任务号（写入计划 hand_in、重交、等电脑重试同样）：按任务会话的本对话账套准备；没任务号的代录交单在对话外按硬拦停下（主档认领 11-30）
@@ -133,7 +133,7 @@ def cleanup(lab, manifest, params):
 import os
 from pearnly_core.assistant import sessions
 from pearnly_core.cc_desktop import operator_controls
-from pearnly_erp_portal.express import choices
+from pearnly_erp_portal.express import book_match, choices
 frappe.set_user({USER!r})
 path, backup = {params.get("path")!r}, {params.get("backup")!r}
 if path and os.path.exists(path):
@@ -144,7 +144,7 @@ company = {params.get("company")!r}
 for kind, subject in (("item", {params.get("item_subject")!r}), (choices.STOCK_GROUP, {params.get("group_subject")!r}),
                       (choices.OPERATOR_DIALOG, {DIGEST!r})):
     if subject and company:
-        found = choices._name(company, kind, subject)
+        found = choices._name(company, kind, subject, book_match.answer_key(company))
         if frappe.db.exists(choices.CHOICE, found):
             frappe.delete_doc(choices.CHOICE, found, ignore_permissions=True, force=True)
 operator_controls.take({DEVICE!r}, "99.0.0")
@@ -180,14 +180,14 @@ def judge(params, results, camera_code=None):
 def verify(lab, manifest, params, camera_code=None):
     answered = lab.python(manifest["site"], f"""
 from pearnly_core.cc_desktop import operator_controls
-from pearnly_erp_portal.express import choices, precheck, push
+from pearnly_erp_portal.express import book_match, choices, precheck, push
 frappe.set_user({USER!r})
 company, name = {params.get("company")!r}, {params.get("doc")!r}
 saved = precheck.remember(company, {{"P:" + name: [{{"kind": "operator_dialog", "subject": {DIGEST!r}, "value": "แบบ ข", "label": "x"}}]}})
 frappe.db.commit()
 old = operator_controls.take({DEVICE!r}, "1.12.22")
 new = operator_controls.take({DEVICE!r}, "1.12.23")
-print(json.dumps({{"saved": saved, "remembered": choices.operator_dialogs(company), "old_cc": old, "controls": new}}, default=str))
+print(json.dumps({{"saved": saved, "remembered": choices.operator_dialogs(company, book_match.answer_key(company)), "old_cc": old, "controls": new}}, default=str))
 """)
     stop = params.get("stop") or {}
     return [

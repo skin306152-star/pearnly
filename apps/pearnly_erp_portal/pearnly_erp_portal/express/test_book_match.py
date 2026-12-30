@@ -390,7 +390,7 @@ class LatestTie(unittest.TestCase):
     def test_the_company_page_choice_is_what_current_reads(self):
         """真机复验场景（Z1）：公司页选 TEST（`masters.choose_book`）→ 记在同一个 ACCOUNT_SET 归类键下 → current 读到 TEST。"""
         store = {}
-        self.target.choices.chosen.side_effect = lambda company, kind, subject: store.get((company, kind, subject))
+        self.target.choices.chosen.side_effect = lambda company, kind, subject, book=None: store.get((company, kind, subject))
         db = Mock(get_value=Mock(return_value=frappe._dict(self.ROW)))
         with patch.object(frappe, "db", db, create=True), patch("frappe.utils.nowdate", return_value="2026-11-30"), \
                 patch.object(masters, "nowdate", return_value="2026-11-30"), patch.object(masters, "queue"), \

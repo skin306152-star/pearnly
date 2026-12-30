@@ -386,11 +386,12 @@ def fit_slip(payload, company):
         lines.append({"item_type": "service", "description": name, "qty": 1, "unit_price": float(vat), "vat_rate": 0})
     payload["lines"] = lines
     if company and payload.get("source") not in ("line", "cc") and not slip.get("undecided"):
-        from pearnly_erp_portal.express import choices as express_choices
+        from pearnly_erp_portal.express import book_match, choices as express_choices
 
         subject = express_choices.slip_subject(payload)
         if subject:  # 供应商名称、税号都没有的不记：没有「这家」可记
-            express_choices.remember(company, express_choices.SLIP_VAT, subject, VAT_CLAIM if claim else VAT_EXPENSE)
+            express_choices.remember(company, express_choices.SLIP_VAT, subject, VAT_CLAIM if claim else VAT_EXPENSE,
+                                     book=book_match.answer_key(company, payload.get("doc_date")))
     return payload
 
 

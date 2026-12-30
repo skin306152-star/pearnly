@@ -49,7 +49,7 @@ print(json.dumps({{"name": name, "found": found}}))
                         ["tax_id", "party_type", "branch_type", "branch_no", "express_company"])
     return lab.python(manifest["site"], f"""
 import base64, hashlib, os
-from pearnly_erp_portal.express import api, choices, facts, operator, push, target
+from pearnly_erp_portal.express import book_match, api, choices, facts, operator, push, target
 from pearnly_erp_portal.integrations import intake, line_items
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.sales import entry as sales_entry
@@ -183,7 +183,7 @@ def cleanup(lab, manifest, params):
     """账套资料原样还原、记住的选择删掉、客户档停用、建的单作废（没写的写账件随作废撤掉）。成功、失败、超时都跑。"""
     lab.python(manifest["site"], f"""
 import os
-from pearnly_erp_portal.express import choices
+from pearnly_erp_portal.express import book_match, choices
 frappe.set_user({USER!r})
 path, backup = {params.get("path")!r}, {params.get("backup")!r}
 if path and os.path.exists(path):
@@ -191,7 +191,7 @@ if path and os.path.exists(path):
 if backup and os.path.exists(backup):
     os.replace(backup, path)
 for kind, subject in {params.get("remembered") or []!r}:
-    found = choices._name({params.get("company")!r}, kind, subject)
+    found = choices._name({params.get("company")!r}, kind, subject, book_match.answer_key({params.get("company")!r}))
     if frappe.db.exists(choices.CHOICE, found):
         frappe.delete_doc(choices.CHOICE, found, ignore_permissions=True, force=True)
 for made in {[name for name in (params.get("customer"), params.get("line_customer") if not params.get("line_borrowed") else None) if name]!r}:

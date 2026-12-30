@@ -30,7 +30,7 @@ def prepare(lab, manifest):
 import os, uuid
 from decimal import Decimal
 from pearnly_core.cc_desktop import jobs
-from pearnly_erp_portal.express import choices, facts, masters, push, target
+from pearnly_erp_portal.express import book_match, choices, facts, masters, push, target
 from pearnly_erp_portal.inventory import documents as stock_documents
 from pearnly_erp_portal.masters import company as companies
 from pearnly_core.express_rules.push import desktop_units, pack_lines
@@ -103,7 +103,7 @@ def payload(doctype, name, unit="ชน"):
         for need in got["needed"]:
             asked.append(need["kind"])
             value = {{"item": "__new__", "unit": unit}}.get(need["kind"]) or ((need.get("options") or [{{}}])[0].get("code") or "11-04-01-00")
-            choices.remember(company, need["kind"], need["subject"], value)
+            choices.remember(company, need["kind"], need["subject"], value, book=book_match.answer_key(company))
         frappe.db.commit()
     return {{"stopped": "asked again"}}, asked
 
@@ -227,7 +227,7 @@ def cleanup(lab, manifest, params):
         void_documents(lab, manifest["site"], [name for kind, name in params.get("documents") or [] if kind == doctype], doctype)
     lab.python(manifest["site"], f"""
 import os
-from pearnly_erp_portal.express import choices
+from pearnly_erp_portal.express import book_match, choices
 from pearnly_erp_portal.inventory import documents as stock_documents
 frappe.set_user({USER!r})
 for name in {[name for kind, name in params.get("documents") or [] if kind == "ERP Stock Entry"]!r}:

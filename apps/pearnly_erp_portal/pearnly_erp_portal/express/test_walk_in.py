@@ -32,8 +32,8 @@ class WalkIn(Base):
         self.customers, self.kept, self.made, self.placeholder = TWO, {}, {}, "散客"
         self.enterContext(patch("pearnly_erp_portal.express.facts.load", side_effect=lambda key: None if self.customers is None else {"customers": self.customers}))
         self.enterContext(patch("pearnly_erp_portal.express.facts.reported", side_effect=lambda data: {"reported_customers": data["customers"]}))
-        self.enterContext(patch.object(choices, "chosen", side_effect=lambda company, kind, subject: self.kept.get((kind, subject), "")))
-        self.enterContext(patch.object(choices, "remember", side_effect=lambda company, kind, subject, value, label="": self.kept.update({(kind, subject): value})))
+        self.enterContext(patch.object(choices, "chosen", side_effect=lambda company, kind, subject, book=None: self.kept.get((kind, subject), "")))
+        self.enterContext(patch.object(choices, "remember", side_effect=lambda company, kind, subject, value, label="", book=None: self.kept.update({(kind, subject): value})))
         self.enterContext(patch("pearnly_erp_portal.integrations.line_items._book", side_effect=lambda doc, result: BOOK))
         self.enterContext(patch("pearnly_erp_portal.integrations.intake._fallback_name", side_effect=lambda direction: self.placeholder))
         # ERP 客户档：认领按编码，同一个编码同一条
@@ -114,7 +114,7 @@ class WalkIn(Base):
         given, taken, _lines = ask("@any:K-2")
         self.assertEqual((given, taken, self.doc.party), (None, {("party", "erp-intake:LI-1:customer")}, "@any"))
         self.assertEqual((self.kept, self.made), ({}, {}))  # 暂答不记、不建档
-        with patch.object(intake, "_ticket_units", side_effect=lambda lines, company: lines), patch.object(intake, "_file_name", return_value=""), \
+        with patch.object(intake, "_ticket_units", side_effect=lambda lines, *where: lines), patch.object(intake, "_file_name", return_value=""), \
                 patch.object(intake, "_place", return_value={}), patch.object(intake.line_items, "received", return_value=None):
             payload = intake.build_payload(self.doc)
         row = entry.submitted_customer(payload, "CO-1")
@@ -234,7 +234,7 @@ class WalkIn(Base):
         face = {**FACE, "buyer_name": "บริษัท ก จำกัด", "address": "1 ถนน"}
         self.doc.result = json.dumps(face)
         with patch.object(self.db, "get_value", side_effect=lambda doctype, name, *a, **k: rows.get(name), create=True), \
-                patch.object(intake, "_ticket_units", side_effect=lambda lines, company: lines), patch.object(intake, "_file_name", return_value=""), \
+                patch.object(intake, "_ticket_units", side_effect=lambda lines, *where: lines), patch.object(intake, "_file_name", return_value=""), \
                 patch.object(intake, "_place", return_value={}), patch.object(intake.line_items, "received", return_value=None):
             for party, buyer, address in (("CUS-K", "ขายสด", None), ("CUS-R", "บริษัท ก จำกัด", "1 ถนน"), ("CUS-N", "บริษัท ก จำกัด", "1 ถนน")):
                 self.doc.party = party

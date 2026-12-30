@@ -54,6 +54,27 @@ def book_for(company, day=None, session_id="") -> dict | None:
     return picked.get("book") or None
 
 
+def answer_key(company, day=None, session_id="", recorded="") -> str:
+    """这张单（``day``）要人定的答案记在哪一本名下（`choices` 的 ``book``，12-29）：就是它写进的那一本的账套键，Express、MR.ERP 同一个取法——
+    CC 对话 / 代录里是本对话账套，单上记过的（``recorded``）照它，其余按单据日期。没接账本、还没定写哪本的回空串。"""
+    row = _company_row(company)
+    if not row or not (row.get("express_enabled") or row.get("mrerp_enabled")):
+        return ""
+    from frappe.utils import nowdate
+
+    from pearnly_erp_portal.express import conversation, target
+
+    day = str(day or nowdate())[:10]
+    with conversation.for_session(session_id):
+        if row.get("mrerp_enabled"):
+            from pearnly_erp_portal.mrerp import push as mrerp_push
+
+            picked = mrerp_push.picked_for(company, day, recorded or None)
+        else:
+            picked = target.pick(row, day, conversation.wanted_for(row, recorded))
+    return str((picked.get("book") or {}).get("key") or "")
+
+
 # ── 资料与可信 ────────────────────────────────────────────────────────────────
 
 

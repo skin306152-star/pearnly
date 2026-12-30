@@ -434,7 +434,7 @@ class SwitchedOn(unittest.TestCase):
 
         from pearnly_erp_portal.express import choices as express_choices
 
-        def remember(company, kind, subject, value, label=""):
+        def remember(company, kind, subject, value, label="", book=None):
             CHOSEN[(company, subject)] = value
         # 按此刻的名单重出那一题在 tests/test_erp_book_choice.py；这里照存的
         now = types.ModuleType("pearnly_erp_portal.express.book_choice")
@@ -1195,13 +1195,15 @@ class ExistingParty(unittest.TestCase):
 
     def setUp(self):
         reset()
-        self.memory = {}
+        self.memory, self.read_in, self.kept_in = {}, set(), None   # 读、写都说了是哪一本（12-29）
         from pearnly_erp_portal.express import choices as express_choices
 
-        def remember(company, kind, subject, value, label=""):
+        def remember(company, kind, subject, value, label="", book=None):
             self.memory[(company, kind, subject)] = value
+            self.kept_in = book
 
-        def chosen_many(company, kind, subjects):
+        def chosen_many(company, kind, subjects, book):
+            self.read_in.add(book)
             return {subject: self.memory.get((company, kind, subject), "") for subject in subjects if subject}
 
         for target, value in (("remember", remember), ("chosen_many", chosen_many)):
@@ -1250,6 +1252,8 @@ class ExistingParty(unittest.TestCase):
         self.assertFalse(push.answer(PURCHASE, "PUR-1", [{"kind": "party", "subject": item["subject"], "value": "OTHER"}]))
         self.assertTrue(push.answer(PURCHASE, "PUR-1", [{"kind": "party", "subject": item["subject"], "value": "OLD-8"}]))
         self.assertEqual(self.memory, {("CO-1", "party", item["record_subject"]): "OLD-8"})  # 只记在这张单上
+        self.assertTrue(self.kept_in)
+        self.assertEqual(self.read_in, {self.kept_in})   # 记在哪一本，写账准备就从哪一本读
         self.assertEqual(DB.table(PURCHASE)["PUR-1"]["ledger_state"], "queued")
         saved = self.push_once(PURCHASE, "PUR-1")
         self.assertEqual(saved["ledger_state"], "written")

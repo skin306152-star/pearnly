@@ -68,7 +68,7 @@ SEED = f'''
 import time
 from frappe.utils import now_datetime
 from pearnly_core.cc_desktop import books
-from pearnly_erp_portal.express import api as express_api, choices, contracts, facts, masters, push, target
+from pearnly_erp_portal.express import book_match, api as express_api, choices, contracts, facts, masters, push, target
 from pearnly_erp_portal.masters import cc_projects, company as companies
 from pearnly_erp_portal.purchasing import entry
 frappe.set_user({USER!r})
@@ -135,7 +135,7 @@ def remember_on(book, name):
             for item in result.get("needed") or []:
                 rows = [row for row in express_api._options(item, facts.load(book)) if row.get("code") and row["code"] != "__new__"]
                 rows = rows or express_api._options(item, facts.load(book))
-                choices.remember(co, item["kind"], item["subject"], rows[0]["code"], rows[0].get("name") or "")
+                choices.remember(co, item["kind"], item["subject"], rows[0]["code"], rows[0].get("name") or "", book=book_match.answer_key(co))
             frappe.db.commit()
         return result
     finally:

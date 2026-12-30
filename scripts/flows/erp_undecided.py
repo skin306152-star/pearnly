@@ -37,7 +37,7 @@ import base64, hashlib, os, uuid
 from pearnly_core.cc_desktop import jobs
 from pearnly_core.express_rules.push import choices as rules
 from pearnly_core.write_precheck import contracts as card
-from pearnly_erp_portal.express import choices, facts, operator, precheck, push, target
+from pearnly_erp_portal.express import book_match, choices, facts, operator, precheck, push, target
 from pearnly_erp_portal.integrations import intake
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.purchasing import entry as buy, recognition
@@ -66,8 +66,8 @@ supplier = frappe.get_doc({{"doctype": "ERP Supplier", "supplier_name": "Flow un
 def forget():
     for r in frappe.get_all(choices.CHOICE, filters={{"company": company}}, fields=["name", "subject"]):
         if {TAX!r} in (r.subject or "") or "walkin" in (r.subject or ""): frappe.delete_doc(choices.CHOICE, r.name, ignore_permissions=True, force=True)
-    choices.remember(company, "account", rules.item_subject("purchase", {TAX!r}, "Flow undecided", "Flow service"), "51-03-00-00", "Flow service")
-    choices.remember(company, "account", rules.item_subject("purchase", {TAX!r}, "Flow undecided", recognition._vat_line_name()), "51-03-00-00", "VAT")
+    choices.remember(company, "account", rules.item_subject("purchase", {TAX!r}, "Flow undecided", "Flow service"), "51-03-00-00", "Flow service", book=book_match.answer_key(company))
+    choices.remember(company, "account", rules.item_subject("purchase", {TAX!r}, "Flow undecided", recognition._vat_line_name()), "51-03-00-00", "VAT", book=book_match.answer_key(company))
     frappe.db.commit()
 forget()
 DT = {{"purchase": "Purchase Document", "sales": "ERP Sales Document"}}
@@ -139,7 +139,7 @@ g = receive("sales", document_type="receipt", **NONE); say(g, payment="cash"); f
 question = json.loads(frappe.db.get_value(DT["sales"], first.get("name"), "ledger_needed") or "[]") if first.get("name") else []
 out["two_walk_in"] = [first, [[q["kind"], len(q.get("options") or [])] for q in question]]
 if question:
-    choices.remember(company, "party", question[0]["subject"], "CASH-2", ""); frappe.db.commit()
+    choices.remember(company, "party", question[0]["subject"], "CASH-2", "", book=book_match.answer_key(company)); frappe.db.commit()
     out["two_walk_in"] += [job("sales", first["name"])]
     h = receive("sales", document_type="receipt", **NONE); say(h, payment="cash"); out["two_walk_in"].append(submit("sales", h))
 # 有两个现金客户，缺客户的税票：直接列这两个、没有「散客」；点一个就写得下去、不再问，之后的收据也照它；点普通客户不记
@@ -154,9 +154,9 @@ rows = lambda n, code: [{{"kind": i["kind"], "subject": i["subject"], "value": c
 precheck.remember(company, {{precheck.INTAKE_PREFIX + ":" + m1: rows(m1, "@any:CASH-1"), precheck.INTAKE_PREFIX + ":" + m2: rows(m2, "@any:CASH-2")}}); frappe.db.commit()
 r = receive("sales", document_type="receipt", **NONE); out["two_on_a_card"] = [submit("sales", n) for n in (m1, m2, r)]
 # 记住的是 CASH-1；另一张点 CASH-2 后从网页编辑页提交（客户没动）：写 CASH-2，编辑页客户栏里就是它
-k3 = receive("sales", **NONE); forget(); choices.remember(company, "party", f"sales|walkin|{{key}}", "CASH-1", ""); frappe.db.commit()
+k3 = receive("sales", **NONE); forget(); choices.remember(company, "party", f"sales|walkin|{{key}}", "CASH-1", "", book=book_match.answer_key(company)); frappe.db.commit()
 say(k3, party="@any", payment="credit"); k4 = receive("sales", **NONE); forget()
-say(k4, party="@any:CASH-2", payment="credit"); choices.remember(company, "party", f"sales|walkin|{{key}}", "CASH-1", ""); frappe.db.commit()
+say(k4, party="@any:CASH-2", payment="credit"); choices.remember(company, "party", f"sales|walkin|{{key}}", "CASH-1", "", book=book_match.answer_key(company)); frappe.db.commit()
 page = intake.build_payload(frappe.get_doc(intake.DOCTYPE, k4)); made = intake.submit(k4, page, pick_party=True); frappe.db.commit()
 documents.append([DT["sales"], made["name"]]); out["edit_page"] = [submit("sales", k3), frappe.db.get_value("ERP Customer", page.get("customer"), "express_code"), job("sales", made["name"])]
 # 同一张卡上：税票点 CASH-1，收据明确答「散客记到」CASH-2：两样都收得下，按账套记住的是明确答的
@@ -164,7 +164,7 @@ forget(); q1, q2 = receive("sales", **NONE), receive("sales", document_type="rec
 rows = lambda n, code: [{{"kind": i["kind"], "subject": i["subject"], "value": code if i["kind"] == "party" else "credit", "label": ""}} for i in items(n) if i["kind"] in ("party", "payment") and not i.get("value")]
 try:
     precheck.remember(company, {{precheck.INTAKE_PREFIX + ":" + q1: rows(q1, "@any:CASH-1"), precheck.INTAKE_PREFIX + ":" + q2: rows(q2, "CASH-2")}}); frappe.db.commit()
-    out["mixed_card"] = [submit("sales", q1), submit("sales", q2), choices.chosen(company, "party", f"sales|walkin|{{key}}")]
+    out["mixed_card"] = [submit("sales", q1), submit("sales", q2), choices.chosen(company, "party", f"sales|walkin|{{key}}", book_match.answer_key(company))]
 except Exception as e: frappe.db.rollback(); frappe.clear_messages(); out["mixed_card"] = [str(e)[:300]]
 # 散客单上写的名字就是账套里的一个客户（泰文站的「ลูกค้าทั่วไป」）：散客本来就记到它，不列现金客户；ERP 里也有这个客户档
 general = intake._fallback_name("sales"); forget(); book(CASH, {{**CASH, "code": "CASH-2", "name": "ขายสด"}}, {{**CASH, "code": "GEN-9", "name": general}})
@@ -234,7 +234,7 @@ print(json.dumps({{"rows": [row for row in rows if row]}}))
         void_documents(lab, manifest["site"], [name for kind, name in made if kind == doctype] + (extra if doctype == "Purchase Document" else []), doctype)
     lab.python(manifest["site"], f"""
 import os
-from pearnly_erp_portal.express import choices
+from pearnly_erp_portal.express import book_match, choices
 from pearnly_erp_portal.integrations import intake
 frappe.set_user({USER!r})
 path, backup = {params.get("path")!r}, {params.get("backup")!r}

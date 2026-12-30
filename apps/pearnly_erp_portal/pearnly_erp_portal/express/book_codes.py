@@ -1,8 +1,8 @@
 """ERP 档上的 Express 编码，在要写的这本账套里指的还是不是同一样东西（12-29 D-257）。
 
 ERP 的物料、客户、供应商、仓库各只记一个 Express 编码，按公司存、不分账套。同一家公司连着两本账套（两个年度、分店、同年几本）时，同一个编码在
-两本里可以是不同的东西：真机把「ตะไบ TK01」（甲本的 PN00090）录进乙本，成了乙本的 PN00090「ประแจ LV27A」，还显示成功。记住的答案（选过的
-物料、对方、仓）同样按公司记，也会带到另一本。
+两本里可以是不同的东西：真机把「ตะไบ TK01」（甲本的 PN00090）录进乙本，成了乙本的 PN00090「ประแจ LV27A」，还显示成功。记住的答案不在这里核：
+每条都属于某一本账套，只在那一本里用（`choices`，12-29）。
 
 判法只在这里写一次，写账准备的两条路（采购 / 销售 / 收银日汇总 `prepare`、出入库 / 盘点 / 调拨 `stock_entry`）都在读到账套资料之后先过一遍，
 直写与代录同一份：
@@ -11,7 +11,6 @@ ERP 的物料、客户、供应商、仓库各只记一个 Express 编码，按�
 - 编码在这本里的名称（或条码）对得上 ERP 档的：照用。
 - 对不上：旧编码不带；按 ERP 档的名称在这本里找，唯一一个就用它的编码，找不到或有几个就出现成的题让人选（物料、仓库、部门）。
 - 对方两边税号都有 13 位的不看名称：相同就是同一家，不同的由写账规则挡（`choices._another_party`，D-139）。
-- 记住的答案：记下时存的名称（``label``）或 ERP 档的名称，有一个对得上这本里这个编码的名称才算；都对不上当没答过，在这本里重新问一次。
 
 Cowork 的答案按「连接 + 账套」记，票上没有别处带来的编码，不走这里。
 """
@@ -47,7 +46,6 @@ def unread(data, kinds) -> bool:
     """读回的资料里缺其中一张表（旧版 CC 桌面版不读）：核不了编码，不能照旧带着写。读到了、一行都没有的不算。"""
     return any(not isinstance((data or {}).get(kind), list) for kind in kinds)
 
-_KINDS = {"products": "item", "customers": "customer", "suppliers": "supplier"}
 
 
 def books_of(company_row) -> list:
@@ -161,7 +159,7 @@ def settle_items(lines, data) -> list:
     - 找不到或有几件：不带编码，写账规则出「选择物料」题。票面品名正好与这本里另一件同名时，那边会照名认成那一件，所以把品名换成 ERP 物料的；
       别的照票面的，记过的答案还对得上。ERP 里本来就没挂编码的那件同样按它自己的名称核。"""
     rows, units, off = _rows(data, "products"), contracts.unit_names(data), []
-    named = {True: _names(rows, True), False: _names(rows, False)}
+    named = reuse.derived(rows, "book_names", lambda: {True: _names(rows, True), False: _names(rows, False)})
     for line in lines:
         given, name = str(line.get("code") or "").strip(), line.get(NAME)
         if not name or not given and not _stock(line):   # 只记账的行不带编码，照票面写
@@ -192,6 +190,29 @@ def code_in(company, day, product) -> str:
     line = {"code": code, "posting_kind": "stock" if product.get("express_stock") else "service", **own(product)}
     settle_items([line], data)
     return line["code"]
+
+
+def _several_express(company) -> dict | None:
+    row = frappe.db.get_value("ERP Company", company, ["tax_id", "branch", "express_enabled", "mrerp_enabled"], as_dict=True) if company else None
+    return row if row and row.get("express_enabled") and not row.get("mrerp_enabled") and several(row) else None
+
+
+def unit_in(company, day, name, session_id="") -> str | None:
+    """ERP 物料 ``name`` 在这张单要写的那本 Express 账套里按什么单位记（12-29 D-267）。没有这一件、有几件分不清的回空串：说不准，不能当成和 ERP 一样。
+    不用分的回 ``None``：没接 Express、名下只有一本、还没定写哪本、那本没读回过。"""
+    from pearnly_erp_portal.express import book_match
+
+    if _several_express(company) is None:
+        return None
+    book = book_match.book_for(company, day, session_id)
+    data = book_match.data_of(book) if book else None
+    if not data or unread(data, ("products",)):
+        return None
+    product = frappe.db.get_value("ERP Product", name, ["product_name", "barcode", "base_unit", "unit", "express_code", "express_stock"], as_dict=True) or {}
+    line = {"code": str(product.get("express_code") or "").strip(), "posting_kind": "stock" if product.get("express_stock") else "service", **own(product)}
+    settle_items([line], data)
+    unit = str((_rows(data, "products").get(line["code"]) or {}).get("unit") or "").strip()
+    return contracts.unit_names(data).get(unit) or unit
 
 
 def _names(rows, stock) -> dict:
@@ -263,7 +284,7 @@ def _settle_codes(company_row, book, rows, names, codes, kind, same) -> tuple:
         name = names.get(code)
         if not name or code in rows and same(code, name):
             continue
-        found = _named(rows, item_key(name)) or choices.chosen(company_row["name"], kind, subjects[code])  # loop-query: 一张单上对不上的一两个仓、部门
+        found = _named(rows, item_key(name)) or choices.chosen(company_row["name"], kind, subjects[code], book["key"])  # loop-query: 一张单上对不上的一两个仓、部门
         moved[code] = found if found in rows else ""
         if not moved[code]:
             needed.append(_question(kind, subjects[code], name, rows))
@@ -305,40 +326,4 @@ def _master_names(company, kind, codes) -> dict:
     return found
 
 
-def remembered(company, answers, labels, data) -> dict:
-    """公司记住的答案里，对这本账套算数的（``answers``：``{kind: {subject: 编码}}``；``labels``：``{(kind, subject): 记下时存的名称}``，
-    这一次才答、还没存的不在里面，不核）。只核物料、对方这两类答成编码的；别的（新建、记费用、科目、单位……）照旧，
-    仓库、部门的答案键上就带着账套。"""
-    out = {kind: dict(found) for kind, found in answers.items()}
-    for kind, tables in (("item", ("products",)), ("party", ("customers", "suppliers"))):
-        given = out.get(kind) or {}
-        for table in tables:
-            rows = _rows(data, table)
-            mine = {subject: value for subject, value in given.items() if value in rows and (kind, subject) in labels
-                    and (kind != "party" or _side(subject) == table and not _same_tax(subject, rows[value]))}
-            doubted = {subject: value for subject, value in mine.items() if not _said(kind, labels[(kind, subject)], rows[value])}
-            names = _master_names(company, _KINDS[table], set(doubted.values())) if doubted else {}  # loop-query: 固定三张表，各一次
-            for subject, value in doubted.items():
-                if not _said(kind, names.get(value), rows[value]):
-                    given.pop(subject)
-    return out
-
-
-def _side(subject) -> str:
-    return "customers" if str(subject).startswith("sales") else "suppliers"
-
-
-def _same_tax(subject, row) -> bool:
-    """归类键上的税号（第 2 段）就是这一行的：同一家，不看名称。"""
-    tax = contracts.tax13(row.get("tax_id"))
-    return bool(tax) and str(subject).split("|")[1:2] == [tax]
-
-
-def _said(kind, name, row) -> bool:
-    """记下的名称 ``name`` 说的就是这本里这一行。没有名称的说明不了；这本里这一行自己没名称的比不出来，算是。"""
-    faces = _faces(row, party=kind == "party")
-    norm = party_key(name) if kind == "party" else item_key(name)
-    return not faces or bool(norm) and norm in faces
-
-
-__all__ = ["ask_warehouse", "books_of", "both_main", "item_key", "party_key", "KEYS", "NAME", "WIDTH", "as_printed", "code_in", "unit_known", "unread", "own", "settle", "settle_department", "remembered", "same_item", "same_name", "same_party_name", "same_party", "settle_items", "settle_party", "settle_warehouses", "several"]
+__all__ = ["ask_warehouse", "books_of", "both_main", "item_key", "party_key", "KEYS", "NAME", "WIDTH", "as_printed", "code_in", "unit_known", "unit_in", "unread", "own", "settle", "settle_department", "same_item", "same_name", "same_party_name", "same_party", "settle_items", "settle_party", "settle_warehouses", "several"]

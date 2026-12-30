@@ -281,8 +281,8 @@ class IssueBook(unittest.TestCase):
     def book(self, purpose, listed=LISTED, chosen=""):
         body = {"doctype": stock_entry.ISSUE, "purpose": purpose, "number": "IS2569-000001"}
         data = {"facts": {"stock_book_list": listed}} if listed is not None else {"facts": {}}
-        with mock.patch.object(stock_entry.choices, "chosen", lambda *a: chosen):
-            return stock_entry._book(body, data, "CO-1")
+        with mock.patch.object(stock_entry.choices, "chosen", lambda *a: chosen if a[3] == "BK-1" else ""):
+            return stock_entry._book(body, data, "CO-1", "BK-1")
 
     def test_a_purpose_picks_its_book(self):
         self.assertEqual(self.book("damage"), ("ZZ", None))
@@ -306,12 +306,12 @@ class IssueBook(unittest.TestCase):
         body = {"doctype": stock_entry.ADJUST, "receipt": True, "number": "IR2569-000001"}
         with_pi = self.LISTED + [{"prefix": "PI", "doctype": "JU", "name": "รับส/คสำเร็จรูปจากการผลิต"}]
         with mock.patch.object(stock_entry.choices, "chosen", lambda *a: ""):
-            self.assertEqual(stock_entry._book(body, {"facts": {"stock_book_list": with_pi}}, "CO-1"), ("PI", None))
-            prefix, asked = stock_entry._book(body, {"facts": {"stock_book_list": self.LISTED}}, "CO-1")
+            self.assertEqual(stock_entry._book(body, {"facts": {"stock_book_list": with_pi}}, "CO-1", "BK-1"), ("PI", None))
+            prefix, asked = stock_entry._book(body, {"facts": {"stock_book_list": self.LISTED}}, "CO-1", "BK-1")
         self.assertEqual((asked["kind"], asked["subject"]), (stock_entry.STOCK_BOOK, "stock_book:receipt"))
         self.assertEqual([row["code"] for row in asked["options"]], ["JU"])  # 只列调整类
         with mock.patch.object(stock_entry.choices, "chosen", lambda *a: "JU"):
-            self.assertEqual(stock_entry._book(body, {"facts": {"stock_book_list": self.LISTED}}, "CO-1"), ("JU", None))
+            self.assertEqual(stock_entry._book(body, {"facts": {"stock_book_list": self.LISTED}}, "CO-1", "BK-1"), ("JU", None))
 
     def test_every_purpose_the_page_offers_is_allowed_by_the_doctype(self):
         """页面的用途选项都在单据类型 ERP Stock Entry 的 Select 选项里（11-18 网页实录：新加样品 / 生产领料时漏改单据类型，提交被拒）。"""
@@ -327,7 +327,7 @@ class IssueBook(unittest.TestCase):
 
     def test_other_doctypes_keep_their_own_book(self):
         with mock.patch.object(stock_entry.choices, "chosen", lambda *a: ""):
-            self.assertEqual(stock_entry._book({"doctype": stock_entry.ADJUST}, {}, "CO-1"), ("JU", None))
+            self.assertEqual(stock_entry._book({"doctype": stock_entry.ADJUST}, {}, "CO-1", "BK-1"), ("JU", None))
 
 
 if __name__ == "__main__":

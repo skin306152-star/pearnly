@@ -34,7 +34,7 @@ def verify(lab, manifest, params, camera_code=None):
     lab.keep_fields(manifest["site"], "ERP Company", params["company"], ["mrerp_connection"])  # 下面临时改一下；中途出错也由框架还原
     got = lab.python(manifest["site"], f"""
 from pearnly_core.express_rules.push import choices as rules
-from pearnly_erp_portal.express import api, choices, precheck, push, withdraw
+from pearnly_erp_portal.express import book_match, api, choices, precheck, push, withdraw
 from pearnly_erp_portal.mrerp import push as mr_push
 frappe.set_user({base.ADMIN!r})
 co, back, left = {params['company']!r}, {back['doc']!r}, {left!r}
@@ -74,11 +74,11 @@ frappe.db.commit()
 out["left"] = [state(name) for name in left]
 # 3
 subject = rules.supplier_subject("purchase", "", "flow late " + {params['tag']!r})
-choices.remember(co, "party", subject, rules.NEW)
-row = choices._name(co, "party", subject)
-frappe.db.set_value(choices.CHOICE, row, "ledger", "mrerp")   # 接着 MR.ERP 时答的
-out["replaced"] = [choices.replace(co, "party", subject, rules.NEW, "V-7", "express"), choices.replace(co, "party", subject, rules.NEW, "V-7", "mrerp")]
-out["kept"] = [*frappe.db.get_value(choices.CHOICE, row, ["value", "ledger"]), choices.chosen(co, "party", subject)]
+choices.remember(co, "party", subject, rules.NEW, book="flow-mrerp")
+row = choices._name(co, "party", subject, "flow-mrerp")
+frappe.db.set_value(choices.CHOICE, row, "ledger", "mrerp")   # 接着 MR.ERP 时答的：记在那本账套名下，现在这一本里不算
+out["replaced"] = [choices.replace(co, "party", subject, rules.NEW, "V-7", "express", "flow-mrerp"), choices.replace(co, "party", subject, rules.NEW, "V-7", "mrerp", "flow-mrerp")]
+out["kept"] = [*frappe.db.get_value(choices.CHOICE, row, ["value", "ledger"]), choices.chosen(co, "party", subject, book_match.answer_key(co))]
 supplier = frappe.db.get_value(push.PURCHASE, left[1], "supplier")
 before = frappe.db.get_value("ERP Supplier", supplier, "express_code") or ""
 push.link_party(push.PURCHASE, left[1], co, "V-7", "mrerp")

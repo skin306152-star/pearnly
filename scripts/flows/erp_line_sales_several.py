@@ -39,7 +39,7 @@ def prepare(lab, manifest):
 import base64, hashlib, os
 from pearnly_core.cc_desktop import jobs
 from pearnly_core.write_precheck import api as precheck_api, contracts as card
-from pearnly_erp_portal.express import facts, precheck, push, target
+from pearnly_erp_portal.express import book_match, facts, precheck, push, target
 from pearnly_erp_portal.integrations import intake
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.numbering import service as numbering
@@ -172,9 +172,9 @@ def before_customer(name):
 g, h, j = receive("g", "sales", goods=goods, nobody=True), receive("h", "sales", nobody=True), receive("j", "sales", nobody=True)
 frappe.db.commit()
 out["g_before"], out["h_before"] = before_customer(g), before_customer(h)
-out["g_answers"] = {{**one_by_one(g, masters[1][1]), "party": frappe.db.get_value(intake.DOCTYPE, g, "party"), "walk_in": precheck.choices.chosen(company, "party", walk_in)}}
+out["g_answers"] = {{**one_by_one(g, masters[1][1]), "party": frappe.db.get_value(intake.DOCTYPE, g, "party"), "walk_in": precheck.choices.chosen(company, "party", walk_in, book_match.answer_key(company))}}
 # 旧版电脑没报现销张数：拿不准有没有，问一次、按账套记住；验完把记下的删掉，不影响下一例
-out["j_answers"] = {{**one_by_one(j, "@any", "C-TW1"), "party": frappe.db.get_value(intake.DOCTYPE, j, "party"), "walk_in": precheck.choices.chosen(company, "party", walk_in)}}
+out["j_answers"] = {{**one_by_one(j, "@any", "C-TW1"), "party": frappe.db.get_value(intake.DOCTYPE, j, "party"), "walk_in": precheck.choices.chosen(company, "party", walk_in, book_match.answer_key(company))}}
 for row in frappe.get_all(precheck.choices.CHOICE, filters={{"company": company, "subject": walk_in}}, pluck="name"):
     frappe.delete_doc(precheck.choices.CHOICE, row, force=True, ignore_permissions=True)
 # 报了张数、一张都没有：这本账套确实没有现金客户
@@ -182,12 +182,12 @@ data = facts.load(key)
 counted = [{{**row, "cash": 0}} for row in data["customers"]]
 facts.save(key, {{**data, "customers": counted}})
 frappe.db.commit()
-out["h_answers"] = {{**one_by_one(h, "@any", "C-TW1"), "party": frappe.db.get_value(intake.DOCTYPE, h, "party"), "walk_in": precheck.choices.chosen(company, "party", walk_in)}}
+out["h_answers"] = {{**one_by_one(h, "@any", "C-TW1"), "party": frappe.db.get_value(intake.DOCTYPE, h, "party"), "walk_in": precheck.choices.chosen(company, "party", walk_in, book_match.answer_key(company))}}
 facts.save(key, {{**data, "customers": [*counted, {{"code": "K-1", "name": "ขายสด", "tax_id": "", "branch": ""}}, {{"code": "K-2", "name": "ลูกค้าเงินสด", "tax_id": "", "branch": ""}}]}})
 i = receive("i", "sales", nobody=True)
 frappe.db.commit()
 offered = [[row["code"] for row in item.get("options") or []] for item in card.items_of(intake.judged(frappe.get_doc(intake.DOCTYPE, i))) if item["kind"] == "party"]
-out["i_answers"] = {{**one_by_one(i, "@any:K-2"), "offered": offered, "party": frappe.db.get_value("ERP Customer", frappe.db.get_value(intake.DOCTYPE, i, "party"), "express_code"), "walk_in": precheck.choices.chosen(company, "party", walk_in)}}
+out["i_answers"] = {{**one_by_one(i, "@any:K-2"), "offered": offered, "party": frappe.db.get_value("ERP Customer", frappe.db.get_value(intake.DOCTYPE, i, "party"), "express_code"), "walk_in": precheck.choices.chosen(company, "party", walk_in, book_match.answer_key(company))}}
 facts.save(key, data)
 masters.extend(["ERP Customer", name] for name in frappe.get_all("ERP Customer", filters={{"express_company": company, "express_code": ["in", ["K-1", "K-2"]]}}, pluck="name"))
 # 出卡之后、点「保存」之前，别的销售单先提交：预排的单号被占掉
@@ -215,7 +215,7 @@ def cleanup(lab, manifest, params):
         void_documents(lab, manifest["site"], [name for kind, name in params.get("documents") or [] if kind == doctype], doctype)
     lab.python(manifest["site"], f"""
 import os
-from pearnly_erp_portal.express import choices
+from pearnly_erp_portal.express import book_match, choices
 from pearnly_erp_portal.integrations import intake
 frappe.set_user({USER!r})
 path, backup = {params.get("path")!r}, {params.get("backup")!r}

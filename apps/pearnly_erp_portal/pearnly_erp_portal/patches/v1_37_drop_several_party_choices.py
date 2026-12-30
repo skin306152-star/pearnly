@@ -29,7 +29,7 @@ def execute():
         for book in target.books_of(company):
             data = facts.load(book["key"])
             if data is not None:
-                choices.forget_several(company.name, facts.reported(data))
+                choices.forget_several(company.name, facts.reported(data), "")   # 那时的答案还没记账套
     for doctype in (push.SALES, push.PURCHASE):
         start, names = 0, []
         while True:  # 先收齐再撤：撤了的单 ledger_job 清空，边撤边翻页会跳页

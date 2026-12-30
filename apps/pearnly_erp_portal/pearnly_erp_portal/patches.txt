@@ -90,3 +90,5 @@ pearnly_erp_portal.patches.v1_40_item_symbol_keys
 pearnly_erp_portal.patches.v1_41_keep_attached_party
 # 选过的答案记上答时接的是哪种账本（12-28 D-147）：断开再连同一本账时，答过的对方不再重新问
 pearnly_erp_portal.patches.v1_42_choice_ledger
+# 选过的答案记上属于哪一本账套（12-29 用户）：从头到尾只连过一本的补成那一本，分不清的不再沿用、重新问一次
+pearnly_erp_portal.patches.v1_43_choice_book

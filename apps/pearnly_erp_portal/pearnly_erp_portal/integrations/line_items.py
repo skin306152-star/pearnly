@@ -575,14 +575,15 @@ def remember_express_negallow(doc, index, answer) -> str:
     只有 Y 进载荷）。LINE 按行追问与开始前卡片两处同调。回品名（没有品名不记、回空）。"""
     from pearnly_core.express_rules.push import choices as choice_rules
     from pearnly_core.express_rules.push.new_item_negallow import KIND
-    from pearnly_erp_portal.express import choices
+    from pearnly_erp_portal.express import book_match, choices
 
     result = _result(doc)
     label = _description(result, index)  # 同存货记忆 `remember_express_items`：品名去首尾空白再截 50 字
     if not label:
         return ""
     tax, party = _party(doc, result)
-    choices.remember(doc.company, KIND, choice_rules.item_subject(doc.direction, tax, party, label[:50]), answer)
+    choices.remember(doc.company, KIND, choice_rules.item_subject(doc.direction, tax, party, label[:50]), answer,
+                     book=book_match.answer_key(doc.company, result.get("doc_date"), str(getattr(doc, "session_id", None) or "")))
     return label
 
 
@@ -651,12 +652,14 @@ def remember_express_items(doc, indexes) -> int:
     （评估 ~/pearnly-devtools/评估-直写代录同行判定共用-1210.md 第 13 节 ④，12-10 用户定「答一次两份都写」）。归类键同共用写账规则的存货对照
     （`choices.item_subject`，方向 + 对方 + 品名前 50 字）；值：只记账 → 记费用、新建并入库 / 出库 → 新建、选了已有物料 → 它挂的 Express 码
     （没挂码的不写，账本那边照问对应哪件）。LINE 按行追问与开始前卡片两处同调。回写了几条。"""
-    from pearnly_erp_portal.express import choices
+    from pearnly_erp_portal.express import book_match, choices
 
-    written = 0
-    for index, subject, code, description in express_item_codes(doc, indexes):
-        if choices.chosen(doc.company, "item", subject) != code:  # loop-query: 一张票的几行
-            choices.remember(doc.company, "item", subject, code, description[:200])  # loop-query: 同上
+    found, written = express_item_codes(doc, indexes), 0
+    # 同 :func:`express_item_codes` 换编码的那一本
+    book = book_match.answer_key(doc.company, _result(doc).get("doc_date"), str(getattr(doc, "session_id", None) or "")) if found else ""
+    for index, subject, code, description in found:
+        if choices.chosen(doc.company, "item", subject, book) != code:  # loop-query: 一张票的几行
+            choices.remember(doc.company, "item", subject, code, description[:200], book=book)  # loop-query: 同上
             written += 1
     return written
 

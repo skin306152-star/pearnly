@@ -26,7 +26,7 @@ def prepare(lab, manifest):
 import os
 from pearnly_core.assistant import sessions
 from pearnly_core.cc_desktop import jobs
-from pearnly_erp_portal.express import api, choices, facts, operator, precheck, push, stock_entry, target
+from pearnly_erp_portal.express import book_match, api, choices, facts, operator, precheck, push, stock_entry, target
 from pearnly_erp_portal.inventory import documents
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.products import service as products
@@ -53,11 +53,11 @@ def read(**more):
 read()
 supplier = suppliers.create_supplier(supplier_name="ผู้ขาย U {tag}", tax_id="0105561116001")["name"]
 item = products.create_product(product_name="U Item {tag}", unit="แพ็คพิเศษ", unit_price=500, default_cost=500)["name"]
-books = [choices._name(company, "account", stock_entry.account_subject(code)) for code in ("JU", "PI")]
+books = [choices._name(company, "account", stock_entry.account_subject(code), book_match.answer_key(company)) for code in ("JU", "PI")]
 had = [name for name in books if frappe.db.exists(choices.CHOICE, name)]
 for code in ("JU", "PI"):
-    if choices._name(company, "account", stock_entry.account_subject(code)) not in had:
-        choices.remember(company, "account", stock_entry.account_subject(code), "51-05-00-00")
+    if choices._name(company, "account", stock_entry.account_subject(code), book_match.answer_key(company)) not in had:
+        choices.remember(company, "account", stock_entry.account_subject(code), "51-05-00-00", book=book_match.answer_key(company))
 frappe.db.commit()
 task = sessions.create(project=company, period=frappe.utils.nowdate()[:7], mode="operator")["task"]
 frappe.db.commit()
@@ -79,7 +79,7 @@ for label, doctype, make, run in (("direct", push.PURCHASE, lambda: purchase("D"
     name = make(); frappe.db.commit()
     for asked in precheck.collect_document(doctype, name)["items"]:
         if asked["kind"] == "item":
-            choices.remember(company, "item", asked["subject"], "__new__")
+            choices.remember(company, "item", asked["subject"], "__new__", book=book_match.answer_key(company))
     frappe.db.commit()
     push.send(doctype, name, **({{"operator": {{"id": "flow-{tag}", "index": 1, "total": 1, "task": run}}}} if run else {{}})); frappe.db.commit()
     job = frappe.db.get_value(doctype, name, "ledger_job")
@@ -143,7 +143,7 @@ def cleanup(lab, manifest, params):
     lab.python(manifest["site"], f"""
 import os
 from pearnly_core.cc_desktop import jobs
-from pearnly_erp_portal.express import choices
+from pearnly_erp_portal.express import book_match, choices
 from pearnly_erp_portal.inventory import documents
 from pearnly_erp_portal.masters import company as companies
 frappe.set_user({USER!r})

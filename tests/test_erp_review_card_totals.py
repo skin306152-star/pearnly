@@ -76,7 +76,7 @@ _module("pearnly_erp_portal.integrations.line_items", settle_new=lambda doc, val
 _module("pearnly_erp_portal.products.line_memory",
         suggest=lambda row, **kw: {"item_type": "service", "product": None, "decided": False})
 SLIP = {"answer": ""}
-_module("pearnly_erp_portal.express.choices", SLIP_CHOICE="slip_vat", slip_answer=lambda company, result, ticket="": SLIP["answer"])
+_module("pearnly_erp_portal.express.choices", SLIP_CHOICE="slip_vat", slip_answer=lambda company, result, ticket="", session_id="": SLIP["answer"])
 
 
 def _load(name):

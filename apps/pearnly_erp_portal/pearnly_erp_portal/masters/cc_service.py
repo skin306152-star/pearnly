@@ -265,6 +265,7 @@ def _choice_rows(row, sets) -> list:
     # 谁定的：一批人一次取回显示名（同共用的人名规则），不在循环里逐行查
     people = display_names(item.chosen_by for item in saved)
     out = []
+    several = len({item.get("book") for item in saved if item.get("book")}) > 1   # 几本账套里都答过的，每条写明是哪一本
     for item, parts in zip(saved, found, strict=True):
         by, value, label = item.chosen_by or "", item.value or "", item.label or ""
         if item.kind == "party" and label:
@@ -278,6 +279,8 @@ def _choice_rows(row, sets) -> list:
             label = names["books"].get(value, label)
         elif item.kind == "account" and label and label == names["parties"].get(parts.get("tax")):
             label = ""  # 写成后按行记下的科目，label 是对方名称，不当科目名
+        if several and item.get("book") and not parts.get("book"):
+            subject = " · ".join(part for part in (subject, names["books"].get(item["book"])) if part)
         term = wording.value_term(item.kind, value)
         group = wording.account_group(item.kind, item.subject)
         out.append({"key": item.name, "source": "express", "kind": CHOICE_KINDS.get(item.kind, item.kind),

@@ -27,7 +27,7 @@ def prepare(lab, manifest):
     return lab.python(manifest["site"], f"""
 import os
 from pearnly_core.cc_desktop import jobs
-from pearnly_erp_portal.express import api, choices, facts, push, stock_entry, target
+from pearnly_erp_portal.express import book_match, api, choices, facts, push, stock_entry, target
 from pearnly_erp_portal.inventory import documents
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.products import service as products
@@ -51,7 +51,7 @@ else:
     key = picked["book"]["key"]
     path = facts._path(key)
     kept = open(path, "rb").read() if os.path.exists(path) else None
-    account = choices._name(company, "account", stock_entry.account_subject("JU"))
+    account = choices._name(company, "account", stock_entry.account_subject("JU"), book_match.answer_key(company))
     had_account = frappe.db.exists(choices.CHOICE, account)
     job = None
     try:
@@ -61,7 +61,7 @@ else:
                          "facts": {{"accounts": [{{"code": "51-05-00-00", "name": "ปรับปรุงสินค้า", "type": "5"}}], "mapping": {{}},
                                    "catalog": {{"isacc_candidates": []}}}}}})
         if not had_account:
-            choices.remember(company, "account", stock_entry.account_subject("JU"), "51-05-00-00")
+            choices.remember(company, "account", stock_entry.account_subject("JU"), "51-05-00-00", book=book_match.answer_key(company))
         payload = json.dumps({{"direction": "in", "lines": lines}})
         asked = api.preflight("ERP Stock Entry", payload)["needed"]
         out["asked"] = asked
@@ -69,7 +69,7 @@ else:
         if item:
             again = api.preflight("ERP Stock Entry", payload, json.dumps([{{"kind": "item", "subject": item["subject"], "value": "__new__"}}]))
             out["after"] = again["needed"]
-        out["remembered"] = choices.chosen(company, "item", stock_entry.item_subject(new))
+        out["remembered"] = choices.chosen(company, "item", stock_entry.item_subject(new), book_match.answer_key(company))
         house = frappe.get_all("ERP Warehouse", filters={{"company": company, "is_active": 1, "express_code": ["!=", ""]}},
                                pluck="name", order_by="express_code asc", limit_page_length=1)[0]
         entry = documents.create_entry(direction="in", posting_date=frappe.utils.nowdate(), warehouse=house, submit=True, lines=lines)

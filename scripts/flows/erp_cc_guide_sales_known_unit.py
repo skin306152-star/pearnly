@@ -46,7 +46,7 @@ steps, judge = base.steps, base.judge
 def verify(lab, manifest, params, camera_code=None):
     got = lab.python(manifest["site"], f"""
 import time
-from pearnly_erp_portal.express import choices
+from pearnly_erp_portal.express import book_match, choices
 from pearnly_erp_portal.products import ticket_units
 made = frappe.db.get_value("ERP LINE Intake", {params['intake']!r}, "sales_document")
 job = None
@@ -63,7 +63,7 @@ payload["items"] = [pack_lines.in_base(row, "กล่อง", row["factor"]) if
 moved = frappe.get_all("ERP Stock Movement", filters={{"ref_id": made, "product": {params['product']!r}}}, fields=["qty_base"], limit_page_length=5) if made else []
 line = frappe.get_all("ERP Sales Document Line", filters={{"parent": made}}, fields=["unit", "qty"], limit_page_length=1) if made else []
 print(json.dumps({{"made": made, "items": payload.get("items"), "handed": handed, "moved": [float(m.qty_base) for m in moved], "line": line,
-                  "saved": choices.chosen({params['company']!r}, "unit", ticket_units.subject({params['product']!r}, {TICKET!r}, "กล่อง"))}}, default=str))
+                  "saved": choices.chosen({params['company']!r}, "unit", ticket_units.subject({params['product']!r}, {TICKET!r}, "กล่อง"), book_match.answer_key({params['company']!r}))}}, default=str))
 """)
     item, line = (got.get("items") or [{}])[0], (got.get("line") or [{}])[0]
     qty, factor = float(line.get("qty") or 0), float(base.FILL["factor"])
@@ -81,7 +81,7 @@ print(json.dumps({{"made": made, "items": payload.get("items"), "handed": handed
 
 def cleanup(lab, manifest, params):
     lab.python(manifest["site"], f"""
-from pearnly_erp_portal.express import choices
+from pearnly_erp_portal.express import book_match, choices
 product, before = {params.get('product')!r}, {params.get('units_before')!r}
 if product:
     frappe.db.delete(choices.CHOICE, {{"company": {params['company']!r}, "kind": "unit", "subject": ["like", "own|unit|" + product + "|%"]}})

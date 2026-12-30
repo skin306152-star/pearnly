@@ -29,6 +29,15 @@ SERVICE = [{"name": "ค่าขนส่ง", "code": "", "unit": "", "qty": "
             "stock": False}]
 
 
+def kept() -> dict:
+    """这家公司此刻记着的全部答案 ``{类: {对象: 值}}``，不管记在哪一本名下。"""
+    found = {}
+    for row in fake.STATE.db.table(choices.CHOICE).values():
+        if row["company"] == "CO-1":
+            found.setdefault(row["kind"], {})[row["subject"]] = row["value"]
+    return found
+
+
 class Precheck(base.PushModule):
     def setUp(self):
         super().setUp()
@@ -149,7 +158,7 @@ class LineBasis(Precheck):
         asked = {item["kind"]: item for item in found["items"]}
         for item in found["items"]:
             if item["kind"] not in ("unit", "cost_basis"):
-                choices.remember("CO-1", item["kind"], item["subject"], item["value"] or item["options"][0]["code"])
+                choices.remember("CO-1", item["kind"], item["subject"], item["value"] or item["options"][0]["code"], book=base.the_book())
         answers = [{"kind": "unit", "subject": asked["unit"]["subject"], "value": "factor:6"},
                    {"kind": "cost_basis", "subject": asked["cost_basis"]["subject"], "value": "7.5"}]
         with self.assertRaises(frappe.ValidationError):               # 要填数的只答编码：整批拒
@@ -160,7 +169,7 @@ class LineBasis(Precheck):
                          {"factor": "6", "cost_choice": "given", "cost": "7.5", "unit_code": None})
         self.assertNotIn("cost_choice", self.written(operator=True)["payload"]["items"][0])  # 代录单带成本键会被整单拒收
         self.assertEqual(self.kinds(self.judged()), [])
-        with mock.patch.object(self.push, "_face", lambda doctype, name: ("CO-1", "sales", {"ticket_key": "SI-9"})):
+        with mock.patch.object(self.push, "_face", lambda doctype, name: ("CO-1", "sales", {"ticket_key": "SI-9"}, self.key)):
             self.assertEqual(self.push.carry_cost_answers("LI-2", self.push.SALES, "SAL-1"), 0)
             self.assertEqual(self.push.carry_cost_answers("LI-1", self.push.PURCHASE, "PD-1"), 0)
             self.assertEqual(self.push.carry_cost_answers("LI-1", self.push.SALES, "SAL-1"), 1)
@@ -205,7 +214,7 @@ class Collect(Precheck):
         self.assertEqual(len(account["options"]), len(base.ACCOUNTS))
         self.assertNotIn("search", account)
         # 判定什么都不记，写入那条结论不变
-        self.assertEqual(choices.remembered("CO-1"), {})
+        self.assertEqual(kept(), {})
         self.assertEqual(self.write_prepare(body), held)
         merged = card.merge([{"doc_id": "P:PI-1", "items": found["items"]}])
         self.assertEqual(merged["counts"], {"open": 1, "proposed": 1, "decided": 0})
@@ -220,7 +229,7 @@ class Collect(Precheck):
         with self.assertRaises(frappe.ValidationError):  # 不是这一项能选的值：整批拒、什么都不记
             self.precheck.save("CO-1", self.collect(body, self.precheck.given_of(answers)),
                                [answers[0], {**answers[1], "value": "99-99-99-99"}])
-        self.assertEqual(choices.remembered("CO-1"), {})
+        self.assertEqual(kept(), {})
         saved = self.precheck.save("CO-1", self.collect(body, self.precheck.given_of(answers)), answers)
         self.assertEqual(saved, 2)
         via_card = self.write_prepare(body)
@@ -229,7 +238,7 @@ class Collect(Precheck):
         # 同样两项直接按单据页「选一次」的记法记：载荷逐字相同
         fake.STATE.db.table(choices.CHOICE).clear()
         for answer in answers:
-            choices.remember("CO-1", answer["kind"], answer["subject"], answer["value"])
+            choices.remember("CO-1", answer["kind"], answer["subject"], answer["value"], book=second)
         self.assertEqual(self.write_prepare(body)["payload"], via_card["payload"])
         self.assertIn("52-08-00-00", [line["acc"] for line in via_card["payload"]["lines"] if line["side"] == "D"])
 
@@ -245,7 +254,7 @@ class Collect(Precheck):
         with self.assertRaises(frappe.ValidationError) as caught:
             self.precheck.save("CO-1", self.collect(body, self.precheck.given_of(answers)), [*answers, ghost])
         self.assertIn("Revenue", str(caught.exception))
-        self.assertEqual(choices.remembered("CO-1"), {})
+        self.assertEqual(kept(), {})
 
     def test_a_remembered_expense_account_is_listed_as_decided_and_can_be_changed(self):
         """12-04 对齐 Cowork（`precheck_source.decided_items`）：按公司记住的费用科目照写，卡上列进「已定」（来源记住的），改了照记。"""
@@ -254,7 +263,7 @@ class Collect(Precheck):
         body = base.doc(items=SERVICE)
         found = self.collect(body)
         [account] = [item for item in found["items"] if item["kind"] == "account"]
-        choices.remember("CO-1", "account", account["subject"], "52-08-00-00")
+        choices.remember("CO-1", "account", account["subject"], "52-08-00-00", book=base.the_book())
         found = self.collect(body)
         self.assertEqual(found["items"], [])  # 记住的不再出题
         [shown] = self.precheck.decided_items("CO-1", found["result"], found["data"], "purchase", "ร้าน")
@@ -263,13 +272,13 @@ class Collect(Precheck):
         self.assertEqual(card.state_of(card.normalize_item(shown)), card.DECIDED)
         other = next(row["code"] for row in shown["options"] if row["code"] != "52-08-00-00")
         self.assertEqual(self.precheck.save("CO-1", found, [{"kind": "account", "subject": account["subject"], "value": other}]), 1)
-        self.assertEqual(choices.chosen("CO-1", "account", account["subject"]), other)
+        self.assertEqual(choices.chosen("CO-1", "account", account["subject"], base.the_book()), other)
         # 科目表多（「已定」项只给搜索、不带选项）且一遍就准备完（收齐没载账套资料）时改值也照记，不报请求无效（code-review 12-04）
         found = self.collect(body)
         with mock.patch.object(self.precheck, "SMALL", 1):
             self.assertEqual(self.precheck.save("CO-1", found, [{"kind": "account", "subject": account["subject"],
                                                                  "value": "52-08-00-00"}]), 1)
-        self.assertEqual(choices.chosen("CO-1", "account", account["subject"]), "52-08-00-00")
+        self.assertEqual(choices.chosen("CO-1", "account", account["subject"], base.the_book()), "52-08-00-00")
         # 判定时临时当作选过的值（预选、人刚答的）不算已定
         fake.STATE.db.table(choices.CHOICE).clear()
         assumed = self.collect(body, {"account": {account["subject"]: other}})
@@ -315,7 +324,7 @@ class Collect(Precheck):
         pruning.start()
         self.addCleanup(pruning.stop)
         self.assertEqual(self.precheck.save("CO-1", collect(body, self.precheck.given_of(answer)), answer), 1)
-        party_memory = choices.remembered("CO-1").get("party", {})
+        party_memory = kept().get("party", {})
         self.assertEqual(party_memory, {item["record_subject"]: "B007"})  # 只这张单自己的键，不进公司记忆
         self.assertNotIn(item["subject"], party_memory)
         self.assertEqual([entry for entry in collect(body)["items"] if entry["kind"] == "party"], [])  # 这张不再问
@@ -373,13 +382,13 @@ class Collect(Precheck):
                 mock.patch.object(frappe.db, "commit", lambda: None, create=True):
             after = api._after_picks(self.push.PURCHASE, "PI-1", held["needed"], json.dumps(pick))
             self.assertEqual([need["kind"] for need in after], ["item", "stock_group"])
-            self.assertEqual(choices.remembered("CO-1"), {})
+            self.assertEqual(kept(), {})
             for other in ([{**pick[0], "subject": "purchase|x|y"}], [{"kind": "party", "subject": item["subject"], "value": "B004"}]):
                 self.assertIs(api._after_picks(self.push.PURCHASE, "PI-1", held["needed"], other), held["needed"])
             both = [*pick, {"kind": "stock_group", "subject": after[1]["subject"], "value": "P002"}]
             with self.assertRaises(frappe.ValidationError):  # 补出来的题也只认能选的值，整批不记
                 api.answer(self.push.PURCHASE, "PI-1", [pick[0], {**both[1], "value": "ZZ"}])
-            self.assertEqual((choices.remembered("CO-1"), sent), ({}, []))
+            self.assertEqual((kept(), sent), ({}, []))
             api.answer(self.push.PURCHASE, "PI-1", both)
         self.assertEqual(sent, [(self.push.PURCHASE, "PI-1")])
         payload = self.write_prepare(body)["payload"]
@@ -536,7 +545,7 @@ class SalesServiceItemAnswer(Precheck):
         answer = [{"kind": "item", "subject": question["subject"], "value": "P001"}]
         with self.assertRaises(frappe.ValidationError):
             self.precheck.save("CO-1", self.sell(self.precheck.given_of(answer)), answer)
-        choices.remember("CO-1", "item", question["subject"], "P001")  # 12-23 以前记下的
+        choices.remember("CO-1", "item", question["subject"], "P001", book=base.the_book())  # 12-23 以前记下的
         self.assertEqual(self.write_prepare(self.sale())["hold"], "choice_needed:item")
 
 
@@ -609,17 +618,17 @@ class NewPartyWritten(Precheck):
         """12-04 审查（窗口期）：收写成回执时，这家公司记成「新建」的同一对方改记成回执带回的码（共用 `choices.written_new_party`）。"""
         tax = "0105555000011"
         key = C.party_subject("purchase", tax, "00000", "ร้าน A")
-        choices.remember("CO-1", "party", key, C.NEW)
+        choices.remember("CO-1", "party", key, C.NEW, book="BK")
         payload = {"direction": "purchase", "supplier": {"code": "", "confirmed_new": True, "name": "ร้าน A", "tax_id": tax,
                                                          "branch": "00000"}}
-        fake.STATE.db.table("Pearnly CC Job")["J9"] = {"name": "J9", "payload": json.dumps(payload)}
+        fake.STATE.db.table("Pearnly CC Job")["J9"] = {"name": "J9", "book_key": "BK", "payload": json.dumps(payload)}
         self.push.written_new_party("CO-1", {"job": "J9", "party_code": "S77"})
-        self.assertEqual(choices.chosen("CO-1", "party", key), "S77")
+        self.assertEqual(choices.chosen("CO-1", "party", key, "BK"), "S77")
         self.push.written_new_party("CO-1", {"job": "J9", "party_code": ""})  # 回执没带码：照旧
-        self.assertEqual(choices.chosen("CO-1", "party", key), "S77")
-        choices.remember("CO-1", "party", key, "S01")  # 期间有人改选了别的档：回执不覆盖（只改仍是「新建」的）
+        self.assertEqual(choices.chosen("CO-1", "party", key, "BK"), "S77")
+        choices.remember("CO-1", "party", key, "S01", book="BK")  # 期间有人改选了别的档：回执不覆盖（只改仍是「新建」的）
         self.push.written_new_party("CO-1", {"job": "J9", "party_code": "S88"})
-        self.assertEqual(choices.chosen("CO-1", "party", key), "S01")
+        self.assertEqual(choices.chosen("CO-1", "party", key, "BK"), "S01")
 
 
 class LineAccountWritten(Precheck):
@@ -632,15 +641,15 @@ class LineAccountWritten(Precheck):
                    "items": [{"name": "ค่าขนส่ง", "item_mode": "direct_account"},
                              {"name": "ค่าซ่อม", "item_mode": "direct_account", "account": "5330-01"},
                              {"name": "ปูน", "item_mode": "stock_item", "code": "ST1"}]}
-        fake.STATE.db.table("Pearnly CC Job")["J7"] = {"name": "J7", "payload": json.dumps(payload)}
+        fake.STATE.db.table("Pearnly CC Job")["J7"] = {"name": "J7", "book_key": "BK", "payload": json.dumps(payload)}
         self.push.written_line_accounts("CO-1", {"job": "J7"})
-        self.assertEqual(choices.chosen("CO-1", "account", C.item_subject("purchase", tax, "ร้าน A", "ค่าขนส่ง")), "5320-01")
-        self.assertEqual(choices.chosen("CO-1", "account", C.item_subject("purchase", tax, "ร้าน A", "ค่าซ่อม")), "5330-01")
-        self.assertEqual(choices.chosen("CO-1", "account", C.item_subject("purchase", tax, "ร้าน A", "ปูน")), "")
-        fake.STATE.db.table("Pearnly CC Job")["J8"] = {"name": "J8", "payload": json.dumps(
+        self.assertEqual(choices.chosen("CO-1", "account", C.item_subject("purchase", tax, "ร้าน A", "ค่าขนส่ง"), "BK"), "5320-01")
+        self.assertEqual(choices.chosen("CO-1", "account", C.item_subject("purchase", tax, "ร้าน A", "ค่าซ่อม"), "BK"), "5330-01")
+        self.assertEqual(choices.chosen("CO-1", "account", C.item_subject("purchase", tax, "ร้าน A", "ปูน"), "BK"), "")
+        fake.STATE.db.table("Pearnly CC Job")["J8"] = {"name": "J8", "book_key": "BK", "payload": json.dumps(
             {**payload, "account_source": "task_default", "items_account": "5999-01"})}
         self.push.written_line_accounts("CO-1", {"job": "J8"})  # 任务默认只管自己的票：不记
-        self.assertEqual(choices.chosen("CO-1", "account", C.item_subject("purchase", tax, "ร้าน A", "ค่าขนส่ง")), "5320-01")
+        self.assertEqual(choices.chosen("CO-1", "account", C.item_subject("purchase", tax, "ร้าน A", "ค่าขนส่ง"), "BK"), "5320-01")
 
 
 class PosDay(Precheck):
@@ -656,7 +665,7 @@ class PosDay(Precheck):
                 return {"ref": "x", "hold": f"{E.CHOICE}:{pos_day.VAT_REGISTERED}",
                         "needed": [{"kind": pos_day.VAT_REGISTERED, "subject": "company", "label": "",
                                     "options": [{"code": "yes", "name": ""}, {"code": "no", "name": ""}]}]}
-            if registered == "yes" and not choices.chosen("CO-1", pos_day.EXEMPT_MODE, "company"):
+            if registered == "yes" and not choices.chosen("CO-1", pos_day.EXEMPT_MODE, "company", base.the_book()):
                 return {"ref": "x", "hold": f"{E.CHOICE}:{pos_day.EXEMPT_MODE}",
                         "needed": [{"kind": pos_day.EXEMPT_MODE, "subject": "company", "label": "",
                                     "options": [{"code": pos_day.EXEMPT_SPLIT, "name": ""},
@@ -684,14 +693,14 @@ class PosDay(Precheck):
     def test_the_registered_answer_is_kept_on_the_company(self):
         key, = self.computer([base.book()])
         self.masters(key)
-        kept = []
+        noted = []
         with mock.patch.object(pos_day.companies, "vat_registered", lambda company, lookup=False: ""), \
-                mock.patch.object(self.precheck.companies, "set_vat_registered", lambda company, value: kept.append(value)):
+                mock.patch.object(self.precheck.companies, "set_vat_registered", lambda company, value: noted.append(value)):
             found = self.precheck.collect(self.push.POS_DAY, "CO-1", self.pos_body(),
                                           {pos_day.VAT_REGISTERED: {"company": "no"}})
             self.precheck.save("CO-1", found, [{"kind": pos_day.VAT_REGISTERED, "subject": "company", "value": "no"}])
-        self.assertEqual(kept, ["no"])
-        self.assertEqual(choices.remembered("CO-1"), {})
+        self.assertEqual(noted, ["no"])
+        self.assertEqual(kept(), {})
 
 
 class Access(Precheck):
@@ -1361,8 +1370,8 @@ class DroppedTicket(Precheck):
                 mock.patch.object(self.operator, "intake_items", lambda company, doc, result: [warehouse]), \
                 mock.patch.object(self.operator, "assume_on", assume), \
                 mock.patch.object(self.operator, "intake_found", found), \
-                mock.patch.object(self.precheck.choices, "remember", lambda company, kind, subject, value, label="": kept.append((kind, subject, value))), \
-                mock.patch.object(self.precheck.choices, "chosen", lambda company, kind, subject: settled.get(subject, ""), create=True), \
+                mock.patch.object(self.precheck.choices, "remember", lambda company, kind, subject, value, label="", book=None: kept.append((kind, subject, value))), \
+                mock.patch.object(self.precheck.choices, "chosen", lambda company, kind, subject, book=None: settled.get(subject, ""), create=True), \
                 mock.patch.object(self.precheck, "full_options", lambda item, data: item["options"]):
             answer = {"kind": "party", "subject": party["subject"], "value": "C2"}
             self.assertEqual(self.operator.remember_intake("CO-1", row, [answer]), 1)
@@ -1526,7 +1535,7 @@ class MrErp(Precheck):
         for patch in (
                 mock.patch.object(self.precheck.mrerp_push, "picked", lambda doctype, name: self.picked),
                 mock.patch.object(self.precheck.choices, "remember",
-                                  lambda company, kind, subject, value, label="":
+                                  lambda company, kind, subject, value, label="", book=None:
                                   self.remembered.append((company, kind, subject, value))),
                 mock.patch.object(self.precheck.guard, "has", lambda capability, user=None: True),
                 mock.patch.object(self.precheck.guard, "scope_filters", lambda doctype=None, user=None, field="owner": {}),
@@ -1607,7 +1616,7 @@ class MrErp(Precheck):
                 self.precheck.remember("CO-1", {"P:PI-1": [{"kind": "unit", "subject": asked["subject"], "value": bad}]})
         self.assertEqual(self.precheck.remember("CO-1", {"P:PI-1": [{"kind": "unit", "subject": asked["subject"], "value": "per:12"}]}), {"saved": 1})
         self.assertEqual(self.remembered[-1], ("CO-1", "unit", asked["subject"], "per:12"))
-        with mock.patch.object(self.precheck.choices, "chosen_many", lambda company, kind, subjects: {asked["subject"]: "per:12"}):
+        with mock.patch.object(self.precheck.choices, "chosen_many", lambda company, kind, subjects, book: {asked["subject"]: "per:12"}):
             self.assertEqual(units(), [])
             row, book = self.precheck.mrerp_choices.company_row("CO-1"), self.picked["book"]
             self.assertEqual(self.precheck.mrerp_push.units_of(row, book, self.body, "purchase_invoice")["answers"], {asked["subject"]: "per:12"})
@@ -1633,7 +1642,7 @@ class MrErp(Precheck):
             self.precheck.remember("CO-1", {"P:PI-1": [{"kind": "unit", "subject": asked["subject"], "value": "XX"}]})
         self.assertEqual(self.precheck.remember("CO-1", {"P:PI-1": [{"kind": "unit", "subject": asked["subject"], "value": "BOX"}]}), {"saved": 1})
         self.assertEqual(self.remembered, [("CO-1", "unit", asked["subject"], "BOX")])
-        with mock.patch.object(self.precheck.choices, "chosen_many", lambda company, kind, subjects: {asked["subject"]: "BOX"}):
+        with mock.patch.object(self.precheck.choices, "chosen_many", lambda company, kind, subjects, book: {asked["subject"]: "BOX"}):
             self.assertEqual(units(), [])
             row, book = self.precheck.mrerp_choices.company_row("CO-1"), self.picked["book"]
             self.assertEqual(self.precheck.mrerp_push.units_of(row, book, self.body, "purchase_invoice")["units"],
@@ -1665,7 +1674,7 @@ class MrErp(Precheck):
             self.precheck.remember("CO-1", {"P:PI-1": [{"kind": "party", "subject": asked["subject"], "value": "M-9"}]})
         self.assertEqual(self.precheck.remember("CO-1", {"P:PI-1": [{"kind": "party", "subject": asked["subject"], "value": "M-2"}]}), {"saved": 1})
         self.assertEqual(self.remembered, [("CO-1", "party", asked["record_subject"], "M-2")])
-        with mock.patch.object(self.precheck.choices, "chosen_many", lambda company, kind, subjects: {asked["record_subject"]: "M-2"}):
+        with mock.patch.object(self.precheck.choices, "chosen_many", lambda company, kind, subjects, book: {asked["record_subject"]: "M-2"}):
             self.assertEqual(parties(), [])
         # 网页表单提交时人在供应商栏选的档：MR.ERP 公司同样记成这张单的答案（原来只认接 Express 的公司）
         self.remembered.clear()
@@ -1701,7 +1710,7 @@ class MrErp(Precheck):
         self.assertEqual(self.precheck.remember("CO-1", {"P:PI-1": [{"kind": "party", "subject": subject, "value": "V2"}]}), {"saved": 1})
         self.assertEqual(self.remembered, [("CO-1", "party", own, "V2")])
         for told, left in (("V2", 0), ("GONE", 1)):
-            with mock.patch.object(self.precheck.choices, "chosen_many", lambda company, kind, subjects: {own: told}):
+            with mock.patch.object(self.precheck.choices, "chosen_many", lambda company, kind, subjects, book: {own: told}):
                 self.assertEqual(len(parties()), left, told)
 
     def test_the_party_block_takes_the_address_written_on_the_document_then_the_record(self):

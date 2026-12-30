@@ -452,9 +452,9 @@ def decided_items(company, result, data, direction="", label="", stored=None) ->
         data = facts.load(book["key"])  # 准备走完（没有要选的）时收齐那一遍没载账套资料
     for kind, found in decided.items():
         subject, value = str(found.get("subject") or ""), str(found.get("value") or "")
-        # 库里真记着的值：一批单时调用方循环外一次取回（``stored`` = `choices.remembered`），否则逐项读（最多两项：科目、税额）
-        kept = (stored.get(kind) or {}).get(subject, "") if stored is not None \
-            else choices.answered(company, kind, subject)[0]  # loop-query: 最多两项（科目、税额）
+        # 库里真记着的值：一批单时调用方每本账套一次取回（``stored(账套键)`` = `choices.remembered`），否则逐项读（最多两项：科目、税额）
+        kept = (stored(str(book.get("key") or "")).get(kind) or {}).get(subject, "") if stored is not None \
+            else choices.answered(company, kind, subject, str(book.get("key") or ""))[0]  # loop-query: 最多两项（科目、税额）
         if not subject or not value or kept != value:
             continue
         rows = full_options({"kind": kind, "subject": subject}, data)
@@ -687,7 +687,7 @@ def dialog_stop(doctype, name) -> dict:
     # 留着框的那台：最后领这件的电脑（`last_device`，领单时记、转人工不清）；转人工时租约与派给谁都已清空，只认它会找不到电脑、
     # 对话里的选择就发不下去（11-22 测试机1 实测：答了框 4 分钟没人点）
     device = row.get("last_device") or row.get("written_by_device") or row.get("lease_device") or row.get("route_device") or ""
-    return {**dialog, "device": str(device), "batch": str(raw.get("batch") or ""), "doc": str(raw.get("doc") or "")}
+    return {**dialog, "book": str(row.get("book_key") or ""), "device": str(device), "batch": str(raw.get("batch") or ""), "doc": str(raw.get("doc") or "")}
 
 
 def dialog_item(company, doctype, name, stop=None):
@@ -696,7 +696,7 @@ def dialog_item(company, doctype, name, stop=None):
     stop = stop if stop is not None else dialog_stop(doctype, name)
     if not stop:
         return None
-    remembered = choices.chosen(company, OPERATOR_DIALOG, stop["digest"])
+    remembered = choices.chosen(company, OPERATOR_DIALOG, stop["digest"], stop["book"])
     value = remembered if remembered in stop["buttons"] else ""
     label = " · ".join(part for part in (stop.get("title"), stop.get("text")) if part)[:200]
     return {"kind": OPERATOR_DIALOG, "subject": stop["digest"], "label": label, "value": value,
@@ -704,7 +704,7 @@ def dialog_item(company, doctype, name, stop=None):
 
 
 def _dialog_answers(company, doctype, name, answers, seen) -> int:
-    """人答的业务选择框：值须是这张单停下时框上的按钮、指纹对得上（属于批里别的单的跳过、不拒）；记下（按公司 + 指纹），再给留着框的
+    """人答的业务选择框：值须是这张单停下时框上的按钮、指纹对得上（属于批里别的单的跳过、不拒）；记下（按公司 + 账套 + 指纹），再给留着框的
     那台电脑发一条「点这个钮」（`cc_desktop.operator_controls`，下一次领单带下去，电脑核框没变才点）。回记了几项。"""
     rows = [answer for answer in answers if answer.get("remember") is not False]
     stop = dialog_stop(doctype, name) if rows else {}
@@ -723,7 +723,7 @@ def _dialog_answers(company, doctype, name, answers, seen) -> int:
         if key in seen:
             continue
         seen.add(key)
-        choices.remember(company, OPERATOR_DIALOG, stop["digest"], value, stop.get("text") or stop.get("title") or "")
+        choices.remember(company, OPERATOR_DIALOG, stop["digest"], value, stop.get("text") or stop.get("title") or "", book=stop["book"])
         if stop["device"] and stop["batch"] and stop["doc"]:
             operator_controls.send(stop["device"], stop["batch"], stop["doc"], "answer", stop["digest"], value)
         saved += 1
@@ -731,7 +731,7 @@ def _dialog_answers(company, doctype, name, answers, seen) -> int:
 
 
 def _menu_answers(doctype, name, answers, seen) -> list:
-    """人答的子菜单项核一遍（单种对上的，值须是这张单停下时 CC 读到的候选，不是整批拒）→ ``[(对象, 值, 单种)]``，同一项只记一次。
+    """人答的子菜单项核一遍（单种对上的，值须是这张单停下时 CC 读到的候选，不是整批拒）→ ``[(对象, 值, 单种, 账套键)]``，同一项只记一次。
     这张单没停在子菜单、或答案的单种不是这张单停下的那种（属于批里别的单），跳过、不拒：代录交单逐张记，旧前端把同一份答案带给
     批里每一张（10-30 实机），一张停、别的没停或停在别的单种时不能整批「请求无效」。"""
     rows = [answer for answer in answers if answer.get("remember") is not False]
@@ -749,7 +749,7 @@ def _menu_answers(doctype, name, answers, seen) -> list:
         if key in seen:
             continue
         seen.add(key)
-        checked.append((key[1], value, stop["doc_type"]))
+        checked.append((key[1], value, stop["doc_type"], stop["book"]))
     return checked
 
 
@@ -764,8 +764,8 @@ def save_answers(company, doctype, name, answers, seen=None) -> int:
     rest = [answer for answer in answers if answer.get("kind") not in (OPERATOR_FORM, OPERATOR_DIALOG)]
     checked = _menu_answers(doctype, name, menu, seen)
     saved = save(company, collect_document(doctype, name, given_of(rest)), rest, seen) if rest else 0
-    for subject, value, label in checked:
-        choices.remember(company, OPERATOR_FORM, subject, value, label)
+    for subject, value, label, where in checked:
+        choices.remember(company, OPERATOR_FORM, subject, value, label, book=where)
     return saved + len(checked) + _dialog_answers(company, doctype, name, boxes, seen)
 
 
@@ -883,7 +883,7 @@ def save_mrerp(company, doctype, answers, seen, name=None, picked=None, body=(No
     for (kind, subject), value, label in checked:
         if kind in (choices.ACCOUNT_SET, choice_rules.UNIT, "party"):
             # overwrite-ok: 前面读记过的单位只用来判哪几题要问；写的是人刚选的值，不是读出再算的，后选的为准
-            choices.remember(company, kind, subject, value, label)  # loop-query: 一张卡片答的几项，同一项只记一次
+            choices.remember(company, kind, subject, value, label, book=str((book or {}).get("key") or ""))  # loop-query: 一张卡片答的几项，同一项只记一次
             continue
         if mrerp_choices.choose(company, kind, subject, value, book) is None:
             frappe.throw(_("Invalid request"))
@@ -958,8 +958,9 @@ def _check(company, doc_ids) -> dict:
     linked, ledger_mrerp = push.enabled(company), mrerp_push.handles(company)  # MR.ERP 总开关关着时 handles 回假
     collections = _collection()
     documents = collections.check(company, [doc_id for doc_id in doc_ids if collections.mine(doc_id)])["documents"]
-    # 「已定」项核对库里记着的值（:func:`decided_items`）：一批一次取回，不逐张查
-    stored = choices.remembered(company) if linked and not ledger_mrerp else None
+    # 「已定」项核对库里记着的值（:func:`decided_items`）：每本账套一次取回，不逐张查
+    kept = {}
+    stored = (lambda key: kept[key] if key in kept else kept.setdefault(key, choices.remembered(company, key))) if linked and not ledger_mrerp else None
     held = _operator_limits(company, doc_ids) if linked and not ledger_mrerp else {}
     refused = _operator_refused(company) if linked and not ledger_mrerp else ""
     for doc_id in doc_ids:
@@ -1091,6 +1092,7 @@ def save(company, found, answers, seen=None) -> int:
         frappe.throw(_("Invalid request"))
     data = found.get("data")
     book = (found.get("result") or {}).get("book") or {}
+    where = str(book.get("key") or "")   # 答案记在这张单写进的那一本名下（12-29）
     if data is None and book.get("key"):
         data = facts.load(book["key"])  # 一遍就准备完（全都记住了）时收齐没载账套资料：「已定」项改值要按科目表核（code-review 12-04）
     shown = decided_items(company, found.get("result"), data)  # 卡上「已定」项改了值也照记（12-04）
@@ -1108,7 +1110,7 @@ def save(company, found, answers, seen=None) -> int:
         if item is None:
             # 这一题此刻不再问：已经记成同一个值的（同一批前一张记下了，10-30）照算记下；否则是卡上出了这一题、这里重判却没有
             # （出题与记答案不同口径，11-17 回归）——不能当记下了，回明确的「没记下」，调用方报给人
-            remembered = choices.chosen(company, str(key[0] or ""), str(key[1] or ""))  # loop-query: 一张卡上此刻不再问的那几题（有界），只读一行
+            remembered = choices.chosen(company, str(key[0] or ""), str(key[1] or ""), where)  # loop-query: 一张卡上此刻不再问的那几题（有界），只读一行
             if str(remembered or "") != str(answer.get("value") or ""):
                 missed.append(str(answer.get("label") or answer.get("subject") or answer.get("kind") or ""))
             continue
@@ -1125,9 +1127,9 @@ def save(company, found, answers, seen=None) -> int:
         if item["kind"] == pos_day.VAT_REGISTERED:
             companies.set_vat_registered(company, value)
         else:
-            choices.remember(company, item["kind"], item.get("record_subject") or item["subject"], value, label)
+            choices.remember(company, item["kind"], item.get("record_subject") or item["subject"], value, label, book=where)
     for subject, value, label in ticks:
-        choices.remember(company, new_item_negallow.KIND, subject, value, label)  # loop-query: 一张单几件新建物料
+        choices.remember(company, new_item_negallow.KIND, subject, value, label, book=where)  # loop-query: 一张单几件新建物料
     return len(checked) + len(ticks)
 
 

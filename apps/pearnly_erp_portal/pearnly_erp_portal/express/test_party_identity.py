@@ -155,10 +155,11 @@ class IntakeAnswerFollowsTheTicket(Base):
 
     def setUp(self):
         super().setUp()
+        self.enterContext(patch("pearnly_erp_portal.express.book_match.answer_key", return_value="BK"))   # 答案记在哪一本名下（12-29）
         self.store = {}
-        self.enterContext(patch.object(push.choices, "chosen", side_effect=lambda company, kind, subject: self.store.get(subject, "")))
+        self.enterContext(patch.object(push.choices, "chosen", side_effect=lambda company, kind, subject, book=None: self.store.get(subject, "")))
         self.enterContext(patch.object(push.choices, "remember",
-                                       side_effect=lambda company, kind, subject, value, label="": self.store.__setitem__(subject, value)))
+                                       side_effect=lambda company, kind, subject, value, label="", book=None: self.store.__setitem__(subject, value)))
         self.enterContext(patch.object(push.choices, "labels_of", return_value={}))
         self.enterContext(patch.object(push, "enabled", return_value=True))
 
