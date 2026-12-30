@@ -29,8 +29,8 @@ def many(doctype, field, values, filters=None, fields=("name",), *, limit=LIMIT)
     if not texts:
         return {}
     alike = {}
-    found = frappe.get_all(doctype, filters={**(filters or {}), field: ["in", texts]}, fields=list(dict.fromkeys([*fields, field, "modified"])),
-                           order_by=None, limit_page_length=limit * len(texts))
+    found = frappe.get_all(doctype, filters={**(filters or {}), field: ["in", texts]},  # bounded: 只有与这张单上的名称相同的那几行；库里先截断会漏掉最近改的
+                           fields=list(dict.fromkeys([*fields, field, "modified"])), order_by=None, limit_page_length=0)
     for row in sorted(found, key=lambda one: str(one.get("modified") or ""), reverse=True):
         alike.setdefault(_face(row.get(field)), []).append(row)
     return {text: alike.get(_face(text), [])[:limit] for text in texts}
@@ -39,7 +39,7 @@ def many(doctype, field, values, filters=None, fields=("name",), *, limit=LIMIT)
 def _face(value) -> tuple:
     """按这个分到各个值名下。空格个数不同的，库里不算「等于」：一起取回来也不能因为同一张单上有另一种写法就算上。"""
     text = str(value or "").rstrip()
-    return text_search.spelled(text), sum(map(str.isspace, text))
+    return text_search.spelled(text), sum(one.isspace() and bool(text_search.spelled(f"a{one}b") != "ab") for one in text)   # 读码器的分隔符不算空格
 
 
 def first(doctype, field, value, filters=None, *, order_by=None):

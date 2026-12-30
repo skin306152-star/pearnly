@@ -361,4 +361,4 @@ def settle(company, product_doc, unit, day=None, session_id="") -> tuple:
     return unit, True
 
 
-__all__ = ["KIND", "OWN", "PREFIX", "READ", "SOURCE", "allowed", "answer_of", "base_of", "book_pack", "default_unit", "factor_in", "factor_of", "former_base", "in_base_units", "kept_packs", "line_unit", "mark_written", "new_subject", "options", "own_pack", "posted_factor", "problem", "sent_unit", "settle", "spelled", "subject", "told", "unstated"]
+__all__ = ["KIND", "OWN", "PREFIX", "READ", "SOURCE", "allowed", "answer_of", "base_of", "book_pack", "default_unit", "factor_of", "factors_in", "former_base", "in_base_units", "kept_packs", "line_unit", "mark_written", "new_subject", "options", "own_pack", "posted_factor", "problem", "sent_unit", "settle", "spelled", "subject", "told", "unstated"]

@@ -101,6 +101,15 @@ class Names(Database):
                          {TIGER: ["P-5", "P-0"], SHIRT: ["P-1"], "สี ขาว": ["P-2"], "สี  ขาว": ["P-3"], "Bolt": ["P-6", "P-4"], "ไม่มี": []})
         self.assertEqual([row["name"] for row in equal_rows.many("ERP Product", "product_name", [TIGER], limit=1)[TIGER]], ["P-5"])
 
+    def test_a_name_with_many_records_does_not_push_out_another_and_a_scanner_mark_is_no_space(self):
+        for index in range(120):
+            self.product(f"P-{index}", TIGER, modified=f"2026-12-01 00:{index // 60:02d}:{index % 60:02d}")
+        self.product("P-AB", "A\x1dB", modified="2026-11-01")
+        asked, real = [], frappe.get_all
+        with mock.patch.object(frappe, "get_all", lambda *a, **k: asked.append(k.get("limit_page_length")) or real(*a, **k)):
+            found = equal_rows.many("ERP Product", "product_name", [TIGER, "A\x1dB", "AB"], {"express_company": "CO"})
+        self.assertEqual((asked, len(found[TIGER]), found[TIGER][0]["name"], [row["name"] for row in found["AB"]]), ([0], equal_rows.LIMIT, "P-119", ["P-AB"]))
+
     def test_a_conversion_filled_in_for_a_name_that_differs_by_a_tone_mark_is_not_used(self):
         """换算按品名记的那一类：「เสื้อ」一包 = 12，不能拿去算「เสือ」。"""
         from pearnly_erp_portal.express import choices

@@ -84,6 +84,7 @@ def settle(company, book_key, data, fields, remembered) -> tuple:
             return NEW if item.get(LOCAL) else ""
         return value if value in rows and not owners.get(value, set()) - {key} else ""
 
+    coded = len(lines)
     needed, keys, ticks = [], {}, dict(remembered.get(new_item_negallow.KIND) or {})
     for face, items in groups.items():
         found = {item[PRODUCT]: answer(item, face) for item in items}
@@ -114,9 +115,9 @@ def settle(company, book_key, data, fields, remembered) -> tuple:
         if fresh:
             told[face] = NEW
     _bases(lines, data, company, book_key)
-    for item, row in lines:
+    for item, row in lines[coded:]:
         factor = item.get("factor") or item.get(book_codes.FACTOR)
-        if not row and factor and not item.get("code") and not pack_lines.of(item):   # 在这本里新建：按 ERP 的基本单位交（12-23 D-61）
+        if not row and factor and not pack_lines.of(item):   # 在这本里新建：按 ERP 的基本单位交（12-23 D-61）
             item.update({**pack_lines.pack(item.get(book_codes.BASE), factor), "factor": factor})
     return {**remembered, "item": told, new_item_negallow.KIND: {key: value for key, value in ticks.items() if value}}, list({one["subject"]: one for one in needed}.values()), keys
 
