@@ -51,6 +51,10 @@ class Sim(base.PushModule):
         self.logged = []
         self.patch(frappe, "log_error", lambda **k: self.logged.append(k["title"]))
         self.patch(frappe, "cache", mock.Mock())
+        from pearnly_core.cc_desktop import books
+        from pearnly_erp_portal.mrerp import catalog
+        self.patch(books, "find", lambda key: {"key": key, "period_start": "2026-01-01", "period_end": "2026-12-31", "next_end": "2027-12-31"})
+        self.patch(catalog, "books_of", lambda company: [{"key": T.BOOK, "period_start": "2026-01-01", "period_end": "2026-12-31", "next_end": None}])
         self.patch(self.push, "ref", lambda name, creation: name)
         self.patch(self.push, "_follow_up", lambda *a: None)
 
@@ -88,7 +92,7 @@ class Sim(base.PushModule):
         db = sqlite3.connect(":memory:")
         db.row_factory = sqlite3.Row
         for table, columns in ((MOVEMENT, ("ref_id", "product", "warehouse", "qty_base", "ref_type", "creation")), (T.TILL, ("name", "sold_at", "express_summary")),
-                               (T.DAY, ("name", "ledger_state", "ledger_reason"))):
+                               (T.DAY, ("name", "ledger_state", "ledger_reason", "ledger_book", "day"))):
             db.execute(f"create table `tab{table}`({','.join(columns)})")
             db.executemany(f"insert into `tab{table}` values({','.join('?' * len(columns))})",
                            [[int(row[c]) if c == "qty_base" else row.get(c) for c in columns] for row in self.table(table).values()])
@@ -128,6 +132,7 @@ class Sim(base.PushModule):
         fake.STATE.db.tables.clear()
         self.reads.clear()
         self.led = led
+        self.table("DefaultValue")["M"] = {"name": "M", "parent": "__global", "defkey": f"erp_mrerp_landed:{CO}", "defvalue": T.BOOK if led != "Express" else ""}
         express = led == "Express"
         self.table("ERP Company")[CO] = {"name": CO, "express_enabled": int(express), "express_linked_at": T.SINCE if express and linked else None,
                                          "mrerp_enabled": int(not express), "mrerp_linked_at": T.SINCE if not express and linked else None,
@@ -150,7 +155,9 @@ class Sim(base.PushModule):
         row = {"name": "A", "company": CO, "warehouse": "W", "creation": moved, "owner": "a@x", "status": "void" if void else "submitted", "ledger_state": state.state,
                "ledger_reason": state.reason if express or state.before_switch else T.MRERP_REASON.get(state.reason, state.reason), "ledger_docnum": state.docnum,
                "ledger_queued_at": queued if state.state and express else None, "ledger_void_state": state.void_state, "ledger_void_job": None,
-               "ledger_job": None, "ledger_book": T.OTHER_BOOK if state.other else T.BOOK, "ledger_target": "express" if express or state.before_switch else "mrerp"}
+               "ledger_job": None, "ledger_book": T.OTHER_BOOK if state.other else None if state.dated else T.BOOK, "ledger_target": "express" if express or state.before_switch else "mrerp"}
+        day = "2025-12-30" if state.dated else moved[:10]
+        row.update(doc_date=day, posting_date=day, posted_at=day + " 10:00:00", day=day)
         source = "A"
         if family in ("till", "pos"):
             source = "R1"
@@ -175,13 +182,13 @@ class Sim(base.PushModule):
         for product, place, qty in lines:
             self.move("void", source, product, place, -qty, at)
 
-    def align(self, lines, copies):
+    def align(self, lines, copies, still=lambda *a: True):
         """账本里有 ``copies`` 份这张单 → 真的对齐一次。回写了几笔调整。"""
         ledger = {(product, place): OPEN for product in CODES for place in PLACES}
         for product, place, qty in lines:
             ledger[product, place] += qty * copies
         before = len(self.adjustments())
-        landing = mock.Mock(book_key=T.BOOK if self.led == "Express" else "", still=lambda *a: True)
+        landing = mock.Mock(book_key=T.BOOK if self.led == "Express" else "", stock_book=T.BOOK, still=still)
         with mock.patch.object(self.masters, "now_datetime", lambda: mock.Mock(strftime=lambda _f: f"run{len(self.table(MOVEMENT))}")):
             self.masters._stock(CO, {code: place for place, code in PLACES.items()},
                                 [{"code": CODES[product], "loccod": PLACES[place], "qty": str(qty)} for (product, place), qty in ledger.items()], landing=landing)
@@ -289,7 +296,7 @@ class TheMoment(Sim):
                     source, lines = self.put(name, state, time)
                     self.align(lines, int(inside))
                     before = len(self.adjustments())
-                    job = {**(self.JOBS.get(state.key, {}) if led == "Express" else {}), "void_payload": led == "Express"}
+                    job = {**(self.JOBS.get(T.plain(state), {}) if led == "Express" else {}), "void_payload": led == "Express"}
                     self.void(name, source, lines, reverse_first=reverse_first, **job)
                     if state.nolink:   # 没接账本：完全不动
                         self.assertEqual((len(self.adjustments()), self.reads), (before, []))
@@ -458,33 +465,50 @@ class TheMoment(Sim):
                 self.assertEqual((self.copies(lines), self.align(lines, 0)), (0, 0))
 
     def test_a_ticket_on_the_other_item_of_the_same_code(self):
-        """同码停用的那条、让出编码的那条身上的单作废：各自该平的当场平，并排一次读账本。"""
-        for given_way in (False, True):
+        """同码停用的那条、让出编码的那条身上的单作废，当场就对，紧接着对齐一笔不补。让出编码的：编码在这本里此刻还是它的，变动记在用着的那条；
+        是别的那本的、已经给了另一件的，哪条都不算。看的是存着的读回资料（D-277）。"""
+        from pearnly_erp_portal.express import facts
+        product = {"code": "C", "name": "soap", "unit": "01", "kind": "stock"}
+        cases = {"同码停用": (None, None, True), "让出编码·还是它的": (f"away:{T.BOOK}|C", {"products": [product]}, True), "让出编码·给了另一件": (f"away:{T.BOOK}|C", {"products": [{**product, "name": "comb"}]}, False),
+                 "让出编码·别的那本的": ("away:BK-OLD|C", {"products": [product]}, False)}
+        for case, (away, data, counted) in cases.items():
             for since_landing in (False, True):
-                for state in ("排队", "已写入"):
-                    with self.subTest(given_way=given_way, since_landing=since_landing, state=state):
+                for state in ("排队", "已写入", "排队" + T.OTHER):
+                    with self.subTest(case=case, since_landing=since_landing, state=state), mock.patch.object(facts, "load", lambda key: data if key == T.BOOK else None):
                         self.fresh()
-                        self.table("ERP Product")["P2"] = {"name": "P2", "express_code": None if given_way else "C", "express_company": CO, "express_stock": 1, "is_active": 0,
-                                                           "express_claimed_from": "away:BK-OLD:C" if given_way else None}
+                        self.table("ERP Product")["P2"] = {"name": "P2", "product_name": "soap", "barcode": "", "base_unit": "", "express_code": None if away else "C", "express_company": CO,
+                                                           "express_stock": 1, "is_active": 0, "express_claimed_from": away}
                         source, _lines = self.put("采购", T.BY_KEY[state])
                         for row in self.table(MOVEMENT).values():
                             if row["ref_id"] == "A" and row["product"] == "P":
                                 row["product"] = "P2"
                         mine = [("P2" if product == "P" else product, place, qty) for product, place, qty in T.TWO]
+                        still = lambda *a: counted   # noqa: E731
                         if not since_landing:   # 单在上次对齐之前：它身上的已清成 0
                             self.table("ERP Company")[CO]["express_synced_at"] = T.T2 + "x"
-                            self.align(T.TWO, 0)
-                            self.assertEqual(self.balance()["P2", "W"], 0)
+                            self.align(T.TWO, 0, still)
+                            self.assertEqual((self.balance()["P2", "W"], self.balance()["P", "W"]), (0, OPEN + (22 if counted and state == "排队" else 0)))
+                        elif state != "排队":   # 对齐以后才有的单：不算进现用账套的那几种，流水还挂着
+                            self.move("express_sync", None, "P2", "W", -22, T.T2, client_uuid="x"), self.move("express_sync", None, "Q", "X", -24, T.T2, client_uuid="y")
                         self.void("采购", source, mine)
-                        self.assertEqual(self.reads, [CO])
-                        total = sum(qty for (product, _place), qty in self.balance().items() if product in ("P", "P2"))
-                        if not since_landing:
-                            self.assertEqual((self.align(T.TWO, 0), self.balance()["P2", "W"], total), (0, 0, 2 * OPEN))
-                        else:   # 单在上次对齐之后：变动与流水都还在它自己身上，没写进去的作废了正好抵消
-                            if state == "排队":
-                                self.assertEqual((self.balance()["P2", "W"], self.balance()["P", "W"]), (0, OPEN))
-                            self.align(T.TWO, 0)
-                        self.assertEqual((self.balance()["P2", "W"], self.balance()["P", "W"]), (0, OPEN))
+                        self.assertEqual((self.balance()["P2", "W"], self.balance()["P", "W"], self.balance()["Q", "X"]), (0, OPEN, OPEN))
+                        self.assertEqual(self.align(T.TWO, 0, still), 0)
+
+    def test_the_other_item_without_what_was_read(self):
+        """存着的读回资料不在：它自己身上的当场平，另一条等读账本。"""
+        from pearnly_erp_portal.express import facts
+        self.fresh()
+        self.table("ERP Product")["P2"] = {"name": "P2", "express_code": None, "express_company": CO, "express_stock": 1, "is_active": 0, "express_claimed_from": f"away:{T.BOOK}|C"}
+        source, _lines = self.put("采购", T.BY_KEY["排队"])
+        for row in self.table(MOVEMENT).values():
+            row.update(product="P2" if row["ref_id"] == "A" and row["product"] == "P" else row["product"])
+        self.table("ERP Company")[CO]["express_synced_at"] = T.T2 + "x"
+        self.align(T.TWO, 0)
+        with mock.patch.object(facts, "load", lambda key: None):
+            self.void("采购", source, [("P2" if product == "P" else product, place, qty) for product, place, qty in T.TWO])
+        self.assertEqual((self.balance()["P2", "W"], self.balance()["P", "W"], self.reads), (0, OPEN + 22, [CO]))
+        self.align(T.TWO, 0)
+        self.assertEqual(self.balance()["P", "W"], OPEN)
 
     def test_the_same_answer_for_mrerp(self):
         from pearnly_erp_portal.mrerp import masters as mrerp_masters, push as mrerp_push
@@ -510,6 +534,81 @@ class TheMoment(Sim):
                 mock.patch.object(api, "_view", lambda *a: {}), mock.patch.object(frappe, "get_doc", lambda *a: mock.Mock()):
             api.mark_handled(T.DAY, "A", reason="typed in")
         self.assertEqual((self.table(T.DAY)["A"]["ledger_state"], self.copies(lines), self.align(lines, 1), self.reads), ("handled", 1, 0, [CO]))
+
+
+class WhichBook(Sim):
+    """写进哪本是提交、准备时才定下来的：算不算现用账套的变了，结存当场跟着变（D-277）。"""
+
+    KINDS = ("采购", "销售", "入库单", "出库单", "调拨", "盘点生成的调整单")
+
+    def test_a_new_ticket(self):
+        """走真的 `push.queue`（Express、MR.ERP）：对话里定的是另一本、或日期在别的年度的，提交那一刻就不进现用账套的结存；现用这本的照旧算上，不多写一笔。"""
+        from pearnly_erp_portal.express import conversation
+        from pearnly_erp_portal.mrerp import push as mrerp_push
+        for led in T.LEDGERS:
+            for name in self.KINDS:
+                for pinned, dated, want in ((T.BOOK, False, 1), (T.OTHER_BOOK, False, 0), ("", False, 1), ("", True, 0)):
+                    if led == "MR.ERP" and pinned:
+                        continue   # MR.ERP 的账套不进对话，导入前按日期选
+                    with self.subTest(led=led, name=name, pinned=pinned, dated=dated):
+                        self.fresh(led)
+                        doctype = T.SHAPES[name][0]
+                        _source, lines = self.put(name, T.State("x", None, dated=dated))
+                        self.table(doctype)["A"].update(ledger_book=None, ledger_queued_at=None)
+                        count = len(self.adjustments())
+                        with mock.patch.object(self.push, "_eligible", lambda *a: True), mock.patch.object(self.push, "link_now", lambda company: None), \
+                                mock.patch.object(self.push, "mrerp_push", mrerp_push), mock.patch.object(mrerp_push, "handles", lambda company: led == "MR.ERP"), \
+                                mock.patch.object(mrerp_push, "_eligible", lambda *a: True), mock.patch.object(mrerp_push, "dispatch", lambda *a: None), \
+                                mock.patch.object(mrerp_push, "_set", self.push._set), mock.patch.object(self.push.stock_entry, "company_of", lambda *a: CO), \
+                                mock.patch.object(conversation, "pinned", lambda *a: {"status": "set", "key": pinned} if pinned else None), mock.patch.object(frappe, "enqueue", lambda *a, **k: None, create=True):
+                            self.push.queue(doctype, "A")
+                        self.assertEqual((self.table(doctype)["A"]["ledger_state"], self.copies(lines)), ("queued", want))
+                        self.assertEqual(len(self.adjustments()) - count, 0 if want else len({line[:2] for line in lines}))
+                        self.assertEqual((self.reads, self.align(lines, 0), self.copies(lines)), ([], 0, want))
+
+    def test_the_book_is_picked_or_changed_while_preparing(self):
+        """准备停下时记的那本变了（按日期挑到另一本 → 改选回现用这本）：每次当场跟着变，来回几次都对；还是原来那本的不动。"""
+        for name in self.KINDS:
+            self.fresh()
+            doctype = T.SHAPES[name][0]
+            _source, lines = self.put(name, T.BY_KEY["排队"])
+            self.table(doctype)["A"].update(ledger_book=None, ledger_target="express")
+            self.align(lines, 0)
+            for key, want in ((T.OTHER_BOOK, 0), (T.OTHER_BOOK, 0), (T.BOOK, 1), (T.OTHER_BOOK, 0), ("", 1)):
+                with self.subTest(name=name, key=key), mock.patch.object(self.push, "enabled", lambda company: True), mock.patch.object(self.push.printed, "hold", lambda *a: ""), \
+                        mock.patch.object(self.push, "document", lambda *a: {"lines": [1], "date": T.T2[:10], "ref": "A"}), mock.patch.object(self.push, "_conversation_lost", lambda *a: ""), \
+                        mock.patch.object(self.push.stock_entry, "company_of", lambda *a: CO), mock.patch.object(self.push, "ready", lambda doctype: "submitted"), \
+                        mock.patch.object(self.push, "_prepare_body", lambda *a: ({"hold": "choice_needed:item", "book": {"key": key}}, None, None)), mock.patch.object(frappe, "publish_realtime", lambda *a, **k: None, create=True):
+                    self.assertEqual(self.push.send(doctype, "A")["status"], "held")
+                    self.assertEqual((self.table(doctype)["A"]["ledger_book"] or "", self.copies(lines), self.align(lines, 0), self.reads), (key, want, 0, []))
+
+    def test_the_till_of_another_year(self):
+        """别的年度的收银：没汇总的小票作废、日汇总标「已手工处理」，现用账套的结存本来就不含它，当场也不多补。"""
+        self.fresh()
+        source, lines = self.put("收银小票", T.BY_KEY[T.NONE])
+        self.table(T.TILL)[source]["sold_at"] = "2025-12-30 10:00:00"
+        self.align(lines, 0)
+        self.assertEqual(self.copies(lines), 0)
+        self.void("收银小票", source, lines)
+        self.assertEqual((self.copies(lines), self.align(lines, 0)), (0, 0))
+        for suffix in (T.OTHER, T.DATED):
+            self.fresh()
+            _source, lines = self.put("收银日汇总", T.BY_KEY["停下待处理" + suffix])
+            self.align(lines, 0)
+            count = len(self.adjustments())
+            with self.keep.kept(T.DAY, "A"):
+                self.table(T.DAY)["A"].update(ledger_state="handled", ledger_reason="")
+            self.assertEqual((self.copies(lines), len(self.adjustments()) - count, self.align(lines, 0)), (0, 0, 0))
+
+    def test_no_book_on_record_changes_nothing(self):
+        """没落过哪本、上次落的是另一种账本：分不出，照旧都算。"""
+        for landed in ("", "-"):
+            self.fresh()
+            self.table("DefaultValue")["L"]["defvalue"] = landed
+            _source, lines = self.put("采购", T.BY_KEY["排队"])
+            with self.keep.booked(T.PURCHASE, "A", {"ledger_book": T.OTHER_BOOK}):
+                self.table(T.PURCHASE)["A"]["ledger_book"] = T.OTHER_BOOK
+            self.assertEqual(self.copies(lines), 1)
 
 
 class TheReceipt(Sim):
@@ -746,7 +845,7 @@ class ReadAgain(base.PushModule):
                 self.assertEqual((read.call_args_list, other.call_args_list), ([mock.call(CO)], []))
 
 
-for _case in (Table, TheMoment, TheReceipt, HalfWritten, TriedAgain, ReadAgain, Sim):   # 只借 PushModule 的准备
+for _case in (Table, TheMoment, WhichBook, TheReceipt, HalfWritten, TriedAgain, ReadAgain, Sim):   # 只借 PushModule 的准备
     for _name in [name for name in dir(base.PushModule) if name.startswith("test")]:
         setattr(_case, _name, None)
 

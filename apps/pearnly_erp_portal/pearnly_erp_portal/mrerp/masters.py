@@ -209,7 +209,7 @@ def run(company, manual=False, warm=False):
         else:
             ledger_masters._record(company, {"state": ledger_masters.SYNCING})
             frappe.db.commit()
-            counts = ledger_masters.apply(company, str(book["label"])[:140], facts, ledger=ledger_masters.MRERP)
+            counts = ledger_masters.apply(company, str(book["label"])[:140], facts, ledger=ledger_masters.MRERP, book_key=str(book["key"]))
             negative = str((facts.get("settings") or {}).get("stock_negative") or "")
             # 单位表与已有物料的记号（新物料的单位开始前就问，不等导入时停下，12-23 D-41）、这份账套「允许负库存」（出库单提交前照
             # MR.ERP 出库网页拦不拦，`mrerp.stock.check_negative`）：记进连接上这本的主档记录

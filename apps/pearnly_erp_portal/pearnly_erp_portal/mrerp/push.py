@@ -85,8 +85,9 @@ def queue(doctype, doc):
     """（`express.push.queue` 交过来：提交事务里）该导入就标「排队中」、记账本 MR.ERP，排提交后的导入；不该什么都不做。"""
     if doc.ledger_state or not handles(doc.company) or not _eligible(doctype, doc):
         return
-    _set(doctype, doc.name, {"ledger_state": express_contracts.QUEUED, "ledger_reason": "",
-                             "ledger_target": contracts.LEDGER_MRERP})
+    values = {"ledger_state": express_contracts.QUEUED, "ledger_reason": "", "ledger_target": contracts.LEDGER_MRERP}
+    with stock_keep.booked(doctype, doc.name, values, new=True):   # 日期在别的年度账套里的，不算进现用这本的结存（D-277）
+        _set(doctype, doc.name, values)
     dispatch(doctype, doc.name)
 
 
@@ -436,13 +437,15 @@ def run(doctype, name, document, link=None):
     prepared = prepare(doctype, name, document)
     book = prepared.get("book") or {}
     if "failed" in prepared or "hold" in prepared:
-        _set(doctype, name, {"ledger_state": express_contracts.FAILED if "failed" in prepared else express_contracts.HELD,
-                             "ledger_reason": prepared.get("failed") or prepared.get("hold"),
-                             "ledger_book": book.get("key") or None,
-                             # 停在没有账套、或等选过的那本回来的（D-213）：从这版起记下，账套补上后巡检自己写（:func:`_account_set_found`）；以前停下的没有这个记号
-                             "ledger_awaits_set": int(bool(prepared.get("awaits_set") or prepared.get("hold") == express_contracts.NO_BOOK)),
-                             "ledger_needed": json.dumps(prepared.get("needed") or [], ensure_ascii=False)
-                             if "hold" in prepared else None})
+        values = {"ledger_state": express_contracts.FAILED if "failed" in prepared else express_contracts.HELD,
+                  "ledger_reason": prepared.get("failed") or prepared.get("hold"),
+                  "ledger_book": book.get("key") or None,
+                  # 停在没有账套、或等选过的那本回来的（D-213）：从这版起记下，账套补上后巡检自己写（:func:`_account_set_found`）；以前停下的没有这个记号
+                  "ledger_awaits_set": int(bool(prepared.get("awaits_set") or prepared.get("hold") == express_contracts.NO_BOOK)),
+                  "ledger_needed": json.dumps(prepared.get("needed") or [], ensure_ascii=False)
+                  if "hold" in prepared else None}
+        with stock_keep.booked(doctype, name, values):
+            _set(doctype, name, values)
         frappe.db.commit()
         return
     company = prepared["company"]
@@ -461,7 +464,9 @@ def run(doctype, name, document, link=None):
             _set(doctype, name, {"ledger_reason": ""})
         frappe.db.commit()
         return
-    _set(doctype, name, {"ledger_reason": contracts.IMPORTING, "ledger_sent_at": now_datetime(), "ledger_book": book["key"]})
+    values = {"ledger_reason": contracts.IMPORTING, "ledger_sent_at": now_datetime(), "ledger_book": book["key"]}
+    with stock_keep.booked(doctype, name, values):
+        _set(doctype, name, values)
     frappe.db.commit()  # 领取落定、行锁释放，之后才对外请求
 
     today = site_time.today()

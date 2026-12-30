@@ -370,7 +370,8 @@ def queue(doctype, name):
             values.update({"ledger_book": kept, "ledger_book_from": conversation.FROM_CONVERSATION})
     if conversation.handing_in() and conversation.task() and doctype in TASK_FIELD:
         values["ledger_task"] = conversation.task()  # 代录交单提交的：同一事务记下归哪个任务（巡检按它判，`task_open`）
-    frappe.db.set_value(doctype, name, values, update_modified=False)
+    with stock_keep.booked(doctype, name, values, new=doctype != POS_DAY):   # 要写进别的那本的，不算进现用账套的结存（D-277）；日汇总里的小票早就过账了
+        frappe.db.set_value(doctype, name, values, update_modified=False)
     if conversation.handing_in():
         return  # 代录交单时提交的：同一请求里紧接着按任务交代录，不排后台直写（`conversation.operator_handing_in`）
     carried = conversation.carried()  # CC 引导确定时提交的：后台按那段对话写（本对话账套、写入计划）
@@ -1131,22 +1132,27 @@ def _send(doctype, name, operator, poll=False):
     book = result.get("book") or {}
     # 停下时记这次准备用的那本（要问的项按它出、网页按它列选项）；没选出时：单上记着本对话账套就不改写（原来写空，会抹掉对话那本）
     kept = {"ledger_book": book["key"]} if book.get("key") else {} if conversation.recorded(row) else {"ledger_book": None}
+
+    def settle(values):
+        with stock_keep.booked(doctype, name, values):   # 这次准备选定的那本和原来记的不是同一本：结存当场跟着变
+            _set(doctype, name, values)
+
     if "failed" in result:
         _set(doctype, name, {"ledger_state": contracts.FAILED, "ledger_reason": result["failed"][:500],
                              "ledger_needed": None})
     elif "hold" in result:
-        _set(doctype, name, {"ledger_state": contracts.HELD, "ledger_reason": result["hold"][:500], **kept,
-                             "ledger_needed": json.dumps(result.get("needed") or [], ensure_ascii=False) or None})
+        settle({"ledger_state": contracts.HELD, "ledger_reason": result["hold"][:500], **kept,
+                "ledger_needed": json.dumps(result.get("needed") or [], ensure_ascii=False) or None})
         if result["hold"].startswith(contracts.CHOICE) and result["hold"] != (row.ledger_reason or ""):
             # 提交时还问不了（主档那时还没读到），读到后才发现要人选：同样主动弹出，只在要问的变了时推一次
             frappe.publish_realtime(NEEDED_EVENT, {"doctype": doctype, "name": name}, user=row.owner, after_commit=True)
     elif unmapped:
         # 单上的仓在 Express 里没有对应的仓库（主档同步已读过、仍没有码）：不写进 Express 主仓，停下交人（G15）；
         # 在 Express 建好同名仓库、主档同步认领后「再写一次」，或在 Express 里手工处理后标记已处理
-        _set(doctype, name, {"ledger_state": contracts.HELD, "ledger_reason": contracts.WAREHOUSE_UNMAPPED, **kept,
-                             "ledger_needed": None})
+        settle({"ledger_state": contracts.HELD, "ledger_reason": contracts.WAREHOUSE_UNMAPPED, **kept,
+                "ledger_needed": None})
     else:
-        _set(doctype, name, {"ledger_book": book["key"], "ledger_needed": None, "ledger_sent_at": now_datetime()})
+        settle({"ledger_book": book["key"], "ledger_needed": None, "ledger_sent_at": now_datetime()})
         payload = result["payload"]
         adopt_units(doctype, name, payload, book)  # overwrite-ok: 物料在里面加锁重读，只在单位仍没人写过时写
         payload = ticket_units.in_base_units(payload, _told_lines(doctype, name, payload.get("items")))

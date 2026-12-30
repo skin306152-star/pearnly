@@ -39,11 +39,11 @@ NONE = "没排"
 
 
 class State:
-    """``wrote``：这一本写成过没有（yes / no / unknown / other = 写进了别的那本）；``void``：作废后走不到的原因。"""
+    """``other``：单子写的是另一本；``dated``：单上没记哪本、日期在现用这本的会计期间以外（同样是另一本的）。``wrote``：这一本写成过没有（yes / no / unknown / other = 写进了别的那本）；``void``：作废后走不到的原因。"""
 
-    def __init__(self, key, state, reason="", *, wrote="no", only=None, led=LEDGERS, docnum="", other=False, void_state=None, void="", novoid="", nolink=False, before_switch=False):
+    def __init__(self, key, state, reason="", *, wrote="no", only=None, led=LEDGERS, docnum="", other=False, void_state=None, void="", novoid="", nolink=False, before_switch=False, dated=False):
         self.key, self.state, self.reason, self.wrote, self.only, self.led, self.docnum = key, state, reason, wrote, only, led, docnum
-        self.other, self.void_state, self.void, self.novoid, self.nolink, self.before_switch = other, void_state, void, novoid, nolink, before_switch
+        self.other, self.void_state, self.void, self.novoid, self.nolink, self.before_switch, self.dated = other, void_state, void, novoid, nolink, before_switch, dated
 
 
 EXPRESS_ONLY, MRERP_ONLY = ("Express",), ("MR.ERP",)
@@ -51,7 +51,6 @@ STATES = [
     State("没接账本", None, nolink=True),
     State(NONE, None),
     State("排队", "queued", void=CLEARED),
-    State("排队·要写进另一本", "queued", other=True, void=CLEARED),
     State("正在写", "queued", wrote="unknown"),
     State("领走后租约过了", "queued", wrote="unknown"),
     State("停下待处理", "held", "choice_needed:item", void=CLEARED),
@@ -79,7 +78,17 @@ STATES.append(State(f"已写入·没单号·{VOID_STOPPED}", "written", wrote="y
 for _step, _void_state in ((VOIDING, "queued"), (VOID_STOPPED, "held"), (VOID_DONE, "voided")):
     STATES.append(State(f"改接前写进 Express·{_step}", "written", docnum="N1", wrote="other", only=("stock",), led=MRERP_ONLY, void_state=_void_state,
                         novoid="只有 ERP 已作废才有作废栏", before_switch=True))
+# 要写进另一本、还没写进去的：没写进去的每一种状态都有（用户 12-30：结存只反映现用账套，D-277）
+OTHER, DATED = "·要写进另一本", "·没记哪本、日期在别的年度"
+for _state in [state for state in STATES if state.state in ("queued", "held", "failed") and state.wrote in ("no", "unknown") and not state.void_state]:
+    for _suffix, _how in ((OTHER, {"other": True}), (DATED, {"dated": True})):
+        STATES.append(State(_state.key + _suffix, _state.state, _state.reason, wrote=_state.wrote, only=_state.only, led=_state.led, void=_state.void, novoid=_state.novoid, **_how))
 BY_KEY = {state.key: state for state in STATES}
+
+
+def plain(state):
+    """不分写哪本时是哪一种状态。"""
+    return state.key.replace(OTHER, "").replace(DATED, "")
 
 
 def unreachable(name, led, state, void, inside, time) -> str:
@@ -112,9 +121,9 @@ def unreachable(name, led, state, void, inside, time) -> str:
             return "盘点进了写账，它生成的单不能单独作废"
         if state.void:
             return state.void
-        if led == "Express" and family != "stock" and state.key in ("正在写", "领走后租约过了"):
+        if led == "Express" and family != "stock" and plain(state) in ("正在写", "领走后租约过了"):
             return "采购 / 销售正在写的不许作废；租约过了的先收成结果不明"
-        if led == "MR.ERP" and (state.key in ("正在写", "领走后租约过了") or state.reason == MOVED):
+        if led == "MR.ERP" and (plain(state) in ("正在写", "领走后租约过了") or state.reason == MOVED):
             return CLEARED
         if family == "stock" and state.wrote in ("yes", "other") and state.void_state is None and state.key != "迟到写成·写时 ERP 已作废":
             return "出入库作废一定记作废栏"
@@ -124,7 +133,7 @@ def unreachable(name, led, state, void, inside, time) -> str:
         return "它们没有作废"
     if state.key == "已断开" and time in LATE_TIMES:
         return "断开清空接上时刻，再接上的一定更晚"
-    if led == "Express" and time not in LATE_TIMES and state.key in ("停下待处理", "撤回", "人核对后没入账", "排队·要写进另一本"):
+    if led == "Express" and time not in LATE_TIMES and (plain(state) in ("停下待处理", "撤回", "人核对后没入账") or state.key == "排队" + OTHER):
         return "断开时标成「已断开」"
     if inside and state.key.endswith(VOID_DONE) and not state.before_switch:
         return "Express 作废过的单不能恢复，只能另录"
@@ -138,7 +147,7 @@ def should(name, led, state, void, inside, time) -> int:
         return ledger
     if state.void_state == "queued" and state.wrote == "yes" and inside and time != "都在接上前":
         return 0   # 唯一例外：系统正在这一本里排队作废，ERP 已不要它
-    if inside or void:
+    if inside or void or state.other or state.dated:   # 写进别的那本的：现用这本里没有就是没有
         return ledger
     if family == "till":
         return int(late)
@@ -157,7 +166,7 @@ UNCHANGED = "现行口径，未改"
 def marked(name, led, state, void, inside, time):
     """→ (标记, 现在几份)；不是这几类回 ``None``。"""
     late, family = time in LATE_TIMES, SHAPES[name][3]
-    if state.nolink:
+    if state.nolink or (state.other or state.dated) and state.void_state is None:
         return None
     if inside and not void and late:
         if state.key == "正在写":

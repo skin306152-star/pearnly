@@ -90,7 +90,7 @@ def install():
 
     ledger._record = record
     ledger._notify = lambda company, result: ledger.notified.append((company, result["state"]))
-    ledger.apply = lambda company, book, data, ledger=None: ledger_applied(company, book, data, ledger)
+    ledger.apply = lambda company, book, data, ledger=None, book_key="": ledger_applied(company, book, data, ledger)
 
     def ledger_applied(company, book, data, source):
         ledger.applied.append((company, book, source, len(data.get("customers") or [])))
