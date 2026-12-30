@@ -199,6 +199,7 @@ class ErpPickedAndRequeued(unittest.TestCase):
         return [mock.patch.object(erp_push.frappe, "db", types.SimpleNamespace(get_value=mock.Mock(side_effect=get_value))),
                 mock.patch.object(erp_push, "enabled", return_value=True),
                 mock.patch.object(erp_push, "document", return_value=doc),
+                mock.patch.object(erp_push.book_match, "answer_key", return_value="K1"),   # 这张单写进的那本（12-30）
                 mock.patch("pearnly_erp_portal.masters.selection.several_by_tax", return_value=several)]
 
     def test_purchase_side_remembers_the_picked_supplier_and_requeues_a_job_of_several_suppliers(self):
@@ -209,7 +210,7 @@ class ErpPickedAndRequeued(unittest.TestCase):
             patches = self.patched(True, doc, doctype=erp_push.PURCHASE)[:-1]
             self.assertTrue(self.run_with(patches, lambda: erp_push.remember_picked_party(erp_push.PURCHASE, "P1")))
             fields = erp_push.contracts.pages(erp_push.contracts.checked(doc))[0]["fields"]
-            remember.assert_called_once_with("CO", "party", C.party_document_subject(fields, "purchase"), "S-1", "Sample Mart")
+            remember.assert_called_once_with("CO", "party", C.party_document_subject(fields, "purchase"), "S-1", "Sample Mart", book="K1")
             self.assertEqual(several.call_args.args[:2], ("supplier", TAX))
         with mock.patch.object(erp_push.jobs, "cancel") as cancel, mock.patch.object(erp_push, "_set") as set_state:
             self.assertTrue(self.run_with(self.patched(True, doc, doctype=erp_push.PURCHASE),
@@ -232,7 +233,7 @@ class ErpPickedAndRequeued(unittest.TestCase):
         with mock.patch.object(erp_push.choices, "remember") as remember:
             self.assertTrue(self.run_with(self.patched(True, doc), lambda: erp_push.remember_picked_party(erp_push.SALES, "S1")))
             fields = erp_push.contracts.pages(erp_push.contracts.checked(doc))[0]["fields"]
-            remember.assert_called_once_with("CO", "party", C.party_document_subject(fields, "sales"), "C-1", "Sample Mart")
+            remember.assert_called_once_with("CO", "party", C.party_document_subject(fields, "sales"), "C-1", "Sample Mart", book="K1")
         # 只有一个档：这一家以前答过别的、或票面税号与选的档不同，存下的单看不出是人选的，也记下（12-27 D-139 / D-140）
         other = {**doc, "party": {**doc["party"], "code_tax": "0105558000001"}}
         for answered, face, wanted in ((C.NEW, doc, True), ("C-9", doc, True), ("C-1", doc, False), ("", other, True), ("", doc, False)):
@@ -254,7 +255,7 @@ class ErpPickedAndRequeued(unittest.TestCase):
             real = patches[0].new.get_value.side_effect
             patches[0].new.get_value.side_effect = lambda asked, name, fields=None, *args, **kwargs: \
                 linked if fields == "mrerp_connection" else real(asked, name, fields, *args, **kwargs)  # noqa: B023
-            chosen = lambda _company, _kind, subject: answered if subject == own else C.NEW  # noqa: B023,E731
+            chosen = lambda _company, _kind, subject, _book: answered if subject == own else C.NEW  # noqa: B023,E731
             with mock.patch.object(erp_push.choices, "remember") as remember, mock.patch.object(erp_push.choices, "chosen", chosen):
                 self.assertEqual(self.run_with(patches, lambda: erp_push.keep_attached_party(erp_push.SALES, "S1")), wanted, (several, answered, linked))
                 self.assertEqual([call.args[2:4] for call in remember.call_args_list], [(own, "C-1")] if wanted else [])

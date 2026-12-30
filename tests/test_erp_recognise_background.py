@@ -40,6 +40,7 @@ class BackgroundRecognition(unittest.TestCase):
         frappe.local.session = frappe._dict(user="clerk@example.invalid")
         for target, kwargs in (("pearnly_core.execution.state.store", {"return_value": self.store}),
                                ("frappe.db", {"new": MagicMock()}),
+                               ("pearnly_erp_portal.express.book_match.answer_key", {"new": lambda *a, **kw: ""}),  # 没有站点，不去挑账套
                                ("frappe._", {"new": lambda text, *a, **kw: text}),  # 没有站点，不加载翻译
                                ("frappe.throw", {"new": _throw}),  # 没有请求上下文，不记消息
                                ("frappe.publish_realtime", {"new": MagicMock()}),
