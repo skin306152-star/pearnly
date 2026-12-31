@@ -406,15 +406,30 @@ def sheet_units(count, product=None) -> list:
     fields = ["name", "product", "company", "serial_no", "secondary_no", "color", "status"]
     info = {unit.name: unit for unit in frappe.get_all(serials.DOCTYPE, filters={"name": ["in", list(owner) or [""]]}, fields=fields,  # bounded: 表里写到的台
                                                        limit_page_length=0)}
-    gone = [unit for unit in info.values() if unit.status == serials.VOID]
-    again = {(unit.product, text_search.spelled(unit.serial_no)): unit for unit in frappe.get_all(  # bounded: 只有作废了的那几个号
-        serials.DOCTYPE, filters={"serial_no": ["in", [unit.serial_no for unit in gone]], "company": gone[0].company, "status": ["!=", serials.VOID]},
-        fields=fields, limit_page_length=0)} if gone else {}
+    records = _records_of(info.values())
     out = []
     for unit, item in owner.items():
         if unit in info:
-            current = again.get((info[unit].product, text_search.spelled(info[unit].serial_no)), info[unit])
-            out.append(frappe._dict(current, item=item, names=list(dict.fromkeys((current.name, unit)))))
+            same = records[_number(info[unit])]
+            current = next((row for row in same if row.status != serials.VOID), info[unit]) if info[unit].status == serials.VOID else info[unit]
+            out.append(frappe._dict(current, item=item, names=[row.name for row in same]))
+    return out
+
+
+def _number(unit) -> tuple:
+    return unit.product, text_search.spelled(unit.serial_no)
+
+
+def _records_of(units) -> dict:
+    """这几台各自的全部登记记录（作废的也在）：``{(物料, 号): [记录]}``。一台按车架号算，不按记录号。"""
+    from pearnly_erp_portal.inventory import serials
+
+    units, out = list(units), {}
+    if units:
+        for row in frappe.get_all(serials.DOCTYPE, order_by="creation desc", limit_page_length=0,  # bounded: 这几个号的登记
+                                  filters={"company": units[0].company, "serial_no": ["in", sorted({unit.serial_no for unit in units})]},
+                                  fields=["name", "product", "company", "serial_no", "secondary_no", "color", "status"]):
+            out.setdefault(_number(row), []).append(row)
     return out
 
 
@@ -426,13 +441,14 @@ def listed_units(count) -> dict:
 
 
 def counted_already(count, serial) -> bool:
-    """这一台在这份盘点里记过没有：按车架号，不按登记记录（同一台作废重登的不能记两次）。"""
+    """这一台在这份盘点里记过没有。上传来的按车架号（同一台作废重登的不能记两次）；在线盘点按登记记录，过账要按它移台。"""
     from pearnly_erp_portal.inventory import serials
 
-    unit = frappe.db.get_value(serials.DOCTYPE, serial, ["serial_no", "company"], as_dict=True)
-    same = [row.name for row in frappe.get_all(serials.DOCTYPE, filters=dict(unit), fields=["name", "serial_no"], limit_page_length=0)  # bounded: 同一个号的几条登记
-            if text_search.same(row.serial_no, unit.serial_no)] if unit else []
-    return bool(frappe.db.exists(ENTRY, {"count": count, "serial": ["in", [serial, *same]], "voided": 0}))
+    names = [serial]
+    if is_sheet(count):
+        unit = frappe.db.get_value(serials.DOCTYPE, serial, ["product", "company", "serial_no"], as_dict=True)
+        names += [row.name for rows in _records_of([unit] if unit else []).values() for row in rows if _number(row) == _number(unit)]
+    return bool(frappe.db.exists(ENTRY, {"count": count, "serial": ["in", names], "voided": 0}))
 
 
 def is_sheet(count) -> bool:
