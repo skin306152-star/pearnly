@@ -347,7 +347,10 @@ class ConfirmTests(Base):
         self.addCleanup(delattr, frappe, "ValidationError")
         cases = [(frappe.ValidationError("<b>Supplier</b> &amp; branch are required"), "ValidationError", "Supplier & branch are required"),
                  (type("Coded", (Exception,), {"code": "not_permitted"})(), "not_permitted", "没有权限"),
-                 (KeyError("qty"), "KeyError", "处理出错")]
+                 (KeyError("qty"), "KeyError", "处理出错"),
+                 # 框架撞唯一键抛的（单据类型, 名字, 数据库异常）：原文不上卡（12-31 真机）
+                 (type("UniqueValidationError", (frappe.ValidationError,), {})(
+                     "Pearnly CC Request", "42bf", Exception(1062, "Duplicate entry 'x' for key 'request_key'")), "UniqueValidationError", "处理出错")]
         for error, code, text in cases:
             def refuse(ctx, values, draft, consent, error=error):
                 raise error
