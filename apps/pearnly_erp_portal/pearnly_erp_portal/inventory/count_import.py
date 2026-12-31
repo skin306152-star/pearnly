@@ -207,7 +207,7 @@ def _key(job) -> str:
 
 
 def _read(name):
-    return frappe.cache.get_value(_key(name), expires=True)  # 直读 Redis，不用本次请求里读过的旧值
+    return frappe.cache.get_value(_key(name), expires=True, use_local_cache=False)  # 直读 Redis，不用本次请求里读过的旧值
 
 
 def _save(job, **values) -> None:

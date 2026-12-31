@@ -124,7 +124,7 @@ class CountImport(unittest.TestCase):
     def _held(self, **values):
         held = {"user": "a@x", "status": "running", "done": 3, "total": 9, "at": self.module.time.time(), **values}
         store = {"erp-count-import:job1": held, "erp-count-import:STC-1": "job1"}
-        return types.SimpleNamespace(get_value=lambda key, expires: store.get(key))
+        return types.SimpleNamespace(get_value=lambda key, **_: store.get(key))
 
     def _ask(self, function, *args, cache, user="a@x", alive=True):
         def throw(message, error=self.frappe.ValidationError):
@@ -151,7 +151,7 @@ class CountImport(unittest.TestCase):
     def test_an_import_that_ends_while_being_asked_about_is_not_told_as_failed(self):
         at = self.module.time.time() - 60
         answers = [{"user": "a@x", "status": status, "done": 9, "total": 9, "at": at} for status in ("running", "done")]
-        cache = types.SimpleNamespace(get_value=lambda _key, expires: answers.pop(0))
+        cache = types.SimpleNamespace(get_value=lambda _key, **_: answers.pop(0))
         self.assertEqual(self._ask(self.module.state, "job1", cache=cache, alive=False)["status"], "done")
 
     def test_a_count_is_not_finished_or_deleted_while_its_sheet_goes_in(self):
