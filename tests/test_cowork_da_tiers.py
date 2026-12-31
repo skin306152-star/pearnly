@@ -608,6 +608,7 @@ def _companies(store, *, company="CO1", books=None):
     package = sys.modules.get("pearnly_cowork.companies")
     if package is not None:
         vars(package).pop("current_book", None)
+        vars(package).pop("left_over", None)
     current = _load("da_tiers_current_book", APP / "companies/current_book.py", {"frappe": frappe})
     # 判定用的日子（`push.automation.clock`）同样按这次的替身 frappe 读站点配置与此刻
     automation_package = sys.modules.get("pearnly_cowork.push.automation")
@@ -619,7 +620,9 @@ def _companies(store, *, company="CO1", books=None):
         "frappe": frappe, "frappe.utils": utils, "pearnly_cowork.access": ns(scope=scope),
         "pearnly_cowork.access.scope": scope, "pearnly_cowork.companies.access": access,
         "pearnly_cowork.companies.service": service, "pearnly_cowork.companies.tasks": tasks,
-        "pearnly_cowork.companies.rules": rules_module, "pearnly_cowork.companies.current_book": current})
+        "pearnly_cowork.companies.rules": rules_module, "pearnly_cowork.companies.current_book": current,
+        # 「一直写的那本不见了」另测（tests/test_cowork_folder_follow_year.py）
+        "pearnly_cowork.companies.left_over": ns(checked=lambda picked, *_more: picked)})
     return module
 
 

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import frappe
 
-from pearnly_cowork.companies import current_book, identity, service
+from pearnly_cowork.companies import current_book, identity, left_over, service
 from pearnly_cowork.companies.access import COMPANY
 from pearnly_core.express_rules.targets.identity import normalize_express_account_key
 
@@ -126,7 +126,7 @@ def _narrowed(company, row, sets, connection, day, branch, remembered) -> list |
     if not remembered or not found:
         return found
     workspace = frappe.db.get_value(COMPANY, company, "workspace")
-    return current_book.pick(workspace, row.get("identity"), day, found, listed)
+    return left_over.checked(current_book.pick(workspace, row.get("identity"), day, found, listed), row.get("identity"), day, sets)
 
 
 __all__ = ["books_of", "company_of", "listed_books_of"]

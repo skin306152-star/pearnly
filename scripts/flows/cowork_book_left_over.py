@@ -8,7 +8,7 @@
 1. LINE「采购销售录入 → 本地 Express」打税号：列出来、带位置，点了才选；那本还在时、没有依据时照旧（列两本 / 直接选上）。
    在站点里照 LINE 回调调的函数走，回复在脚本里截下，不连 LINE。
 2. 网页「新建录入」、录入规则（文件夹任务）新建、网页与 CC 里打开以前按那本建的任务：选了那个文件夹，账套空着，选项带位置；
-   这台浏览器上次选的是不见了的那本、或剩下的那本，都一样。CC 新建任务先选公司、不选账套，不在这里。
+   这台浏览器上次选的是不见了的那本、或剩下的那本，都一样；CC 按公司新建任务也不预填。
 不连 Express、不调模型。
 """
 from __future__ import annotations
@@ -185,14 +185,24 @@ set(folder,[...folder.options].find(o=>/69EXP$/i.test(o.textContent)).value); aw
 const book=await until(()=>pickOf(t=>/Flow Left Co/.test(t)), 10000); if(!book) return {error:'no account set', options: all('select.cc-input').map(s=>[...s.options].map(o=>o.textContent))};
 const picked=book.value; const options=[...book.options].filter(o=>o.value).map(o=>({value:o.value,label:o.textContent}));
 set(book, options[0].value); await sleep(500);
-return {before, saveable, picked, options, chosen: book.value};"""},
+const out={before, saveable, picked, options, chosen: book.value};
+all('[role=dialog] button, .cc-modal button').find(b=>/^取消$/.test(b.textContent.trim()))?.click(); return out;"""},
+        {"name": "CC 定时任务：按公司新建", "shot": True, "file": "6-task-company", "js": JS.replace("$.active===0", "true") + """
+const opener=()=>all('button').find(b=>/新建定时任务/.test(b.textContent)); await until(opener, 20000); opener().click();
+const company=await until(()=>all('[role=dialog] button, .cc-modal button, [role=option]').find(b=>b.textContent.includes('0994000777086')), 20000);
+if(!company) return {error:'no company', text: document.body.innerText.slice(0,600)}; company.click(); await sleep(2500);
+const set=(s,v)=>{Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(s,v);s.dispatchEvent(new Event('change',{bubbles:true}));};
+const book=await until(()=>all('select.cc-input').find(s=>[...s.options].some(o=>/locb/i.test(o.textContent))), 15000);
+if(!book) return {error:'no account set', options: all('select.cc-input').map(s=>[...s.options].map(o=>o.textContent)), text: document.body.innerText.slice(0,900)};
+const picked=book.value; const options=[...book.options].filter(o=>o.value).map(o=>({value:o.value,label:o.textContent}));
+set(book, options[0].value); await sleep(500); return {picked, options, chosen: book.value};"""},
     ]
 
 
 def judge(params, results, camera_code=None):
     by = {r.get("step"): r.get("value") or {} for r in results}
     out = []
-    for name in ("网页新建录入", "网页新建录入：上次选的是不见了的那本", "录入规则新建", "录入规则：打开原有任务", "CC 定时任务：打开原有任务"):
+    for name in ("网页新建录入", "网页新建录入：上次选的是不见了的那本", "录入规则新建", "录入规则：打开原有任务", "CC 定时任务：打开原有任务", "CC 定时任务：按公司新建"):
         seen = by.get(name) or {}
         options = seen.get("options") or []
         out.append({"case": f"{name}：剩下的那本不自动选上，选项带位置，点了照选", "seen": seen,

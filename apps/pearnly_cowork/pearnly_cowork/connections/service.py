@@ -353,6 +353,12 @@ def registered_books(connection) -> list:
     return pool.registered_books(connection)
 
 
+def left_over_keys(connection) -> set:
+    """这条连接目录里「剩下的那本」的账套键（`left_over.keys`，规范写法），给公司页、按公司建定时任务的预填用。权限同 :func:`account_set_facts`。"""
+    found = account_set_facts(connection)
+    return {normalize_express_account_key(key) or key for key in left_over.keys(connection, found["adapter"], found["account_sets"])}
+
+
 def account_sets_written(connection, account_keys):
     """这条连接上这几份 Express 账套各自最近一次经 CC 桌面版写成的时刻（池登记上回执成功时由服务端记，`pool.note_written`）：
     ``{规范键: UTC 时刻}``，没登记、没写过的不在里面。一次主键查询；只读、不核权限（只给 `companies.current_book` 判两份同期时

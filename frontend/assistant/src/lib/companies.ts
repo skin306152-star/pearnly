@@ -52,6 +52,8 @@ export type Candidate = {
 export type AccountSet = {
   connection: string; adapter?: string; key: string; label: string; year_label?: string;
   period_start?: string; period_end?: string; writable?: boolean; branch?: string; branch_label?: string; covers?: boolean;
+  /** 这家用的是另一本、那本不见了（服务端标，D-222）：不替人预填 */
+  left_over?: boolean;
 };
 /** 一家公司（法人）下的分店：分店号、显示名、各自的账套（服务端从目录现算，新年度在前）。 */
 export type Branch = { branch: string; label?: string; account_sets: AccountSet[] };
@@ -269,8 +271,11 @@ export async function refreshCatalogs(): Promise<void> {
 export type TaskSeed = {
   adapter: string; connection: string; account_set_key: string; folder?: string;
   company?: string; company_title?: string; account_label?: string; branches?: SeedBranch[];
+  /** 剩下的那本（`AccountSet.left_over`）：不预填，表单摆这几本请人选 */
+  choices?: SeedChoice[];
 };
-export type SeedBranch = { branch: string; label: string; connection: string; account_set_key: string; account_label: string };
+export type SeedChoice = { value: string; label: string };
+export type SeedBranch = { branch: string; label: string; connection: string; account_set_key: string; account_label: string; choices?: SeedChoice[] };
 type CompanyNav = {
   taskCompany: string; // 定时任务页只看这家（""= 全部）
   taskFocus: string; // 定时任务页定位到哪个任务
@@ -581,6 +586,13 @@ export function folderIsMine(folder: Pick<CompanyFolder, "mine" | "reader" | "de
 /** 预填用哪份：服务端标了覆盖详情那个月的（covers）取它，都不覆盖取最新可写的（服务端给的账套新年度在前）。 */
 const seedSet = (sets: readonly AccountSet[]) => sets.find((s) => s.covers) ?? sets.find((s) => s.writable !== false) ?? sets[0];
 
+/** 预填的那本；它是「剩下的那本」时不预填，给同一条连接上这一期的几本（带位置）请人选。 */
+function picked(set: AccountSet, sets: readonly AccountSet[]) {
+  if (!set.left_over) return { account_set_key: set.key, account_label: setLabel(set) };
+  const same = sets.filter((s) => s.connection === set.connection && s.writable !== false && (s === set || s.covers));
+  return { account_set_key: "", account_label: "", choices: same.map((s) => ({ value: s.key, label: `${setLabel(s)} · ${s.key}` })) };
+}
+
 /** 新建定时任务的预填（主档页「＋」、总览「＋」先选公司）：覆盖详情那个月的账套（detail 按哪个月读的就是哪个月）；这台电脑
  *  绑了文件夹时连同文件夹，只需再选子文件夹。只是表单初值：从公司建的任务跟随公司当年账套（服务端运行时按日期定）。 */
 export function taskSeedOf(detail: Pick<Detail, "account_sets" | "folders" | "company" | "branches">, readers: readonly string[] = [],
@@ -592,15 +604,14 @@ export function taskSeedOf(detail: Pick<Detail, "account_sets" | "folders" | "co
     : undefined;
   const branches = (detail.branches ?? []).flatMap((b) => {
     const own = seedSet(b.account_sets);
-    return own ? [{ branch: b.branch, label: b.label || b.branch, connection: own.connection, account_set_key: own.key, account_label: setLabel(own) }] : [];
+    return own ? [{ branch: b.branch, label: b.label || b.branch, connection: own.connection, ...picked(own, b.account_sets) }] : [];
   });
   return {
     adapter: set.adapter ?? detail.company.adapter ?? "",
     connection: set.connection,
-    account_set_key: set.key,
+    ...picked(set, detail.account_sets),
     company: detail.company.id,
     company_title: detail.company.title,
-    account_label: setLabel(set),
     ...(branches.length > 1 ? { branches } : {}),
     ...(folder?.root_id ? { folder: folderValue(folder.reader_id || folder.reader, folder.root_id, folder.folder ?? "") } : {}),
   };

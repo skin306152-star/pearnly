@@ -97,6 +97,23 @@ def settled(company, period, mode="") -> tuple | None:
     return None
 
 
+def checked(picked, company, day, every) -> list:
+    """没人在场时（定时任务、自动推）按单据日期选出的（`current_book.pick` 的结果）再核一次：只剩一本、公司没选过哪本，而这家这一天一直写的是
+    另一本、那本不见了 → 带上 ``away``（那本的键）与 ``by_use``，调用方照「选过的那本不见了」停下，不写剩下的；就是一直写的那本带 ``last_written``。
+    ``company``：公司身份；``every``：这家在这条连接上的全部账套。只有 Express 有写入登记。只读。"""
+    from pearnly_cowork.connections import service as connections
+
+    book = picked[0] if len(picked) == 1 else {}
+    if not book or book.get("away") or book.get("recalled") or book.get("adapter") != "express" or not company:
+        return picked
+    row = frappe.db.get_value(COMPANY, {"identity": company}, _COMPANY_FIELDS, as_dict=True)
+    used = _Used(_Owners(book["connection"], "express", [row] if row else []), connections.registered_books(book["connection"]), every)
+    other = used.missing(company, book, day=day)
+    if other:
+        return [{**book, "away": other, "by_use": True}]
+    return [{**book, "last_written": True}] if used.last(company, book, day=day) == book["key"] else picked
+
+
 def _key(value) -> str:
     return normalize_express_account_key(value) or str(value or "")
 
@@ -141,11 +158,21 @@ class _Used:
         place = self.places.get(self.known.get(key))
         return place if place and place[1] != key else None
 
-    def missing(self, subject, book, period="") -> str:
-        """与 ``book`` 同一家、同一分店、期间有重叠的（给了 ``period`` 的，管得到这个月的）里最近写的那本用不了 → 它的键；就是 ``book``、
-        还用得了、没写过回空串。"""
-        last = next((item for item in self.written.get(subject) or () if _together(item, book)
-                     and (not period or not item.get("period_start") or identity.covering([item], period))), None)
+    def _last(self, subject, book, period, day) -> dict:
+        def covers(item):
+            if not item.get("period_start") or not item.get("period_end"):
+                return True
+            return bool(identity.for_day([item], day) if day else identity.covering([item], period) if period else True)
+
+        return next((item for item in self.written.get(subject) or () if _together(item, book) and covers(item)), {})
+
+    def last(self, subject, book, period="", day="") -> str:
+        """与 ``book`` 同一家、同一分店、期间有重叠的（给了 ``period`` / ``day`` 的，管得到这个月 / 这一天的）里最近写的那本的键；没写过回空串。"""
+        return self._last(subject, book, period, day).get("key") or ""
+
+    def missing(self, subject, book, period="", day="") -> str:
+        """:func:`last` 那本此刻用不了 → 它的键；就是 ``book``、还用得了、没写过回空串。"""
+        last = self._last(subject, book, period, day)
         return last["key"] if last and last["key"] != book["key"] and last["identity"] not in self.places else ""
 
 
@@ -184,4 +211,4 @@ def _chosen(workspace, company, book, books) -> tuple:
     return "", recalled
 
 
-__all__ = ["keys", "settled"]
+__all__ = ["checked", "keys", "settled"]

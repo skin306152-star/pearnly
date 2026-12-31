@@ -1112,6 +1112,32 @@ class ChosenBookAwayTests(Base):
         self.assertEqual(self.left(), {})
         self.assertIsNone(left_over.settled(self.company, "2025-06"))
 
+    def test_a_task_never_writes_into_the_book_left_when_the_company_never_chose_but_used_another_one(self):
+        """12-31：没人选过，一直写的 T8 不见了、只剩 T9：没人在场不写 T9，停下等 T8；回来的正是它才接着推，人改写过 T9 的不算。"""
+        frappe.db.tables["Cowork Workspace"]["WS1"]["document_policy"] = "{}"
+        automation = importlib.import_module("pearnly_cowork.companies.automation")
+        self.wrote(T8)
+        self.catalog(T9)
+        held = self.send(self.rule(), self.ticket("H1", date(2025, 6, 30)))
+        self.assertEqual((held["status"], held["reason"], held["waits"]), ("held", self.WAIT["reason"], _key(T8)))
+        self.assertEqual(self.fake.submitted, [])
+        left = connections.catalogs["C1"][0]
+        self.assertEqual(sorted(automation.day_books("C1", left, "2025-06-30", connections.catalogs["C1"])), sorted([_key(T8), _key(T9)]))
+        self.catalog(T8)
+        found = self.follow.choose(self.rule(), "H1")
+        self.assertEqual((found["key"], found["last_written"]), (held["waits"], True))
+        self.assertEqual(self.send(self.rule(), self.ticket("H2", date(2025, 6, 30)))["account_set"], _key(T8))
+        self.wrote(T8, T9)          # 人看过、写进了 T9：之后的照写
+        self.catalog(T9)
+        self.assertEqual(self.send(self.rule(), self.ticket("H3", date(2025, 6, 30)))["account_set"], _key(T9))
+
+    def test_a_task_of_a_company_with_one_book_is_not_stopped(self):
+        frappe.db.tables["Cowork Workspace"]["WS1"]["document_policy"] = "{}"
+        self.catalog(T9)
+        for wrote in ((), (T9,), (T7,)):     # 没写过、写的就是它、写过去年那本
+            self.wrote(*wrote)
+            self.assertEqual(self.send(self.rule(), self.ticket("H" + str(len(wrote) + len(self.fake.submitted)), date(2025, 6, 30)))["account_set"], _key(T9))
+
     def test_the_same_book_reported_from_another_place_is_not_another_one(self):
         frappe.db.tables["Cowork Workspace"]["WS1"]["document_policy"] = "{}"
         self.wrote(T8)

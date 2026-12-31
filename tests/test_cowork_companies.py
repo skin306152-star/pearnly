@@ -314,11 +314,15 @@ class Connections(types.ModuleType):
         self.catalogs, self.adapters, self.users, self.reads, self.written = {}, {}, {}, [], {}
         self.entered = {}
         self.written_asked = []
+        self.left = {}
         self.wrote = {}   # {连接: [登记上写成过的账套，连同已不在目录里的]}（`registered_books`，D-222）
         self.sources = {}   # {连接: {规范键: "cloud" | "local"}}（云端 Express 第二阶段 4.8）
 
     def account_sources(self, connection):
         return dict(self.sources.get(connection, {}))
+
+    def left_over_keys(self, connection):
+        return set(self.left.get(connection, ()))   # 剩下的那本（真实现经 `companies.left_over.keys`，另测）
 
     def registered_books(self, connection):
         return list(self.wrote.get(connection, ()))
@@ -1040,6 +1044,11 @@ class CompanyTests(unittest.TestCase):
         notes.save(made["id"], "rent", workspace="WS1")
         fresh_request()
         found = service.detail(made["id"], "2026-09")
+        self.assertFalse(any("left_over" in item for item in found["account_sets"]))
+        used = found["account_sets"][0]   # 剩下的那本带标记（D-222）：按公司建定时任务时不预填
+        with mock.patch.dict(connections.left, {used["connection"]: {used["key"]}}):
+            marked = service.detail(made["id"], "2026-09")["account_sets"]
+        self.assertEqual([item["key"] for item in marked if item.get("left_over")], [used["key"]])
         self.assertEqual(found["company"]["id"], made["id"])
         self.assertEqual(found["period_set"]["label"], "ABC 69")
         self.assertEqual([b["branch"] for b in found["branches"]], ["00000", "00012"])

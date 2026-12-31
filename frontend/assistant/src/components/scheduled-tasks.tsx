@@ -707,7 +707,9 @@ function RuleDialog({ tr, rule, seed = null, onClose, onSaved }: {
   // 目标 ERP、再选公司账套不合理）。服务端按所选账套记下公司与分店，推送时按单据日期选这家公司的账套（`folder_intake.follow`）
   const fromCompany = rule ? Boolean(rule.company) : Boolean(seed?.company);
   const seedBranches = rule ? [] : seed?.branches ?? [];
-  const [branch, setBranch] = useState(seedBranches.find((b) => b.account_set_key === seed?.account_set_key)?.branch ?? "");
+  const [branch, setBranch] = useState(seedBranches.find((b) => b.account_set_key && b.account_set_key === seed?.account_set_key)?.branch ?? "");
+  // 这家用的那本不见了、只剩另一本（D-222）：不预填，摆出来请人选
+  const seedChoices: Option[] = (rule ? undefined : seedBranches.length > 1 ? seedBranches.find((b) => b.branch === branch)?.choices : seed?.choices) ?? [];
   const companyTitle = useCompanyTitle(rule?.company || seed?.company || "");
   const [direction, setDirection] = useState(rule?.direction || "purchase");
   const [postingKind, setPostingKind] = useState(rule?.posting_kind || "service");
@@ -1086,6 +1088,11 @@ function RuleDialog({ tr, rule, seed = null, onClose, onSaved }: {
                     if (picked) setAccountSet(picked.account_set_key);
                   }}
                 />
+              </Field>
+            )}
+            {seedChoices.length > 0 && (
+              <Field label={express ? tr("intake.target.accountSet") : tr("intake.target.year")} hint={express ? accountHint : undefined}>
+                <Select value={accountSet} options={seedChoices} onChange={setAccountSet} />
               </Field>
             )}
             {!fromCompany && (

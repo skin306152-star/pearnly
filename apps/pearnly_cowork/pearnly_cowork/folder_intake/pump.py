@@ -519,7 +519,7 @@ def _settle_step(cfg, deadline):
 
 def _returned(entry, outcome) -> list:
     """这份里停着等「选过的那份账套」回来的票（`contracts.ACCOUNT_SET_AWAY`），此刻那份回来了的（D-222，同 ERP 的 D-213）：没人动过、
-    没推过、原因还是它，按单据日期选出的正是人选过的那份（``recalled``）。任务停用、负责人不能录入的不动。"""
+    没推过、原因还是它，按单据日期选出的正是人选过的那份（``recalled``），或没人选过时一直写的那份（``waits``）。任务停用、负责人不能录入的不动。"""
     names = [name for name, item in outcome.items() if isinstance(item, dict) and item.get("status") == "held"
              and item.get("reason") == contracts.ACCOUNT_SET_AWAY]
     if not names:
@@ -536,8 +536,9 @@ def _returned(entry, outcome) -> list:
         for row in rows:
             if row.invoice_date not in days:  # 选哪份只看单据日期：同一天的几张只算一次
                 picked = follow.choose(rule, row.name, device=_reader(entry, rule)) or {}  # loop-query: 停着等账套的几张，每个日期一次
-                days[row.invoice_date] = bool(picked.get("recalled")) and not picked.get("stop")
-            if days[row.invoice_date]:
+                days[row.invoice_date] = {} if picked.get("stop") else picked
+            picked, waits = days[row.invoice_date], outcome[row.name].get("waits")
+            if (picked.get("recalled") or waits and picked.get("last_written")) and (not waits or picked.get("key") == waits):
                 found.append(row.name)
     return found
 

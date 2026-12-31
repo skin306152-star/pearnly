@@ -75,16 +75,19 @@ def choose(rule, history, device=None):
         return None
     if not day or not found:
         return {"stop": NONE}
-    if any(item.get("away") for item in found):
-        return {"stop": AWAY}
+    away = next((item for item in found if item.get("away")), None)
+    if away:
+        # ``waits``：没人选过、只是一直写它的那本（`left_over.checked`）：回来的正是它才接着推，人改写了剩下的那本不算
+        return {"stop": AWAY, **({"waits": away["away"]} if away.get("by_use") else {})}
     if len(found) > 1:
         # 写不进的不算候选（`identity.for_day` 已去掉）：剩下的几份都写不进 = 没有电脑能访问，不是「要选哪份」
         return {"stop": UNREACHABLE if all(item.get("writable") is False for item in found) else AMBIGUOUS}
     book = found[0]
     recalled = {"recalled": True} if book.get("recalled") else {}
+    known = {**recalled, **({"last_written": True} if book.get("last_written") else {})}
     if frappe.db.get_value(CONNECTION, rule.connection, "adapter") != "express":
         # MR.ERP 由服务器直接写，不看电脑（电脑只读文件夹）
-        return {"key": book["key"], "label": book.get("label") or book["key"], **recalled}
+        return {"key": book["key"], "label": book.get("label") or book["key"], **known}
     # 够不够得到按读这张票所在文件夹的那台电脑判（只有它写，ADR-021 第 51 条；旧任务没记电脑时按负责人自己的电脑）
     # 云端 Express 的账由云端那台写，读文件夹的那台够不到也照推（`push.native.service.route_device`，12-22）
     reader = device if device is not None else (getattr(rule, "reader_device", None) or "")
@@ -92,7 +95,7 @@ def choose(rule, history, device=None):
     if book.get("writable") is False or not ledger.has_writer(
             rule.connection, book["key"], actor=frappe.session.user, route_device=reader or ""):
         return {"stop": AWAY if recalled else UNREACHABLE, "key": book["key"], "label": book.get("label") or book["key"]}
-    return {"key": book["key"], "label": book.get("label") or book["key"], **recalled}
+    return {"key": book["key"], "label": book.get("label") or book["key"], **known}
 
 
 def fixed_in(rule, account_set, fixed):

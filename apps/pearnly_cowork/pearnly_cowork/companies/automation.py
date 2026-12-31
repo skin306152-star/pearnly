@@ -21,7 +21,7 @@ import frappe
 from frappe.utils import get_datetime
 
 from pearnly_cowork.access import scope
-from pearnly_cowork.companies import automation_rules, current_book, identity, service, tasks
+from pearnly_cowork.companies import automation_rules, current_book, identity, left_over, service, tasks
 from pearnly_cowork.companies.access import AUTOMATION, read, write
 from pearnly_cowork.companies.rules import account_company
 from pearnly_cowork.push.automation import clock
@@ -112,17 +112,17 @@ def day_scope(connection, account_row, day, catalog=None) -> dict | None:
         company = (frappe.db.get_value("Cowork Company", name, ["identity", "workspace"], as_dict=True)
                    if found else None) or {}
         return {"workspace": company.get("workspace"), "identity": company.get("identity"), "books": found,
-                "listed": current_book.listed_of(every)}
+                "listed": current_book.listed_of(every), "every": every}
     mine = identity.company_identity("express", connection, account_row)
     if not mine:
         return None
     books = [identity.book("express", connection, row) for row in catalog or ()
              if isinstance(row, dict) and row.get("active", True) is not False
              and (identity.company_identity("express", connection, row) or {}).get("key") == mine["key"]]
-    listed = current_book.listed_of(books)
+    listed, every = current_book.listed_of(books), books
     books = identity.for_day(identity.for_branch(books, mine["branch"]), day)
     workspace = frappe.db.get_value("Cowork ERP Connection", connection, "workspace") if books else None
-    return {"workspace": workspace, "identity": mine["key"], "books": books, "listed": listed}
+    return {"workspace": workspace, "identity": mine["key"], "books": books, "listed": listed, "every": every}
 
 
 def day_books(connection, account_row, day, catalog=None) -> list | None:
@@ -134,6 +134,7 @@ def day_books(connection, account_row, day, catalog=None) -> list | None:
     if found is None:
         return None
     books = current_book.pick(found["workspace"], found["identity"], day, found["books"], found["listed"])
+    books = left_over.checked(books, found["identity"], day, found["every"])  # 没选过、一直写的那本不见了：同样不推剩下的（D-222）
     return [key for key in dict.fromkeys([*(item["key"] for item in books), *(item.get("away") for item in books)]) if key]
 
 

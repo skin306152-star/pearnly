@@ -1268,6 +1268,12 @@ class PushRefreshesTheFile(unittest.TestCase):
             with self.subTest(picked=picked):
                 self.assertEqual(run(("H1",), picked).state, "done")
         self.assertEqual(run(("H1",), found, enabled=0).state, "done")
+        # 没人选过、等的是一直写的那本（``waits``，12-31）：回来的正是它才放回；人改写了别的那本、选了别的那本都不算
+        outcome["H1"]["waits"] = "k"
+        for picked, state in (({"key": "k", "last_written": True}, "recognized"), ({"key": "k", "recalled": True}, "recognized"),
+                              ({"key": "left", "last_written": True}, "done"), ({"key": "left", "recalled": True}, "done"), ({"key": "k"}, "done")):
+            with self.subTest(picked=picked):
+                self.assertEqual(run(("H1",), {"H1": picked}).state, state)
 
     def test_a_push_from_cc_refreshes_the_result_and_the_workbook_at_once(self):
         held = {"H1": {"status": "held", "reason": "choice_needed:receipt"},
