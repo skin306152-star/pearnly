@@ -6,8 +6,28 @@ from __future__ import annotations
 import datetime as dt
 import os
 import sys
+from collections.abc import Mapping
 from decimal import Decimal
+from itertools import islice
 from pathlib import Path
+
+
+class _Row(Mapping):
+    """一行：用到哪一栏才解哪一栏。大账套库存卡 34 万行 × 几十栏，全解一遍在测试机上要几分钟，挑货只看两三栏。"""
+
+    __slots__ = ("_rec", "_known", "_value")
+
+    def __init__(self, rec, known, value):
+        self._rec, self._known, self._value = rec, known, value
+
+    def __getitem__(self, name):
+        return self._value(self._rec, self._known[name])
+
+    def __iter__(self):
+        return iter(self._known)
+
+    def __len__(self):
+        return len(self._known)
 
 
 def rows(acct: Path, name: str):
@@ -28,6 +48,9 @@ def rows(acct: Path, name: str):
             except ValueError:   # 真账套偶有半空的日期栏（TEST70 STCRD）：dbf 库读不出，当空值（新旧写法同样处理）
                 return None
 
+        known = {n.upper(): n for n in names}
+        if S._blocks_instead(table):   # 大表：live_rows 本来就按块读，记录不挂在表上，留着只占一行的字节
+            return [_Row(r, known, value) for r in S.live_rows(table)]
         return [{n.upper(): value(r, n) for n in names} for r in S.live_rows(table)]
     finally:
         table.close()
@@ -53,18 +76,23 @@ def doc_date(acct: Path):
     return day, f"{(day.year + 543) % 100:02d}{day.month:02d}{day.day:02d}"
 
 
-def stock_items(acct: Path, count: int = 2, loccod: str = ""):
-    """挑 ``count`` 件能减少 1（结存不到 1 就减现有结存）的库存品（STKTYP 0）：→ [{code, name, unit, take}]。按账套自己的负库存规则判
-    （``stock_guard.shortages``，与写路同一道闸）：账套允许负库存时任何库存品都行；不许时这个仓（没给仓是主仓）结存要够。结存多的先挑。"""
+def stock_items(acct: Path, count: int = 2, loccod: str = "", only=None):
+    """:func:`each_stock_item` 的前 ``count`` 件。"""
+    return list(islice(each_stock_item(acct, loccod, only), count))
+
+
+def each_stock_item(acct: Path, loccod: str = "", only=None):
+    """逐件给出能减少 1（结存不到 1 就减现有结存）的库存品（STKTYP 0）：→ [{code, name, unit, take}]。按账套自己的负库存规则判
+    （``stock_guard.shortages``，与写路同一道闸）：账套允许负库存时任何库存品都行；不许时这个仓（没给仓是主仓）结存要够。结存多的先挑。
+    取一件核一件：每核一件要去账套读几次，网络盘上几百件就是几分钟。``only``：只看这些存货。"""
     from companion import stock_guard
 
     negative = stock_guard.negative_allowed(acct)
     candidates = []
     for r in rows(acct, "STMAS"):
         code = text(r.get("STKCOD"))
-        if code and text(r.get("STKTYP")) in ("", "0"):
+        if code and text(r.get("STKTYP")) in ("", "0") and (only is None or code in only):
             candidates.append((dec(r.get("TOTBAL")), code, text(r.get("STKDES")), text(r.get("QUCOD"))))
-    out = []
     for total, code, name, unit in sorted(candidates, key=lambda c: (-c[0], c[1])):
         take = Decimal(1) if negative or total >= 1 else total
         if take <= 0:
@@ -72,10 +100,7 @@ def stock_items(acct: Path, count: int = 2, loccod: str = ""):
         line = {"code": code, "name": name, "qty": format(take, "f"), "item_mode": "stock_sale"}
         if not negative and stock_guard.shortages(acct, [line], [loccod or None], new_rows=False):
             continue
-        out.append({"code": code, "name": name, "unit": unit, "take": format(take, "f")})
-        if len(out) >= count:
-            break
-    return out
+        yield {"code": code, "name": name, "unit": unit, "take": format(take, "f")}
 
 
 def any_stock_items(acct: Path, count: int = 2):

@@ -31,7 +31,7 @@ def plan(acct: Path):
         qty, kept = c.dec(r.get("LOCBAL")), c.text(r.get("MLOTNUM")).lstrip("-") not in ("", "/F", "B/F")
         if c.text(r["LOCCOD"]) in places and (kept or qty):
             held.setdefault(c.text(r["STKCOD"]), []).append((c.text(r["LOCCOD"]), qty, kept, c.dec(r.get("LOCVAL"))))
-    ready = {item["code"]: item for item in _V.costed(acct, 100000)}
+    ready = {item["code"]: item for item in _V.costed(acct, 100000, only={code for code, rows in held.items() if len({kept for _loc, _qty, kept, _value in rows}) > 1})}
     counted, later = set(), set()   # 排在这张调拨后面的行。有盘点的不挑：盘完是实盘那么多，差数把前面插进来的变动吸收掉，两个仓就不是一减一加；
     for r in c.rows(acct, "STCRD"):   # 没有别的进出的先挑，逐仓核的数最干净
         if r.get("DOCDAT") and r["DOCDAT"] >= when[0]:

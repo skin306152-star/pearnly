@@ -6,6 +6,7 @@ from __future__ import annotations
 import datetime as dt
 import importlib.util
 from decimal import Decimal
+from itertools import islice
 from pathlib import Path
 
 
@@ -56,14 +57,14 @@ def perpetual(acct: Path) -> bool:
     return bool(dbf_stock._perpetual(acct))
 
 
-def costed(acct: Path, count: int, skip=(), loccod: str = ""):
-    """能减 1、有单位成本、科目组的存货与成本科目配齐的库存品（写了会过账的那种）。"""
+def costed(acct: Path, count: int, skip=(), loccod: str = "", only=None):
+    """能减 1、有单位成本、科目组的存货与成本科目配齐的库存品（写了会过账的那种）。``only``：只看这些存货。"""
     from companion import stock_recost, stock_sale
 
     c = load("_stock_common")
     priced = {c.text(r.get("STKCOD")) for r in c.rows(acct, "STMAS") if c.dec(r.get("UNITPR")) > 0 and c.dec(r.get("TOTBAL")) >= 2}
     out = []
-    for item in c.stock_items(acct, 400, loccod):
+    for item in islice(c.each_stock_item(acct, loccod, only), 400):   # 够了就停，不先把 400 件都核一遍
         if item["code"] not in priced or item["code"] in skip:
             continue
         try:
