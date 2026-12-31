@@ -306,6 +306,7 @@ def import_row(task, product, warehouse, row) -> None:
         book_qty = stock_service.current_balance(product["name"], warehouse).qty
     item_name = _insert_item(task.name, product, warehouse, book_qty)
     if row.get("counted_qty") is not None:
+        # overwrite-ok: 调用方拿着这份盘点的行锁（`count_state.lock_task`），传下去的只是行号，实盘数按当前记录重算
         _upsert_import_entry(task.name, item_name, row)
 
 

@@ -148,7 +148,6 @@ apps/pearnly_erp_portal/pearnly_erp_portal/inventory/count.py	_reactivate	ERP Pr
 apps/pearnly_erp_portal/pearnly_erp_portal/inventory/count.py	add_entry	ERP Stock Count Item	借函数	随各自改动	未判	存量（B ③ 11-28 全仓扫描）：存量（B ③ 11-28 全仓扫描）：未逐处判，改到这个函数时一并判清
 apps/pearnly_erp_portal/pearnly_erp_portal/inventory/count.py	adjustment_draft	ERP Stock Count	借函数	随各自改动	未判	存量（B ③ 11-28 全仓扫描）：存量（B ③ 11-28 全仓扫描）：未逐处判，改到这个函数时一并判清
 apps/pearnly_erp_portal/pearnly_erp_portal/inventory/count.py	adjustment_released	ERP Stock Count	判断	随各自改动	未判	存量（B ③ 11-28 全仓扫描）：存量（B ③ 11-28 全仓扫描）：未逐处判，改到这个函数时一并判清
-apps/pearnly_erp_portal/pearnly_erp_portal/inventory/count.py	apply_import	ERP Stock Count Item	跨函数	随各自改动	未判	存量（B ③ 11-28 全仓扫描）：存量（B ③ 11-28 全仓扫描）：未逐处判，改到这个函数时一并判清
 apps/pearnly_erp_portal/pearnly_erp_portal/inventory/count.py	close_count	ERP Stock Count	判断	随各自改动	未判	存量（B ③ 11-28 全仓扫描）：存量（B ③ 11-28 全仓扫描）：未逐处判，改到这个函数时一并判清
 apps/pearnly_erp_portal/pearnly_erp_portal/masters/company.py	_attach_logo	File	判断	随各自改动	未判	存量（B ③ 11-28 全仓扫描）：存量（B ③ 11-28 全仓扫描）：未逐处判，改到这个函数时一并判清
 apps/pearnly_erp_portal/pearnly_erp_portal/mrerp/catalog.py	run	ERP MRERP Connection	借函数	随各自改动	未判	存量（B ③ 11-28 全仓扫描）：存量（B ③ 11-28 全仓扫描）：未逐处判，改到这个函数时一并判清
