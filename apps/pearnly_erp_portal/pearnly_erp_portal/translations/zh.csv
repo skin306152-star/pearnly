@@ -36,6 +36,7 @@ A required account is not set,缺少所需科目
 "A similar customer already exists in the account set. Choose it, or confirm this is a new customer",账套中已存在相似客户，请选择该客户或确认为新客户
 "A similar supplier already exists in Express. Choose it, or confirm this is a new supplier",Express 中已存在相似供应商，请选择该供应商或确认为新供应商
 "A similar supplier already exists in the account set. Choose it, or confirm this is a new supplier",账套中已存在相似供应商，请选择该供应商或确认为新供应商
+A stock count from an uploaded sheet does not adjust stock,上传的盘点不调整库存
 A stock count needs a name,请填写盘点单名称
 A stock entry needs at least one line,出入库单至少需要一行明细
 A stored source file must carry its hash,存档文件必须包含文件指纹
@@ -1907,6 +1908,7 @@ This status change is not allowed,不允许此状态变更
 This stock count already has an adjustment,此盘点已有物料调整单
 This stock count is already posted,该盘点单已过账
 This stock count is closed,该盘点已结束
+This stock count was made from an uploaded sheet,此盘点来自上传的表格
 This stock entry comes from a stock count sent to Express. It cannot be voided on its own,此单由已写进 Express 的盘点生成，不能单独作废
 This stock entry comes from a stock count. It cannot be voided on its own,此单由盘点生成，不能单独作废
 This stock position already has stock movements; use a stock adjustment,该物料在此仓位已有出入库记录，请使用库存调整

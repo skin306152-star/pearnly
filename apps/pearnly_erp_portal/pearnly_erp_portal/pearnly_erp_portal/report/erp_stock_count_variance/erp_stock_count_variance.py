@@ -87,6 +87,7 @@ def _rows(name: str, only: str, warehouse="") -> list:
 
     warehouses = {row["name"]: warehouse_service.label(row) for row in frappe.get_list(  # 「编号 · 名称」（用户 10-29）
         "ERP Warehouse", fields=["name", "warehouse_name", "warehouse_code", "express_code"], limit_page_length=0)}
+    own = counts.is_sheet(name)  # 上传来的盘点：仓名照表里写的
     uncounted = _uncounted_units(name, items)
     out = []
     for row in items:
@@ -96,7 +97,7 @@ def _rows(name: str, only: str, warehouse="") -> list:
             "product_name": row["product_name"], "code": row["code"],
             "category": row.get("category") or "", "attribute": row.get("attribute") or "",
             "barcode": row["barcode"], "unit": row["unit"],
-            "warehouse_name": warehouses.get(row["warehouse"], row["warehouse"]),
+            "warehouse_name": row["warehouse_name"] if own else warehouses.get(row["warehouse"], row["warehouse"]),
             "location": row.get("actual_locations") or "",  # 实际仓位（盘点记录上记的，账面只到仓库）
             "row_origin": _label(f"stock.count.origin.{row['row_origin']}") if row.get("row_origin") else "",
             "book_qty": flt(row["book_qty"], 3),
@@ -108,7 +109,7 @@ def _rows(name: str, only: str, warehouse="") -> list:
             "state": _state(row),
             "last_counted_by": row["last_counted_by"],
             "last_counted_at": row["last_counted_at"],
-            "uncounted_units": ", ".join(uncounted.get((row["product"], row["warehouse"]), [])),
+            "uncounted_units": ", ".join(uncounted.get(row["name"] if own else (row["product"], row["warehouse"]), [])),
         })
     return out
 
@@ -119,6 +120,14 @@ def _uncounted_units(name, items) -> dict:
 
     from pearnly_erp_portal.inventory import count as counts
 
+    if counts.is_sheet(name):  # 上传来的：表里写到、没盘到的台，跟着它那一行
+        seen = set(frappe.get_all("ERP Stock Count Entry", filters={"count": name, "voided": 0, "serial": ["is", "set"]}, pluck="serial",  # bounded: 这一份盘点的记录
+                                  limit_page_length=0))
+        out = {}
+        for unit in counts.sheet_units(name):
+            if unit.name not in seen:
+                out.setdefault(unit["item"], []).append(unit.serial_no)
+        return out
     tracked = serials.tracked((row["product"] for row in items), counts.count_company(name))
     if not tracked:
         return {}

@@ -123,6 +123,7 @@ def _status(ctx):
 def count_options(ctx, txt="", start=0, page_length=20, codes=None):
     """这家公司的盘点单（同盘点页列表 `list_counts`，服务端搜索、分页，按动作只列对应状态的）；``codes`` 给了逐个核（`get_count`：还在、状态还对）。"""
     counts, status = _counts(), _status(ctx)
+    adjusting = _answer(ctx, "action") == ADJUST  # 上传来的盘点不调整库存，不列
     with _acting(ctx):
         if codes is not None:
             rows = []
@@ -132,11 +133,12 @@ def count_options(ctx, txt="", start=0, page_length=20, codes=None):
                 except (frappe.ValidationError, frappe.DoesNotExistError, frappe.PermissionError):
                     frappe.clear_messages()
                     continue
-                if found["name"] == str(code) and (not status or found["status"] == status):
+                if found["name"] == str(code) and (not status or found["status"] == status) and not (adjusting and found.get("from_sheet")):
                     rows.append({"code": found["name"], "name": found["title"] or found["name"]})
             return {"options": rows, "more": False}
         start, size = max(0, int(start or 0)), max(1, min(int(page_length or 20), 50))
-        found = counts.list_counts(status=status, q=str(txt or "").strip() or None, limit=size + 1, start=start)
+        found = counts.list_counts(status=status, q=str(txt or "").strip() or None, limit=size + 1, start=start,
+                                   **({"adjustable": True} if adjusting else {}))
     rows = [{"code": row["name"], "name": row["title"] or row["name"],
              **({"note": row["warehouse_name"]} if row.get("warehouse_name") else {})} for row in found]
     return {"options": rows[:size], "more": len(rows) > size}
@@ -155,17 +157,19 @@ def item_options(ctx, txt="", start=0, page_length=20, codes=None):
             rows = []
             for code in codes:
                 try:
-                    found = counts.lookup_count(count=count, product=str(code))["product"]  # loop-query: 只核这次交来的几行
+                    product, item, place = counts.picked(count, str(code))  # loop-query: 只核这次交来的几行
+                    found = counts.lookup_count(count=count, product=product)["product"]  # loop-query: 同上
                 except (frappe.ValidationError, frappe.DoesNotExistError, frappe.PermissionError, KeyError):
                     frappe.clear_messages()
                     continue
-                if found.get("name") == str(code):
-                    rows.append({"code": found["name"], "name": found.get("product_name") or found["name"]})
+                if found.get("name") == product:
+                    rows.append({"code": item or product, "name": found.get("product_name") or product, **({"note": place} if place else {})})
             return {"options": rows, "more": False}
         size = max(1, min(int(page_length or 20), 50))
         found = counts.search_count_products(count=count, txt=txt, start=start, page_len=size + 1)
+        shown = counts.by_place(count, found[:size])
     return {"options": [{"code": row[0], "name": row[1] or row[0], **({"note": row[2]} if row[2] else {})}
-                        for row in found[:size]], "more": len(found) > size}
+                        for row in shown], "more": len(found) > size}
 
 
 def qty_check(ctx, value) -> str:
@@ -197,11 +201,12 @@ def _rows(ctx, rows):
     out = []
     for row in rows:
         try:
-            found = counts.lookup_count(count=count, product=str(row["code"]))["product"]  # loop-query: 复核这次要记的几行
+            product, _item, place = counts.picked(count, str(row["code"]))  # loop-query: 复核这次要记的几行
+            found = counts.lookup_count(count=count, product=product)["product"]  # loop-query: 同上
         except (frappe.ValidationError, frappe.DoesNotExistError, frappe.PermissionError, KeyError):
             frappe.clear_messages()
-            found = {}
-        note = " · ".join(filter(None, (found.get("code"), found.get("barcode_shown"))))
+            found, place = {}, ""
+        note = " · ".join(filter(None, (place, found.get("code"), found.get("barcode_shown"))))
         out.append({"code": row["code"], "name": found.get("product_name") or row["code"], "amount": row["amount"],
                     **({"note": note} if note else {})})
     return out
@@ -259,12 +264,13 @@ def _record(ctx, count, rows, mode):
     """记数：每行同扫码录入（仓、仓位由服务按账面位置定）；重新盘点先作废这件物料已记的数。全有或全无（出错整笔回滚）。"""
     counts = _counts()
     for row in rows:
-        product = str(row["code"])
+        code = str(row["code"])
+        product, item, _place = counts.picked(count, code)  # loop-query: 一行一笔，同页面逐条记
         if mode == RECOUNT:
-            counts.recount_product(count=count, product=product)  # loop-query: 一行一笔，同页面逐条记
+            counts.recount_product(count=count, product=product, item=item)  # loop-query: 一行一笔，同页面逐条记
         # 同一运行同一行只记一笔（服务按 request_id 去重，同 CC 工具的 ``cc:`` 前缀写法）
-        request = "cc:" + hashlib.sha256(f"{ctx.get('run')}:{count}:{product}".encode()).hexdigest()[:32]
-        counts.add_entry(count=count, qty=row["amount"], product=product, warehouse=None, location=None, request_id=request)
+        request = "cc:" + hashlib.sha256(f"{ctx.get('run')}:{count}:{code}".encode()).hexdigest()[:32]
+        counts.add_entry(count=count, qty=row["amount"], item=item, product=product, warehouse=None, location=None, request_id=request)
     return len(rows)
 
 

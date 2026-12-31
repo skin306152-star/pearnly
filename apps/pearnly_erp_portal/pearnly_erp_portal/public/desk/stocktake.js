@@ -207,7 +207,7 @@
 				// 结束后差异生成物料调整单草稿，人改完提交才入账（岳父 11-06）；有了就打开那一张
 				if (state.task.adjustment)
 					page.add_inner_button(__("nav.stockAdjust"), () => frappe.set_route("pearnly-stock-adjust", state.task.adjustment));
-				else if (state.task.status === "Closed" && state.can_write)
+				else if (state.task.status === "Closed" && state.can_write && !state.task.from_sheet)
 					page.add_inner_button(t("stock.count.adjust"), adjust_products);
 				// 以前的盘点（整份轧差写进 Express 的盘点调整 TK）：同采购 / 出入库单同一个 Express 弹窗（状态、单号、原因、再写一次）
 				if (state.task.ledger_state)
@@ -219,7 +219,9 @@
 		// 有库存管理权的可选核对表（账面 / 实点 / 差异，服务端 `count_mode` 同样核权限）
 		// 两处同一份：结束后的「导出」弹窗、打印弹窗
 		function range_fields() {
-			const warehouses = [...new Map(state.items.map(row => [row.warehouse, row.warehouse_name || row.warehouse])).entries()];
+			// 上传来的盘点按表里写的仓名选
+			const place = row => state.task.from_sheet ? row.warehouse_name : row.warehouse;
+			const warehouses = [...new Map(state.items.filter(place).map(row => [place(row), row.warehouse_name || row.warehouse])).entries()];
 			return [
 				p.export_dialog.choice("only", t("stock.board.only"), [{ value: "", label: t("stock.count.filter.all") },
 					{ value: "uncounted", label: t("stock.count.rowUncounted") }, { value: "differences", label: t("stock.count.rowDifference") }]),
@@ -345,7 +347,7 @@
 				on_done: () => filter?.set_value("differences") });
 		}
 		// 明细表的列键（选列 / 冻结按键记，见 render_data）；第一列物料名称总显示
-		const COLUMN_KEYS = ["name", "code", "barcode", "book_position", "actual_positions", "unit", "book", "sheet_book", "counted", "diff", "diff_value", "status"];
+		const COLUMN_KEYS = ["name", "code", "barcode", "book_position", "actual_positions", "unit", "book", "counted", "diff", "diff_value", "status"];
 		const DETAIL_PICK = { doctype: "ERP Stock Count Item", scope: "pearnly-stock-count:detail" };
 		// 明细搜索框：口径同服务端 `count._row_found`（字段同全部物料搜索框 `masters.search_rules`）——行上几格、实际仓位与物料现在的
 		// 可搜字段（`search_values`）连成一串，按顺序含全部词（以前整串包含能搜到的照样搜到）；售卖单位条码（`unit_barcodes`）完全相同
@@ -391,8 +393,6 @@
 			shown_screen = size;
 			const narrow = size === "phone";
 			// `fit`：[电脑定宽, 横屏比例, 竖屏比例]，null 表示这一档不显示。
-			// 上传来的盘点多一列「表格账面数量」：差异按系统库存算，两边不一样时看得到（用户 12-31）
-			const from_sheet = state.items.some(row => row.sheet_qty != null);
 			const columns = [
 				{ name: t("stock.col.name"), fit: [210, 4, 5], format: value => value },
 				{ name: t("stock.col.code"), fit: [100, null, null] }, { name: t("stock.col.barcode"), fit: [140, null, null] },
@@ -400,7 +400,6 @@
 				// 这几列会自己拼红字（差异那几格），所以不走默认的 `p.escape`。
 				{ name: w("actualPositions"), fit: [230, null, null], format: value => value },
 				{ name: t("stock.col.unit"), fit: [70, null, null] }, { name: t("stock.count.book"), short: t("stock.count.bookShort"), fit: [90, 2, 2] },
-				...(from_sheet ? [{ name: t("stock.count.sheetBook"), fit: [130, 2, null] }] : []),
 				{ name: t("stock.count.counted"), short: t("stock.count.countedShort"), fit: [90, 2, 2] },
 				{ name: w("quantityDiff"), short: t("stock.count.diffShort"), fit: [90, 2, 2], format: value => value },
 				...(state.can_view_costs ? [{ name: t("stock.count.differenceValue"), fit: [110, null, null], format: value => value }] : []),
@@ -409,8 +408,7 @@
 			// 11-30 用户：手机上也要看全（「这张表手机上肯定显示不全」）——各档都给电脑那套列与列宽，放不下由表格自己左右滑动；
 			// 显示哪几列、冻结哪几列各人在页面菜单「Select Columns」里选（`p.table` 的 `pick`，共用 `table-columns.js`），
 			// 按「本人 × 盘点明细 × 手机 / 电脑」记住，手机默认冻结物料名称。以前手机只留四列、横屏六列的裁剪（09-26 / 10-15）取消。
-			columns.forEach((column, index) => { column.key = COLUMN_KEYS.filter(key =>
-				(key !== "diff_value" || state.can_view_costs) && (key !== "sheet_book" || from_sheet))[index]; });
+			columns.forEach((column, index) => { column.key = COLUMN_KEYS.filter(key => key !== "diff_value" || state.can_view_costs)[index]; });
 			const slot = 0;
 			// 手机竖屏列窄，数量三列用短列名（账面 / 实盘 / 差异），不被截成「账…」。
 			const shown = columns.map((column, index) => [{ ...column, width: column.fit[slot],
@@ -436,7 +434,7 @@
 					p.escape(r.warehouse_name),
 					moved ? danger(p.escape(r.actual_positions || "—")) : p.escape(r.actual_positions || "—"),
 					r.unit || "",
-					qty(r.book_qty), ...(from_sheet ? [qty(r.sheet_qty)] : []), r.counted ? qty(r.counted_qty) : "—",
+					qty(r.book_qty), r.counted ? qty(r.counted_qty) : "—",
 					r.counted ? (quantity_diff ? danger(qty(r.difference)) : qty(r.difference)) : "—",
 					...(state.can_view_costs ? [value_diff ? danger(qty(r.difference_value)) : qty(r.difference_value)] : []),
 					quantity_diff || moved || r.stock_changed ? danger(p.escape(status)) : p.escape(status),
@@ -460,7 +458,7 @@
 				d.set_primary_action(w("record"), () => later(()=>entry_form(row)));
 				d.set_secondary_action_label(w("recount"));
 				d.set_secondary_action(() => frappe.confirm(w("recountConfirm"), async () => {
-					await p.call(api + "api_stock_count_recount", { count, product: row.product }, "POST");
+					await p.call(api + "api_stock_count_recount", { count, product: row.product, item: row.name }, "POST");
 					await own_refresh(); later(()=>entry_form(row));
 				}));
 			}
@@ -585,7 +583,7 @@
 						read_only: 1, hidden: 1 },
 					{ fieldtype: "Button", fieldname: "template",
 						label: t("stock.count.template"), hidden: 1, click: () => {
-							void p.export_file(`${api}api_stock_count_template`, { warehouse: dialog.get_value("warehouse") });
+							void p.export_file(`${api}api_stock_count_template`, {});
 						} },
 					{ fieldtype: "HTML",
 						options: `<p class="text-muted">${p.escape(t("stock.count.newHint"))}</p>` },
@@ -607,7 +605,7 @@
 					try {
 						created = await p.call(api + "api_create_stock_count", {
 							title: values.title,
-							warehouse: values.warehouse || undefined,
+							warehouse: importing ? undefined : values.warehouse || undefined,
 							notes: values.notes || undefined,
 							file_url: importing ? file_url : undefined,
 						}, "POST");
@@ -637,6 +635,8 @@
 					field.df.hidden = importing ? 0 : 1;
 					field.refresh();
 				}
+				// 上传盘点以表为准，不选系统的仓（用户 12-31）
+				dialog.set_df_property("warehouse", "hidden", importing ? 1 : 0);
 			}
 			toggle_import();
 		}
@@ -687,19 +687,13 @@
 				"counted_qty:not_a_number": t("stock.count.problemNumber"),
 				"counted_qty:invalid": t("stock.count.problemNumber"),
 			};
-			// 同一个原因、同一个仓名的并成一行、带行数：几百行因同一个仓名没进时，一眼看得到是哪几个名字（其余逐行列）
-			const lines = [], groups = new Map();
-			for (const row of problems) {
-				const reason = reasons[row.reason] || row.reason;
-				if (!row.value) { lines.push(`${row.row}: ${reason}`); continue; }
-				const key = `${reason}: ${row.value}`;
-				groups.set(key, (groups.get(key) || 0) + 1);
-			}
-			const listed = [...[...groups].map(([key, count]) => `${key} (${t("stock.count.rows")}: ${p.number(count)})`), ...lines];
 			frappe.msgprint({
 				title: t("stock.count.importTitle"),
 				indicator: "orange",
-				message: t("stock.count.importSkipped", problems.length) + "<br>" + listed.slice(0, 20).map(p.escape).join("<br>"),
+				message: t("stock.count.importSkipped", problems.length) + "<br>"
+					+ problems.slice(0, 20).map((row) =>
+						`${p.escape(row.row)}: ${p.escape(reasons[row.reason] || row.reason)}${row.value ? `: ${p.escape(row.value)}` : ""}`
+					).join("<br>"),
 			});
 		}
 

@@ -36,6 +36,7 @@ A required account is not set,A required account is not set
 "A similar customer already exists in the account set. Choose it, or confirm this is a new customer","A similar customer already exists in the account set. Choose it, or confirm this is a new customer"
 "A similar supplier already exists in Express. Choose it, or confirm this is a new supplier","A similar supplier already exists in Express. Choose it, or confirm this is a new supplier"
 "A similar supplier already exists in the account set. Choose it, or confirm this is a new supplier","A similar supplier already exists in the account set. Choose it, or confirm this is a new supplier"
+A stock count from an uploaded sheet does not adjust stock,A stock count from an uploaded sheet does not adjust stock
 A stock count needs a name,A stock count needs a name
 A stock entry needs at least one line,A stock entry needs at least one line
 A stored source file must carry its hash,A stored source file must carry its hash
@@ -1907,6 +1908,7 @@ This status change is not allowed,This status change is not allowed
 This stock count already has an adjustment,This stock count already has an adjustment
 This stock count is already posted,This stock count is already posted
 This stock count is closed,This stock count is closed
+This stock count was made from an uploaded sheet,This stock count was made from an uploaded sheet
 This stock entry comes from a stock count sent to Express. It cannot be voided on its own,This stock entry comes from a stock count sent to Express. It cannot be voided on its own
 This stock entry comes from a stock count. It cannot be voided on its own,This stock entry comes from a stock count. It cannot be voided on its own
 This stock position already has stock movements; use a stock adjustment,This stock position already has stock movements; use a stock adjustment

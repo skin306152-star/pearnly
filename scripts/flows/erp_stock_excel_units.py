@@ -5,7 +5,7 @@
 - 盘点：按页面「上传导入」开一份这个仓的盘点（建盘点时带表，`api_create_stock_count` + `file_url`），表里只有车架号与实盘两列：
   第一台 1、第二台 0、一个系统里没有的号 1 → 第一台逐台记上、第二台不记、没有的号逐行报「该台不存在」（不当场建台）；
   （11-05：原来先开空盘点再调 `api_stock_count_import` 往里传、再传一次验不重记；那个接口页面不调，已删，流程改走页面同一条路）
-- 盘点模板（这份盘点的表）：这件商品一台一行、带车架号，第一台实盘 1。
+- 盘点模板（这份盘点的表）：表里写到的两台各一行、带车架号，第一台实盘 1；表里没写的第三台不算这份盘点的（12-31：上传的表就是账本）。
 跑完公司类型还原成普通（同 erp_stock_in_units.py）。
 """
 from __future__ import annotations
@@ -113,8 +113,9 @@ print(json.dumps({{"units": units, "entries": entries, "kind": kind, "heads": he
          and first.get("secondary_no") == params["engine"] and first.get("color") == "แดง" and book == 3},
         {"case": "one import record for the first unit only, and no unit was made for the unknown number",
          "seen": got["entries"], "ok": [(e["serial"], e["source"]) for e in got["entries"]] == [(first.get("name"), "Import")]},
-        {"case": "the count template lists each unit with its chassis number, the first counted", "seen": got["template"],
-         "ok": got["kind"] == "vehicle" and sorted(r["serial_no"] for r in got["template"]) == sorted(params["vins"])
+        {"case": "the count template lists the two units the sheet has, the first counted; the third, only in our stock, is not part of it",
+         "seen": got["template"],
+         "ok": got["kind"] == "vehicle" and sorted(r["serial_no"] for r in got["template"]) == sorted(params["vins"][:2])
          and {r["serial_no"]: r["counted"] for r in got["template"]}.get(params["vins"][0]) == 1},
         {"case": "the template headings for the unit columns are translated words, not text keys", "seen": got["heads"],
          # 14 列：品名后多「分类」「特性/颜色」两列（岳父 11-01）

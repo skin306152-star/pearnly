@@ -36,6 +36,7 @@ A required account is not set,ยังไม่ได้ตั้งรหั�
 "A similar customer already exists in the account set. Choose it, or confirm this is a new customer",มีลูกค้าที่คล้ายกันอยู่ในชุดบัญชีแล้ว กรุณาเลือกรายนั้น หรือยืนยันว่าเป็นลูกค้าใหม่
 "A similar supplier already exists in Express. Choose it, or confirm this is a new supplier",มีผู้จำหน่ายที่คล้ายกันอยู่ใน Express แล้ว กรุณาเลือกรายนั้น หรือยืนยันว่าเป็นผู้จำหน่ายใหม่
 "A similar supplier already exists in the account set. Choose it, or confirm this is a new supplier",มีผู้จำหน่ายที่คล้ายกันอยู่ในชุดบัญชีแล้ว กรุณาเลือกรายนั้น หรือยืนยันว่าเป็นผู้จำหน่ายใหม่
+A stock count from an uploaded sheet does not adjust stock,การตรวจนับจากไฟล์ที่อัปโหลดไม่ปรับสต๊อก
 A stock count needs a name,กรุณากรอกชื่อเอกสารตรวจนับ
 A stock entry needs at least one line,เอกสารรับ-จ่ายสินค้าต้องมีรายการอย่างน้อย 1 รายการ
 A stored source file must carry its hash,ไฟล์ที่เก็บต้องมีค่าแฮช
@@ -1907,6 +1908,7 @@ This status change is not allowed,ไม่อนุญาตให้เปล�
 This stock count already has an adjustment,การตรวจนับนี้มีใบปรับปรุงสินค้าแล้ว
 This stock count is already posted,เอกสารตรวจนับนี้ลงบัญชีแล้ว
 This stock count is closed,การตรวจนับนี้ปิดแล้ว
+This stock count was made from an uploaded sheet,การตรวจนับนี้สร้างจากไฟล์ที่อัปโหลด
 This stock entry comes from a stock count sent to Express. It cannot be voided on its own,รายการนี้สร้างจากการตรวจนับที่ส่งเข้า Express แล้ว ยกเลิกแยกไม่ได้
 This stock entry comes from a stock count. It cannot be voided on its own,รายการนี้สร้างจากการตรวจนับ ยกเลิกแยกไม่ได้
 This stock position already has stock movements; use a stock adjustment,สินค้านี้ในตำแหน่งจัดเก็บนี้มีรายการรับ-จ่ายแล้ว กรุณาใช้การปรับปรุงสต็อก

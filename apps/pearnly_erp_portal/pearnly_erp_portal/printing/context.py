@@ -472,7 +472,7 @@ def _count(doc) -> dict:
     wanted = frappe.form_dict or {}
     mode = contracts.count_mode(doc.status, wanted.get("mode") or "", guard.has("stock.manage"))
     items = frappe.get_all(COUNT_ITEM, filters={"count": doc.name},  # bounded: 这一张盘点单的品项
-                           fields=["name", "product", "code", "product_name", "unit", "warehouse", "book_qty", "counted",
+                           fields=["name", "product", "code", "product_name", "unit", "warehouse", "sheet_warehouse", "book_qty", "counted",
                                    "counted_qty", "difference"], order_by="code asc, creation asc",
                            limit_page_length=0)
     specs = _products(item.product for item in items)
@@ -489,18 +489,22 @@ def _count(doc) -> dict:
         "ERP Warehouse Location", filters={"parent": ["in", sorted(places) or [""]], "parenttype": "ERP Warehouse"},
         fields=["parent", "location_name", "description"], limit_page_length=0) if row.description}
     rows = []
+    # 上传来的盘点：仓名照表里写的；表里只有一个就印在单头，有几个就印在各行仓位前面
+    named = sorted({item.sheet_warehouse for item in items if item.sheet_warehouse}) if doc.get("from_sheet") else []
     for item in items:
         spots = found.get(item.name) or {}
         row = {"code": item.code or "", "name": item.product_name or "",
                "spec": (specs.get(item.product) or {}).get("spec") or "", "unit": item.unit or "",
                "location": " / ".join(" · ".join(part for part in (spot, notes.get((store, spot))) if part)
                                       for store, spot in spots)}
+        if len(named) > 1 and item.sheet_warehouse:
+            row["location"] = " · ".join(filter(None, (item.sheet_warehouse, row["location"])))
         if mode in ("result", "check"):
             row.update(book=contracts.qty(item.book_qty), counted=contracts.qty(item.counted_qty) if item.counted else "",
                        difference=contracts.qty(item.difference) if item.counted else "")
         rows.append(row)
     ctx = _base("count", doc, company, doc.name, doc.posted_at or doc.closed_at or doc.creation, doc.notes, False)
-    warehouse = _warehouse(doc.warehouse)
+    warehouse = (named[0] if len(named) == 1 else "") if doc.get("from_sheet") else _warehouse(doc.warehouse)
     ctx.update(lang=_lang(), mode=mode, title={"sheet": "count_sheet", "check": "count_check"}.get(mode, "count_result"),
                pages=contracts.pages(rows, contracts.COUNT_ROWS_PER_PAGE), warehouse=warehouse,
                count_title=doc.title or "", item_total=len(rows),

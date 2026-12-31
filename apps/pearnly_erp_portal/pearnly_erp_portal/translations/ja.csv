@@ -36,6 +36,7 @@ A required account is not set,必要な勘定科目が設定されていませ�
 "A similar customer already exists in the account set. Choose it, or confirm this is a new customer",会計データに似た得意先があります。それを選ぶか、新しい得意先であることを確認してください
 "A similar supplier already exists in Express. Choose it, or confirm this is a new supplier",Express に似た仕入先があります。それを選ぶか、新しい仕入先であることを確認してください
 "A similar supplier already exists in the account set. Choose it, or confirm this is a new supplier",会計データに似た仕入先があります。それを選ぶか、新しい仕入先であることを確認してください
+A stock count from an uploaded sheet does not adjust stock,アップロードした棚卸では在庫を調整しません
 A stock count needs a name,棚卸には名前が必要です
 A stock entry needs at least one line,入出庫伝票には少なくとも1行必要です
 A stored source file must carry its hash,保存したファイルにはハッシュが必要です
@@ -1907,6 +1908,7 @@ This status change is not allowed,このステータス変更は許可されて�
 This stock count already has an adjustment,この棚卸には調整伝票があります
 This stock count is already posted,この棚卸はすでに計上済みです
 This stock count is closed,この棚卸は終了しています
+This stock count was made from an uploaded sheet,この棚卸はアップロードしたファイルから作成されています
 This stock entry comes from a stock count sent to Express. It cannot be voided on its own,この入出庫は Express に送った棚卸から作られたため、単独で取り消せません
 This stock entry comes from a stock count. It cannot be voided on its own,この入出庫は棚卸から作られたため、単独で取り消せません
 This stock position already has stock movements; use a stock adjustment,この保管場所の商品には入出庫履歴があります。在庫調整を使用してください

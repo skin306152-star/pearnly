@@ -396,7 +396,6 @@ COUNT_COLUMNS = (
     ("warehouse_name", "stock.col.warehouse"),
     ("actual_positions", "stock.workbench.actualPositions"),
     ("book_qty", "stock.count.book"),
-    ("sheet_qty", "stock.count.sheetBook"),
     ("counted_qty", "stock.count.counted"),
     ("difference", "stock.count.difference"),
     ("status", "stock.col.status"),
@@ -587,9 +586,7 @@ def _count_workbook(task, items, entries, blind=False) -> bytes:
     if any("difference_value" in row for row in items) and not blind:
         columns.insert(-1, ("difference_value", "stock.count.differenceValue"))
     if blind:
-        columns = [column for column in columns if column[0] not in ("book_qty", "sheet_qty", "difference")]
-    elif all(row.get("sheet_qty") is None for row in items):
-        columns = [column for column in columns if column[0] != "sheet_qty"]  # 不是上传来的盘点没有这一列
+        columns = [column for column in columns if column[0] not in ("book_qty", "difference")]
     danger = Font(color=COUNT_DANGER_COLOR)
     summary_columns = {field: index for index, (field, _key) in enumerate(columns, start=1)}
     detail_columns = {field: index for index, (field, _key) in enumerate(COUNT_DETAIL_COLUMNS, start=1)}
@@ -605,7 +602,7 @@ def _count_workbook(task, items, entries, blind=False) -> bytes:
             if field == "status":
                 line.append(_label(_count_status_key(row)))
             elif field == "warehouse_name":
-                line.append(warehouses.get(row.get("warehouse"), row.get("warehouse")))
+                line.append(row.get("warehouse_name") if task.get("from_sheet") else warehouses.get(row.get("warehouse"), row.get("warehouse")))
             else:
                 value = row.get(field)
                 line.append("" if value is None else value)
@@ -623,7 +620,7 @@ def _count_workbook(task, items, entries, blind=False) -> bytes:
                 line.append(_label("stock.count.entryVoided" if row.get("voided")
                                    else "stock.count.entryLive"))
             elif field == "warehouse_name":
-                line.append(warehouses.get(row.get("warehouse"), row.get("warehouse")))
+                line.append(row.get("warehouse_name") if task.get("from_sheet") else warehouses.get(row.get("warehouse"), row.get("warehouse")))
             elif field == "counted_at":
                 line.append(_count_datetime(row.get(field)))
             elif field in ("category", "attribute"):

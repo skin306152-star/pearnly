@@ -78,20 +78,8 @@ def current_balance(product: str, warehouse: str) -> contracts.Balance:
     name = contracts.position_name("BAL", product, warehouse)
     if not frappe.db.exists(BALANCE, name):
         return contracts.ZERO_BALANCE
-    return _balance_of(frappe.db.get_value(BALANCE, name, ["qty_on_hand", "value", "unit_cost", "cost_known"], as_dict=True))
-
-
-def current_balances(places) -> dict:
-    """一批 ``(物料, 仓)`` 的 :func:`current_balance`（盘点表导入，一段几百行）：加锁读，拿到的是当前值。没有结存的不在里面。"""
-    named = {contracts.position_name("BAL", *place): place for place in places}
-    if not named:
-        return {}
-    return {named[row.name]: _balance_of(row) for row in frappe.db.sql(
-        "select name, qty_on_hand, value, unit_cost, cost_known from `tabERP Stock Balance` where name in %s for update",
-        (tuple(sorted(named)),), as_dict=True) if row.name in named}
-
-
-def _balance_of(row) -> contracts.Balance:
+    row = frappe.db.get_value(BALANCE, name,
+                              ["qty_on_hand", "value", "unit_cost", "cost_known"], as_dict=True)
     if not row["cost_known"]:
         return contracts.Balance(qty=contracts.d(row["qty_on_hand"]), value=None, unit=None)
     return contracts.Balance(qty=contracts.d(row["qty_on_hand"]), value=contracts.q2(row["value"]),

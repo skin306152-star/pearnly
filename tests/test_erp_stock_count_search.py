@@ -39,7 +39,7 @@ class StockCountSearch(unittest.TestCase):
             seen.update(doctype=doctype, where=where, values=values, text=text, order=order, columns=columns, **options)
             return list(answer)
 
-        task = types.SimpleNamespace(name="STC-1", warehouse="WH-1")
+        task = frappe_dict(name="STC-1", warehouse="WH-1")
         with mock.patch.object(count.guard, "require"), mock.patch.object(count, "_get", return_value=task), \
                 mock.patch.object(count, "count_company", return_value="CO-1"), \
                 mock.patch.object(count.link_search, "listed", listed):
@@ -55,6 +55,28 @@ class StockCountSearch(unittest.TestCase):
         self.assertIn("express_company = %(company)s", seen["where"][0])
         self.assertIn("tabERP Stock Count Item", seen["order"][0])  # 同样像的：这份盘点的、这个仓在库的先列
         self.assertIn("qty_on_hand > 0", seen["order"][1])
+
+    def test_a_count_from_a_sheet_is_searched_by_what_the_sheet_says(self):
+        from pearnly_erp_portal.inventory import count
+
+        rows = [frappe_dict(product="PRD-1", product_name="Their seal", code="T-1", barcode="", sheet_warehouse="WH-001"),
+                frappe_dict(product="PRD-1", product_name="Their seal", code="T-1", barcode="", sheet_warehouse="Shed 2"),
+                frappe_dict(product="PRD-2", product_name="Pump", code="T-2", barcode="", sheet_warehouse="WH-001")]
+
+        def specs(found, searchable):
+            for row in found:
+                row.update(search_values=[], unit_barcodes=["BOX-2"] if row.product == "PRD-2" else [], category="", attribute="")
+
+        def names(typed):
+            with mock.patch.object(count.frappe, "get_all", return_value=[frappe_dict(**row) for row in rows]), \
+                    mock.patch.object(count, "_with_specs", specs):
+                return [row.name for row in count._sheet_products("STC-1", typed)]
+
+        self.assertEqual(names(""), ["PRD-1", "PRD-2"])
+        self.assertEqual(names("their seal"), ["PRD-1"])
+        self.assertEqual(names("T-2"), ["PRD-2"])
+        self.assertEqual(names("BOX-2"), ["PRD-2"])
+        self.assertEqual(names("nothing like it"), [])
 
     def test_nothing_typed_lists_this_count_and_the_stock_here(self):
         seen, _rows = self._entry_query("")

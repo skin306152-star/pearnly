@@ -12,11 +12,11 @@
   "barcode",
   "unit",
   "warehouse",
+  "sheet_warehouse",
+  "sheet_units",
   "row_origin",
   "column_break_qty",
   "book_qty",
-  "sheet_qty",
-  "sheet_set",
   "counted",
   "counted_qty",
   "difference",
@@ -49,6 +49,7 @@
    "fieldtype": "Data",
    "label": "Product name",
    "fetch_from": "product.product_name",
+   "fetch_if_empty": 1,
    "read_only": 1,
    "in_list_view": 1
   },
@@ -78,6 +79,19 @@
    "reqd": 1
   },
   {
+   "fieldname": "sheet_warehouse",
+   "fieldtype": "Data",
+   "label": "Warehouse",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sheet_units",
+   "fieldtype": "Long Text",
+   "hidden": 1,
+   "label": "Serial No",
+   "read_only": 1
+  },
+  {
    "fieldname": "location",
    "fieldtype": "Data",
    "label": "Location",
@@ -94,21 +108,6 @@
    "precision": "3",
    "read_only": 1,
    "in_list_view": 1
-  },
-  {
-   "fieldname": "sheet_qty",
-   "fieldtype": "Float",
-   "label": "Book quantity in the sheet",
-   "precision": "3",
-   "read_only": 1
-  },
-  {
-   "default": "0",
-   "fieldname": "sheet_set",
-   "fieldtype": "Check",
-   "hidden": 1,
-   "label": "Sheet Set",
-   "read_only": 1
   },
   {
    "fieldname": "counted",
@@ -203,5 +202,5 @@
    "export": 1
   }
  ],
- "modified": "2026-12-31 12:30:00.000000"
+ "modified": "2026-12-31 14:00:00.000000"
 }

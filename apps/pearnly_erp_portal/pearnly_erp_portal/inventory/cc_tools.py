@@ -68,7 +68,7 @@ def stocktake_list(tool_input) -> str:
             return _json(rows)
         total = _call(counts.count_total, status=status)
     found = rows.get("result") or []
-    keep = ("name", "title", "status", "warehouse_name", "item_total", "counted_total", "difference_total", "creation",
+    keep = ("name", "title", "status", "from_sheet", "warehouse_name", "item_total", "counted_total", "difference_total", "creation",
             "closed_at")
     return _json({"total": total.get("result"), "counts": [{k: row.get(k) for k in keep} for row in found],
                   "next_offset": offset + len(found) if len(found) == limit else None})
@@ -89,7 +89,7 @@ def stocktake_report(tool_input) -> str:
             for r in items[:ROWS_SHOWN]]
     head = data.get("task") or {}
     return _json({"count": count, "title": head.get("title"), "status": head.get("status"),
-                  "warehouse": head.get("warehouse_name"), "items_total": head.get("item_total"),
+                  "from_sheet": head.get("from_sheet"), "warehouse": head.get("warehouse_name"), "items_total": head.get("item_total"),
                   "counted_total": head.get("counted_total"), "difference_total": head.get("difference_total"),
                   "adjustment": head.get("adjustment_no") or head.get("adjustment"),
                   "stock_changed": data.get("conflicts") or [], "listed": len(items), "items": rows})
@@ -122,13 +122,19 @@ def stocktake_count(tool_input) -> str:
         return _json({"status": "not_saved", "reason": "several products have this code: ask the user which one",
                       "candidates": found["candidates"]})
     product = (found.get("product") or {}).get("name")
+    item = str(tool_input.get("row") or "") or None
+    places = [{"row": row["name"], "warehouse": row.get("warehouse_name") or "", "unit": row.get("unit") or "", "book_qty": row.get("book_qty")} for row in found.get("rows") or ()]
+    if found.get("from_sheet") and len(places) > 1 and item not in [place["row"] for place in places]:
+        # 上传的表里分几个仓名写的同一件货：交回各行让用户选
+        return _json({"status": "not_saved", "reason": "the sheet lists this product in several places: ask the user which one, then "
+                                                       "call again with its row", "places": places})
     if tool_input.get("recount"):
-        cleared = _call(counts.recount_product, count=count, product=product)
+        cleared = _call(counts.recount_product, count=count, product=product, item=item)
         if cleared.get("status") == "not_saved" or tool_input.get("qty") is None:
             return _json(cleared)
     if tool_input.get("qty") is None:
         return _json({"status": "not_saved", "reason": "qty is required."})
-    return _json(_call(counts.add_entry, count=count, qty=tool_input.get("qty"), product=product,
+    return _json(_call(counts.add_entry, count=count, qty=tool_input.get("qty"), item=item if found.get("from_sheet") else None, product=product,
                        warehouse=str(tool_input.get("warehouse") or "") or None,
                        location=str(tool_input.get("location") or "") or None,
                        request_id=f"cc:{uuid.uuid4().hex}"))  # 来源照页面录入（Desk）：记数来源只有 Desk / LINE / Import
@@ -268,7 +274,8 @@ COMPANY_PROP = {"type": "string", "description": "Only when the stock count is f
 TOOLS = [
     {"name": "erp_stocktake_list", "label": "Listed stock counts",
      "description": "The company's stock counts (stocktakes), newest first: name, title, status (Active = counting, Closed = "
-                    "finished with differences not adjusted yet, Posted = finished and adjusted), warehouse and totals. "
+                    "finished with differences not adjusted yet, Posted = finished and adjusted), warehouse and totals. from_sheet = 1: "
+                    "made from an uploaded sheet, compared with that sheet only and never adjusted into stock. "
                     f"Up to {LIST_MAX} per call; pass next_offset as offset for the next page.",
      "input_schema": {"type": "object", "properties": {
          "status": {"type": "string", "enum": ["Active", "Closed", "Posted"]},
@@ -294,16 +301,17 @@ TOOLS = [
      "description": "Record a counted quantity for a product by code or barcode, like scanning on the page: entries for "
                     "the same product add up. Warehouse defaults to the product's book warehouse; give it when it was "
                     "found in another warehouse, and location (the shelf) when the user says where it was found. recount true voids that product's earlier counts first and then "
-                    "records qty.",
+                    "records qty. For a count with from_sheet = 1 the answer may list places: the sheet has this product on several "
+                    "lines; ask the user which one and call again with row.",
      "input_schema": {"type": "object", "properties": {
          "count": {"type": "string"}, "code": {"type": "string"}, "qty": {"type": "number", "minimum": 0},
-         "warehouse": {"type": "string"}, "location": {"type": "string"}, "recount": {"type": "boolean"}},
+         "warehouse": {"type": "string"}, "location": {"type": "string"}, "recount": {"type": "boolean"}, "row": {"type": "string"}},
          "required": ["count", "code"]},
      "handler": "pearnly_erp_portal.inventory.cc_tools.stocktake_count"},
     {"name": "erp_stocktake_close", "label": "Finished a stock count",
      "description": "Finish a stock count: the counts are locked and the differences worked out; stock does not change "
                     "yet. Only when the user says counting is done; the user sees Allow / Deny first. Then make the "
-                    "adjustment with erp_stocktake_adjust if the user wants the stock corrected.",
+                    "adjustment with erp_stocktake_adjust if the user wants the stock corrected (not for a count with from_sheet = 1).",
      "input_schema": {"type": "object", "properties": {"count": {"type": "string"}}, "required": ["count"]},
      "approval": True,
      "ask": "Finish this stock count?",

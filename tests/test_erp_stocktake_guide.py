@@ -86,7 +86,11 @@ COUNTS = [{"name": "SC1", "title": "Shelf A", "status": "Active", "warehouse_nam
 PRODUCTS = {"P1": ("Apple", "A01"), "P2": ("Banana", "B01")}
 
 
-def _list_counts(*, status=None, q=None, limit=50, start=0, sort_by=None, sort_order=None):
+ADJUSTABLE = []
+
+
+def _list_counts(*, status=None, q=None, limit=50, start=0, sort_by=None, sort_order=None, adjustable=False):
+    ADJUSTABLE.append(adjustable)
     STATE.setdefault("listed", []).append((q, limit, start))
     rows = [dict(row) for row in STATE["counts"] if not status or row["status"] == status]
     return rows[start:start + limit]
@@ -132,8 +136,8 @@ def _create(*, title, warehouse=None, notes=None, snapshot=True):
 
 
 _module("pearnly_erp_portal.inventory.count", list_counts=_list_counts, get_count=_get_count, lookup_count=_lookup,
-        search_count_products=_search, add_entry=_add_entry, review_count=_review, create_count=_create,
-        recount_product=lambda *, count, product: STATE["recounts"].append((count, product)),
+        search_count_products=_search, by_place=lambda count, options: options, picked=lambda count, code: (code, None, ""), add_entry=_add_entry, review_count=_review, create_count=_create,
+        recount_product=lambda *, count, product, item=None: STATE["recounts"].append((count, product)),
         close_count=lambda name, review_token=None: STATE["closed"].append((name, review_token)) or {"status": "Closed"},
         create_product_here=lambda *, count, code, product_name, **extra: STATE["new_products"].append(
             (count, code, product_name, extra)) or ({"name": "P1", "created": False} if code == "A01" else {"name": "P7", "created": True}),
@@ -356,6 +360,7 @@ class CloseAdjustDelete(Base):
         found = run.answer(name, {"count": "SC2"})
         done = run.confirm(name, found["version"])
         self.assertEqual((STATE["adjusted"], done["result"]["docnum"]), (["SC2"], "ADJ-0001"))
+        self.assertTrue(ADJUSTABLE[-1])  # 上传来的盘点不调整库存，不列
 
     def test_delete_offers_active_counts_only(self):
         name, found = self.walk({"action": "delete"})

@@ -65,7 +65,8 @@
 			// 按台管理的商品：这个仓在库的每一台、盘到了没有（一台一条，数量固定 1）
 			{ fieldtype: "HTML", fieldname: "units", hidden: 1 },
 			{ fieldtype: "Autocomplete", fieldname: "location", label: w("actualLocation"),
-				get_query: p.location_query(() => d?.get_value("warehouse")) },
+				// 上传来的盘点不挂系统的仓，仓位是自由文字
+				get_query: p.location_query(() => lookup?.from_sheet ? "" : d?.get_value("warehouse")) },
 			{ fieldtype: "Float", fieldname: "qty", label: w("entryQty"), precision: 3, reqd: 1 },
 			{ fieldtype: "Small Text", fieldname: "note", label: t("stock.count.note") },
 			{ fieldtype: "Section Break", fieldname: "photo_section", hidden: 1 },
@@ -179,7 +180,7 @@
 			d.set_df_property("recorded", "hidden", records.length ? 0 : 1);
 			if (!records.length) return;
 			const text = records.slice(0, 5)
-				.map(record => `${record.counted_by} · ${record.warehouse_name} / ${record.location || t("stock.count.blank")} · `
+				.map(record => `${record.counted_by} · ${record.warehouse_name ? `${record.warehouse_name} / ` : ""}${record.location || t("stock.count.blank")} · `
 					+ p.number(record.qty))
 				.join("；");
 			host.$wrapper.append($("<p class='text-muted small'>").text(`${w("recorded")} ${text}`));
@@ -272,6 +273,12 @@
 		async function choose_source() {
 			if (!lookup || !selected) return;
 			const source = lookup.rows.find(r => r.name === d.get_value("source_row"));
+			// 上传来的盘点：品名、编码、单位照表里这一行写的（账面是按表里的单位算的）
+			if (lookup.from_sheet && source) {
+				await d.set_value("product_name", source.product_name || "");
+				await d.set_value("product_code", source.code || "");
+				await d.set_value("unit", source.unit || "");
+			}
 			// 实际仓库是官方 Link，值是仓库编号（显示名由框架按标题取）；写成名称时实际仓位按它取选项会报「未找到仓库」（11-02 真机）
 			await d.set_value("warehouse", entry?.warehouse || source?.warehouse || lookup.warehouse);
 			// 实际仓位：账面只到仓库，没有账面仓位可带；改已录的记录带那条记录自己的
@@ -335,18 +342,23 @@
 					// 按台管理的商品要扫这一台自己的号（车架号 / 设备号），扫商品码认不出是哪一台。说清是哪件商品；
 					// 这个仓一台都没登记时也照实说（10-28 polymer：商品勾了按台管理、一台没登记，人只看到扫不出东西）。
 					miss([lookup.product?.product_name, __("Count products tracked by unit one unit at a time"),
-						lookup.units?.length ? "" : __("No units of this product are registered in this warehouse")].filter(Boolean).join(" · "));
+						lookup.units?.length || lookup.from_sheet ? "" : __("No units of this product are registered in this warehouse")].filter(Boolean).join(" · "));
 					rescan(code);
 					if (code) p.scan_result_sound(false);
 					return;
 				}
 				selected = lookup.product;
 				request_id = crypto.randomUUID();
-				d.set_df_property("source_row", "options", lookup.rows.map(r => ({
-					value: r.name, label: `${r.warehouse_name} · ${p.number(r.book_qty)} ${r.unit || ""}`,
-				})));
+				// 上传的表里分几个仓名写的同一件货：没点名哪一行就空着让人选，不替人挑
+				const ask = Boolean(lookup.from_sheet) && lookup.rows.length > 1 && !row;
+				d.set_df_property("source_row", "reqd", ask ? 1 : 0);
+				d.set_df_property("source_row", "options", [...(ask ? [{ value: "", label: "" }] : []), ...lookup.rows.map(r => ({
+					value: r.name, label: [r.warehouse_name, `${p.number(r.book_qty)} ${r.unit || ""}`.trim()].filter(Boolean).join(" · "),
+				}))]);
 				d.set_df_property("source_row", "hidden", !lookup.rows.length);
-				await d.set_value("source_row", row?.name || lookup.rows[0]?.name || "");
+				// 上传来的盘点：放哪以表为准，不选系统的仓（用户 12-31）
+				d.set_df_property("warehouse", "hidden", lookup.from_sheet ? 1 : 0);
+				await d.set_value("source_row", row?.name || (ask ? "" : lookup.rows[0]?.name) || "");
 				await show_product(selected);
 				await d.set_value("unit", selected.base_unit || selected.unit || "");
 				await choose_source();
