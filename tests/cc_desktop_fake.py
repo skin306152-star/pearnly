@@ -343,6 +343,8 @@ class _DBApi:
             found = [row for row in rows if row.get("name") == values[0]]
             if "status = 'requested'" in text:
                 found = [row for row in found if row.get("status") == "requested"]
+        elif "WHERE request_key = %s LOCK IN SHARE MODE" in text:
+            found = [row for row in rows if row.get("request_key") == values[0]]
         elif "WHERE device_digest = %s" in text:
             found = [row for row in rows if row.get("device_digest") == values[0]]
         elif "lease_device = %s AND status = 'leased'" in text:
