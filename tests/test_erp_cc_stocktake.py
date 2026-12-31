@@ -216,6 +216,18 @@ class Behaviour(unittest.TestCase):
         out = run("stocktake_count", count="SC-1", code="B")
         self.assertEqual((out["status"], [c[0] for c in CALLS]), ("not_saved", ["lookup_count"]))
 
+    def test_a_recount_that_cannot_be_recorded_voids_nothing(self):
+        count.UNIT_BY_UNIT, sys.modules["frappe"]._ = "one unit at a time", str
+        for found, said in (({"track_serial": True}, "one unit at a time"),
+                            ({"from_sheet": True, "rows": [{"name": "R1", "warehouse_name": "A"}, {"name": "R2", "warehouse_name": "B"}]}, "several places")):
+            CALLS.clear()
+            count.lookup_count = _record("lookup_count", {"product": {"name": "P-B"}, "rows": [], **found})
+            out = run("stocktake_count", count="SC-1", code="B", qty=4, recount=True)
+            self.assertEqual((out["status"], [call[0] for call in CALLS]), ("not_saved", ["lookup_count"]))
+            self.assertIn(said, out["reason"])
+        out = run("stocktake_count", count="SC-1", code="B", qty=4, row="R2")
+        self.assertEqual([call[0] for call in CALLS][-1], "add_entry")
+
     def test_unknown_and_shared_codes_come_back_as_reasons(self):
         count.lookup_count = _record("lookup_count", {"not_found": True})
         self.assertIn("not_found", run("stocktake_count", count="SC-1", code="Z", qty=1)["reason"])

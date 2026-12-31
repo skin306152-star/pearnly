@@ -121,6 +121,9 @@ def stocktake_count(tool_input) -> str:
     if found.get("candidates"):
         return _json({"status": "not_saved", "reason": "several products have this code: ask the user which one",
                       "candidates": found["candidates"]})
+    if found.get("track_serial"):
+        # 按台的要在盘点页逐台扫；先说清，不能先把已盘的作废了再记不进去
+        return _json({"status": "not_saved", "reason": frappe._(counts.UNIT_BY_UNIT)})
     product = (found.get("product") or {}).get("name")
     item = str(tool_input.get("row") or "") or None
     places = [{"row": row["name"], "warehouse": row.get("warehouse_name") or "", "unit": row.get("unit") or "", "book_qty": row.get("book_qty")} for row in found.get("rows") or ()]
