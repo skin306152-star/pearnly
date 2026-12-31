@@ -660,6 +660,8 @@ cowork_push_company_tier = ["pearnly_cowork.companies.automation.tier_for_push"]
 # （`access.own_company`）；ocr / push / assistant 不导入 companies，取不到用工作空间的。
 cowork_own_company = ["pearnly_cowork.companies.tasks.own_identity"]
 cowork_reported_tax = ["pearnly_cowork.companies.tasks.reported_tax"]
+# 「剩下的那本」（D-222）：公司用的是另一本、那本不在了，选账套的地方不替人选上它（`connections.left_over`）；connections 不导入 companies。
+cowork_left_over_books = ["pearnly_cowork.companies.left_over.keys"]
 cowork_push_day_books = ["pearnly_cowork.companies.automation.day_books"]
 # 账套记忆定的科目、现 / 赊、对方档要最近连续 3 张有证据的同值：凭记忆推出去的单在合格回读里覆盖、整张没被改才算
 # （审查处理 10-16；10-17 推广到现 / 赊与对方档）。

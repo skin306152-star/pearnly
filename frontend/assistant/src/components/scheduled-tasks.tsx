@@ -130,7 +130,7 @@ type Connection = { name: string; adapter: string; enabled: number | boolean; la
 // 池的状态（`companion.api.online`，ADR-021）：writers_known = 有能写的电脑（关着也算，能选、排队），computers = 池里有电脑
 type PoolState = { online?: boolean; writers_known?: boolean; needs_update?: boolean; computers?: boolean };
 type Snapshot = { connections: Record<string, Connection | null>; agent: PoolState | null };
-type Group = { value: string; label: string; items: Array<{ value: string; label: string }> };
+type Group = { value: string; label: string; items: Array<{ value: string; label: string; left_over?: boolean }> };
 // counts：文件夹（相对路径，"" 是根目录）里现有几份会被录入的文件，没数过就没有这个键；partial：数到上限；
 // table_counts：POS 导出（Excel / CSV）另数，只有推往 Express 的销售任务收它们
 type Root = { id: string; label: string; folders?: string[]; counts?: Record<string, number>; table_counts?: Record<string, number>; partial?: boolean };
@@ -700,6 +700,7 @@ function RuleDialog({ tr, rule, seed = null, onClose, onSaved }: {
   const [title, setTitle] = useState(rule?.title || "");
   const [groups, setGroups] = useState<Group[]>([]);
   const [catalogNote, setCatalogNote] = useState("");
+  const [lost, setLost] = useState(false);
   const [year, setYear] = useState("");
   const [accountSet, setAccountSet] = useState(rule?.account_set_key || seed?.account_set_key || "");
   // 从公司建（新建带了公司）或跟着公司走的旧任务：目标 ERP 与账套由公司定，表单只摆出来、不让再选（用户 10-20：选了公司又要选
@@ -766,16 +767,19 @@ function RuleDialog({ tr, rule, seed = null, onClose, onSaved }: {
         : err ? (tr(`intake.catalog.${err}`) === `intake.catalog.${err}` ? tr("intake.catalog.ERR_UNEXPECTED") : tr(`intake.catalog.${err}`))
         : !list.length ? tr("intake.catalog.ERR_ACCOUNT_SET_EMPTY") : "";
       setCatalogNote(text);
-      let found: { group: Group; item: Option } | null = null;
-      for (const k of [accountSet, remembered(connection.name), defaultKey(connection)]) {
+      let found: { group: Group; item: Group["items"][number] } | null = null;
+      // 原来的那本不在目录里、或剩下的是另一本（服务端 left_over）：不拿别的顶上，请人选（D-222）
+      const own = accountSet || remembered(connection.name);
+      for (const k of [own || defaultKey(connection)]) {
         for (const g of k ? list : []) {
           const item = g.items.find((row) => norm(row.value) === norm(k));
           if (item && !found) found = { group: g, item };
         }
       }
+      setLost(Boolean(own && list.length && !found));
       if (found) {
         setYear(found.group.value);
-        setAccountSet(found.item.value);
+        if (!found.item.left_over || norm(found.item.value) === norm(rule?.account_set_key || "")) setAccountSet(found.item.value);
       } else if (list.length === 1) setYear(list[0]!.value);
     };
     const read = () => getMethod<{ groups?: Group[]; status?: string; error_code?: string; collector_available?: boolean; revision?: number }>(CONN + "targets", { name: connection.name });
@@ -846,9 +850,9 @@ function RuleDialog({ tr, rule, seed = null, onClose, onSaved }: {
 
   const yearItems = groups.find((g) => g.value === year)?.items ?? [];
   useEffect(() => {
-    if (yearItems.length === 1 && !yearItems.some((i) => i.value === accountSet)) setAccountSet(yearItems[0]!.value);
+    if (yearItems.length === 1 && !lost && !yearItems[0]!.left_over && !yearItems.some((i) => i.value === accountSet)) setAccountSet(yearItems[0]!.value);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [year, groups]);
+  }, [year, groups, lost]);
 
   const purchase = direction === "purchase";
   const stock = postingKind === "stock";

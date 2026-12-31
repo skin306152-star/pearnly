@@ -76,6 +76,8 @@ Q_REACHERS_OF = (f"SELECT account_key, device, writable FROM `tab{REACH}` WHERE 
                  f"AND state='ok'")
 Q_REGISTRATIONS_OF = (f"SELECT account_key, uid, content_key, last_writer_device, last_written_at FROM `tab{ACCOUNT_SET}` "
                       f"WHERE name IN %s")
+Q_WRITTEN = (f"SELECT account_key, label, uid, attributes_json, last_written_at FROM `tab{ACCOUNT_SET}` "
+             f"WHERE connection=%s AND last_written_at IS NOT NULL")
 Q_ENTERED_OF = f"SELECT account_key, attributes_json FROM `tab{ACCOUNT_SET}` WHERE name IN %s"
 Q_WRITABLE = (f"SELECT account_key, path, root, registry_row FROM `tab{REACH}` WHERE connection=%s AND device=%s "
               f"AND state='ok' AND writable=1")
@@ -248,6 +250,13 @@ def registrations_of(connection, account_keys):
         return {}
     names = tuple(registration_name(connection, key) for key in keys)
     return {row.account_key: row for row in _rows(Q_REGISTRATIONS_OF, (names,))}
+
+
+def written_books(connection) -> list:
+    """这条连接上写成过的账套（:func:`note_written`），连同此刻不在目录里的：``[{key, label, uid, attributes, at}]``。只读，
+    给「剩下的那本」判断用（`left_over`）。"""
+    return [{"key": row.account_key, "label": row.label, "uid": row.uid, "attributes": model.parse(row.attributes_json, {}) or {},
+             "at": row.last_written_at} for row in _rows(Q_WRITTEN, (connection,))] if connection else []
 
 
 def entered_of(connection, account_keys):

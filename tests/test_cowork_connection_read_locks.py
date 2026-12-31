@@ -96,6 +96,8 @@ class Db:
             return [Doc(role="Cowork Intake")]
         if any(table in query for table in ("FROM `tabUser`", "FROM `tabCowork Workspace`", "FROM `tabCowork Client`")):
             return [Doc(enabled=1)]
+        if "FROM `tabCowork Express Account Set`" in query and "last_written_at IS NOT NULL" in query:
+            return []  # 写成过的账套（`pool.written_books`，D-222）：普通读
         raise AssertionError(query)
 
 
@@ -126,6 +128,7 @@ frappe.__dict__.update(db=DB, throw=_throw, _=lambda text: text, get_doc=_get_do
                        session=types.SimpleNamespace(user=USER))
 # MR.ERP 选项视图用时再核（12-15，`connections.mrerp_warm`）：只碰缓存与队列，不加行锁；这里记下排了几次
 QUEUED = []
+frappe.get_hooks = lambda name: ()  # 「剩下的那本」的判断经钩子到 companies，这里没装
 frappe.cache = types.SimpleNamespace(get_value=lambda key: None, set_value=lambda *args, **kwargs: None)
 frappe.log_error = lambda *args, **kwargs: None
 frappe.enqueue = lambda method, **kwargs: QUEUED.append((method, kwargs))

@@ -130,22 +130,46 @@ class LineFlowTest(unittest.TestCase):
                          ("CON-M", "16:1", "sales", "credit"))
         self.assertIn("MR.ERP · A · Alpha · 2568 · intake.dir.sales · Credit", self.last()["text"])
 
-    def test_the_only_express_book_left_is_listed_when_the_company_chose_another_one(self):
-        """D-222：连接上只剩一本、这家今年选过的是另一本：列出来请人点，不直接选上。按带会计期间的目录判（选账套用的那份不带）。"""
-        left = {"source_id": "S:\\70EXP\\T9", "label": "T9", "attributes": {"company": "Alpha"}}
-        full = {**left, "attributes": {"company": "Alpha", "period_start": "2026-01-01", "period_end": "2026-12-31"}}
-        asked = []
-        for books, direct in ((["t9", "t8"], False), (["t9"], True), (None, True)):
-            with self.subTest(books=books), mock.patch.object(flow, "_account_rows", return_value=[left]), \
-                    mock.patch.object(flow, "_prefetch_account"), \
-                    mock.patch("pearnly_cowork.connections.service.account_set_facts", return_value={"account_sets": [full]}), \
-                    mock.patch.object(flow.frappe, "get_hooks", return_value=["test.day_books"]), \
-                    mock.patch.object(flow.frappe, "get_attr", return_value=lambda *args: asked.append(args) or books), \
-                    mock.patch.object(flow.frappe.utils, "nowdate", return_value="2026-12-29"):
-                payload = {"target": "express", "connection": "CON-X"}
-                self.assertEqual(flow._ask_account("U1", payload, "tok"), not direct)
-                self.assertEqual(payload.get("account_set_key"), left["source_id"] if direct else None)
-        self.assertEqual(asked[0][1], full)
+    def express_books(self, rows):
+        """目标换成 Express、目录是 ``rows``，走到选账套那一步。"""
+        for patch in (mock.patch.object(flow, "_connections", return_value={"express": EXPRESS}),
+                      mock.patch.object(flow, "_state", return_value=(True, "")),
+                      mock.patch("pearnly_cowork.connections.service.targets", side_effect=lambda name: {"account_sets": rows})):
+            patch.start()
+            self.addCleanup(patch.stop)
+        flow.start("U1", "tok")
+        self.tap("company.connect.expressLocal")
+
+    LEFT = {"source_id": r"c:\69exp\test", "label": "Test Co", "left_over": True,
+            "attributes": {"root_label": "69EXP", "company": "Test Co", "tax_id": "0105536082808", "writable": True}}
+
+    def test_the_only_express_book_left_is_listed_with_its_place_when_the_company_uses_another_one(self):
+        """D-222：连接上只剩一本、这家用的是另一本（``left_over``）：列出来带位置请人点，不直接选上；没有这个标记的照旧直接选上。"""
+        self.express_books([self.LEFT])
+        self.assertIn(r"1. 69EXP · Test Co · c:\69exp\test", self.last()["text"])
+        self.assertNotIn("account_set_key", flow.choices("U1"))
+        self.tap("1")
+        self.assertEqual(flow.choices("U1")["account_set_key"], self.LEFT["source_id"])
+        self.express_books([{key: value for key, value in self.LEFT.items() if key != "left_over"}])
+        self.assertEqual(flow.choices("U1")["account_set_key"], self.LEFT["source_id"])
+        self.assertTrue(self.last()["text"].startswith("Purchase or sales?"))
+
+    def test_typing_the_tax_id_does_not_take_the_book_left_when_the_company_uses_another_one(self):
+        """D-222 真机（12-31）：连接上还有别家的账套，打税号只对上剩下的那本：以前直接选上，单写进了另一本。"""
+        for typed in ("0105536082808", "test"):
+            with self.subTest(typed=typed):
+                self.express_books([*EXPRESS_BOOKS, self.LEFT])
+                self.assertTrue(self.search(typed))
+                self.assertNotIn("account_set_key", flow.choices("U1"))
+                self.assertIn(r"1. 69EXP · Test Co · c:\69exp\test", self.last()["text"])
+        self.tap("1")
+        payload = flow.choices("U1")
+        self.assertEqual((payload["account_set_key"], payload["account_label"]), (self.LEFT["source_id"], r"69EXP · Test Co · c:\69exp\test"))
+
+    def test_typing_the_tax_id_still_takes_the_only_match_without_asking(self):
+        self.express_books([*EXPRESS_BOOKS, {key: value for key, value in self.LEFT.items() if key != "left_over"}])
+        self.assertTrue(self.search("0105536082808"))
+        self.assertEqual(flow.choices("U1")["account_set_key"], self.LEFT["source_id"])
 
     def test_no_match_asks_again_and_words_outside_the_step_are_not_taken(self):
         self.assertFalse(self.search("2568"))  # 还没开始选

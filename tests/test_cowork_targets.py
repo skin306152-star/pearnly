@@ -403,6 +403,13 @@ class CatalogGroupTests(unittest.TestCase):
         items = catalog_groups.groups("express", rows)[0]["items"]
         self.assertEqual([item["label"] for item in items], ["68NLT (68nlt)", "68NLT (68nltb)"])
 
+    def test_the_book_left_keeps_its_mark_and_shows_its_place(self):
+        """D-222：公司用的是另一本、只剩这一本：选项带标记（页面不自动选上）和位置；别的不带。"""
+        rows = [{**express_row(r"C:\69EXP\TEST", "Test Co", "69EXP", 1), "left_over": True}, express_row(r"S:\68EXP\B", "B", "68EXP", 1)]
+        left, other = (group["items"][0] for group in catalog_groups.groups("express", rows))
+        self.assertEqual((left["label"], left["left_over"]), (r"Test Co · c:\69exp\test", True))
+        self.assertEqual((other["label"], "left_over" in other), ("B", False))
+
     def test_same_named_year_folders_show_the_distinguishing_path(self):
         a = express_row(r"S:\2563\EXP63\63A", "63A", "63EXP", 1)
         b = express_row(r"S:\2563\EXP63\63B", "63B", "63EXP", 1)

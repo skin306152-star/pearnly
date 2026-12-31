@@ -1076,6 +1076,7 @@ class IntakeChoiceTests(unittest.TestCase):
         search = types.ModuleType("pearnly_cowork.connections.account_search")
         search.usable = lambda adapter, rows: [r for r in rows if r.get("active", True)]
         search.label = lambda adapter, row: row["label"]
+        search.labels = lambda adapter, rows: [row["label"] for row in rows]
         search.search = lambda adapter, rows, query: [{"value": r["source_id"], "label": r["label"]}
                                                       for r in rows if query.lower() in r["label"].lower()]
         sys.modules["pearnly_cowork.connections.account_search"] = search

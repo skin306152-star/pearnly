@@ -68,6 +68,8 @@ class Target(unittest.TestCase):
                          conversation_period=lambda: self.period if self.session else "")
         identity = ns(covering=covering)
         service = ns(work_sets=work_sets)
+        self.used = None  # 这家选过 / 一直写的那本（`companies.left_over.settled`）；None = 说不出
+        left_over = ns(settled=lambda company, period: self.used)
         files = ns(create=lambda workspace, filename, content, key: {"name": "SRC-1"})
         ocr = ns(submit=lambda source, key, connection=None, account_set_key=None, company=None: self.calls.append(
             (source, connection, account_set_key)) or {"accepted": True, "batch": "B1"})
@@ -75,7 +77,7 @@ class Target(unittest.TestCase):
             "frappe": frappe, "frappe.utils": frappe.utils,
             "pearnly_cowork": ns(), "pearnly_cowork.access": ns(scope=ns()), "pearnly_cowork.access.scope": ns(),
             "pearnly_cowork.assistant": ns(write_scope=write_scope), "pearnly_cowork.assistant.write_scope": write_scope,
-            "pearnly_cowork.companies": ns(identity=identity, service=service),
+            "pearnly_cowork.companies": ns(identity=identity, service=service, left_over=left_over),
             "pearnly_cowork.companies.identity": identity, "pearnly_cowork.companies.service": service,
             "pearnly_cowork.files": ns(service=files), "pearnly_cowork.files.service": files,
             "pearnly_cowork.ocr": ns(), "pearnly_cowork.ocr.execution": ns(service=ocr),
@@ -100,6 +102,11 @@ class Target(unittest.TestCase):
         self.sets = [book("CWEC-1", "c:\\old\\2568", "2025-01-01", "2025-12-31"),
                      book("CWEC-1", "c:\\ro", writable=False), book("CWEC-1", "c:\\pearnlyexpress\\70exp\\69manac7")]
         self.assertEqual(self.m.intake_target("CO-1", *SEED), ("CWEC-1", "c:\\pearnlyexpress\\70exp\\69manac7"))
+
+    def test_the_book_the_company_uses_keeps_the_ticket_even_when_only_another_one_is_left(self):
+        """D-222（12-31）：这家用的那本此刻不在、只剩建档时那本：票仍记用的那本，不改记剩下的。"""
+        self.sets, self.used = [book(*SEED)], ("CWEC-1", "\\\\server\\69exp\\test")
+        self.assertEqual(self.m.intake_target("CO-1", *SEED), self.used)
 
     def test_the_seed_book_is_kept_when_it_still_covers_the_month(self):
         self.sets = [book("CWEC-1", "c:\\newer"), book(*SEED)]

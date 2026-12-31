@@ -450,14 +450,17 @@
 				// 预选与「新建录入」一样：这个任务原来的账套 → 这台浏览器上次在这条连接选的 → 连接的默认账套。
 				// Express 的账套键是规范化后的路径（小写、反斜杠），连接上存的默认账套是原样路径。
 				const norm = value => String(value || "").replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
+				// 原来的那本不在目录里、或剩下的是另一本（服务端 `left_over`）：不拿别的顶上，请人选（D-222）
+				const own = state.account_set_key || remembered(target.name);
 				let found = null;
-				for (const key of [state.account_set_key, remembered(target.name), view.default_key]) {
+				for (const key of [own || view.default_key]) {
 					for (const group of key ? state.groups : []) {
 						const item = group.items.find(row => norm(row.value) === norm(key));
 						if (item && !found) found = {group, item};
 					}
 				}
-				if (found) state.account_set_key = found.item.value;
+				state.lost = Boolean(own && state.groups.length && !found);
+				if (found && (!found.item.left_over || norm(found.item.value) === norm(rule?.account_set_key))) state.account_set_key = found.item.value;
 				set_options("year", state.groups.map(row => ({value: row.value, label: row.label})), found?.group.value);
 				enable("year", Boolean(state.groups.length));
 				void on_group();
@@ -468,7 +471,7 @@
 			const group = state.groups.find(row => row.value === d.get_value("year"));
 			const items = (group?.items || []).map(row => ({value: row.value, label: row.label}));
 			// 官方 set_value 是异步的：等值落定再读，否则预选的账套读成空、不请小助手读主档（10-09 实测 #19）。
-			await set_options("account_set_key", items, state.account_set_key);
+			await set_options("account_set_key", items, state.account_set_key, !state.lost && !group?.items?.[0]?.left_over);
 			enable("account_set_key", Boolean(items.length));
 			await on_account();
 		};

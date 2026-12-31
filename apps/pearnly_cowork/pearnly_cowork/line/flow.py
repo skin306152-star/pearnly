@@ -472,24 +472,8 @@ def _offer(payload, keys, labels):
     payload["offered_labels"] = {"account": labels}
 
 
-def _left_over(payload, row) -> bool:
-    """这条连接只剩这一份，而这家今年选过的是另一份、那份不见了（按今天看，`companies.automation.day_books`，D-222）：不替人直接选上。"""
-    from pearnly_cowork.connections import service
-
-    if payload.get("target") != "express":
-        return False
-    # 选账套用的目录（`targets`）不带会计期间、分店号，按日期选不出来：取带这些的那一份
-    catalog = service.account_set_facts(payload["connection"]).get("account_sets") or []
-    full = next((item for item in catalog if item.get("source_id") == row.get("source_id")), None)
-    for path in (frappe.get_hooks("cowork_push_day_books") or ()) if full else ():
-        found = frappe.get_attr(path)(payload["connection"], full, frappe.utils.nowdate(), catalog)
-        if found is not None:
-            return len(found) > 1
-    return False
-
-
 def _ask_account(line_user_id, payload, reply_token, note="") -> bool:
-    """请用户打字找账套；只有一份就直接选上（返回 False，接着问下一步），选过的是另一份的照样列出来请人点（:func:`_left_over`）。"""
+    """请用户打字找账套；只有一份就直接选上（返回 False，接着问下一步），公司用的是另一份、只剩这一份的照样列出来请人点（``left_over``，D-222）。"""
     from pearnly_cowork.connections import account_search
 
     rows = _account_rows(payload)
@@ -502,7 +486,7 @@ def _ask_account(line_user_id, payload, reply_token, note="") -> bool:
         _request_directory(payload)
         _wait_accounts(line_user_id, payload, reply_token)
         return True
-    if len(rows) == 1 and not _left_over(payload, rows[0]):
+    if len(rows) == 1 and not rows[0].get("left_over"):
         payload.update(account_set_key=str(rows[0]["source_id"]), account_label=account_search.label(payload["target"], rows[0]))
         if not _READ_ONLY.get():
             _prefetch_account(payload)
@@ -517,8 +501,7 @@ def _ask_account(line_user_id, payload, reply_token, note="") -> bool:
              [_button(str(index + 1), urlencode({"a": "cowork", "s": "account", "v": index})) for index in range(len(rows))])
         return True
     last = _last_used(payload, rows)
-    last_label = next((account_search.label(payload["target"], row) for row in rows
-                       if str(row.get("source_id")) == last), "")
+    last_label = next(iter(account_search.labels(payload["target"], [row for row in rows if str(row.get("source_id")) == last])), "")
     _offer(payload, [last] if last else [], [last_label] if last else [])
     items = [_button(_("Last used"), urlencode({"a": "cowork", "s": "account", "v": 0}))] if last else []
     _ask(line_user_id, payload, reply_token, pick.ask(first, second, count=len(rows), note=note,
@@ -551,7 +534,7 @@ def search(line_user_id, text, reply_token) -> bool:
     total, more, found = len(found), len(found) > MAX_RESULTS, found[:MAX_RESULTS]
     _offer(payload, [row["value"] for row in found], [row["label"] for row in found])
     typed = text
-    if pick.sure(text) and account_search.certain(payload["target"], rows, text):  # 只对上一份：直接选上（用户 12-22：结果唯一不再让人点）
+    if pick.sure(text) and account_search.certain(payload["target"], rows, text):  # 只对上一份：直接选上（用户 12-22：结果唯一不再让人点；剩下的那本除外，D-222）
         _choose(line_user_id, payload, "account", 0, reply_token, note=found[0]["label"])
         return True
     text = pick.results(_("Found {0}. Tap the number to choose:").format(total),  # 抬头写找到的总数

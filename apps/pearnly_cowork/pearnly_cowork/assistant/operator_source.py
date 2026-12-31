@@ -482,7 +482,8 @@ def intake_target(company, seed_connection="", seed_account_set="") -> tuple:
     账套」；12-03 实测：去向一直用建档时的账套，那本已不在这家当前账套里，选了本对话账套的票被判「其他公司的账套」）：
 
     1. 本对话（代录对话按它的任务）的账套：在 CC 对话里交的，就写进对话选中的那本；
-    2. 这家公司当前覆盖这个月、写得进的账套（月份：对话的处理月份，不在对话里用今天）；建档时那本在其中就仍用它；
+    2. 这家公司选过、用着的那本（`companies.left_over.settled`）；它此刻不在、只剩另一本的，仍记它，不改记剩下的（D-222）；
+       没选过的，这家公司当前覆盖这个月、写得进的账套（月份：对话的处理月份，不在对话里用今天）；建档时那本在其中就仍用它；
     3. 建档时的账套（``seed_*``），只作最后兜底。
     读账套目录出错不挡上传，退回建档时的账套。"""
     from pearnly_cowork.assistant import write_scope
@@ -491,16 +492,20 @@ def intake_target(company, seed_connection="", seed_account_set="") -> tuple:
         pin = write_scope.pinned()
         if pin and pin.get("key"):
             return tuple(write_scope.place(pin))
-        from pearnly_cowork.companies import identity, service
+        from pearnly_cowork.companies import identity, left_over, service
 
         period = write_scope.conversation_period() or frappe.utils.nowdate()[:7]
         sets = [item for item in service.work_sets(company) if item.get("writable")]
         covering = identity.covering(sets, str(period)[:7])
+        used = left_over.settled(company, str(period)[:7]) if covering else None
+        if used:
+            return used
         seed = (str(seed_connection or ""), write_scope.key_of(seed_account_set))
         for item in covering:
             if seed in {(str(c or ""), write_scope.key_of(k)) for c, k in item.get("places") or ()}:
                 return str(seed_connection or ""), str(seed_account_set or "")
         if covering:
+            # 说不出选过哪本：照旧取第一本
             place = (covering[0].get("places") or [(covering[0].get("connection"), covering[0].get("key"))])[0]
             return str(place[0] or ""), str(place[1] or "")
     except Exception:  # noqa: BLE001 — 账套目录读不出不挡上传，照旧按建档时的账套交
