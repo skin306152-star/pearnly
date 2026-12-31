@@ -8,12 +8,39 @@
 //
 //   const chrome = spawn(chromePath, ["--headless=new", DEVTOOLS_PORT_FLAG, `--user-data-dir=${profile}`, ...]);
 //   const info = await devtoolsVersion(profile, chrome);   // /json/version：webSocketDebuggerUrl 等；起不来返回 null
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export const DEVTOOLS_PORT_FLAG = "--remote-debugging-port=0";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** 起这个驱动的程序没了（被 SIGKILL、终端关掉：不会转发信号）就收尾退出。驱动多在自己的进程组里，只靠信号等不到。 */
+export function dieWithParent(cleanup) {
+  const parent = process.ppid;
+  setInterval(() => { if (process.ppid !== parent) { cleanup(); process.exit(129); } }, 1000).unref();
+}
+
+/**
+ * 起完 Chrome 马上调用：正常结束、出错、被 SIGINT / SIGTERM / SIGHUP 打断、起它的程序没了，都关掉 Chrome、删临时 profile。
+ * 返回收尾函数（可重复调用）。profile 里记下自己的进程号：驱动自己被 SIGKILL 时来不及收，由下一次运行的 chrome_reaper 清。
+ * 以前只有 drive.mjs 这样写，ui_steps / inventory / pages 被打断就留下孤儿 Chrome（2026-12-31 本机清出 10 组）。
+ */
+export function closeWithDriver(chrome, profile) {
+  writeFileSync(join(profile, ".owner-pid"), String(process.pid));
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    try { chrome.kill("SIGKILL"); } catch { /* 已经退了 */ }
+    // Chrome 的子进程退出前还会往里写，立刻删会 ENOTEMPTY：重试几次
+    try { rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch { /* 临时目录删不掉不影响结果 */ }
+  };
+  process.on("exit", cleanup);
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => { cleanup(); process.exit(128); });
+  dieWithParent(cleanup);
+  return cleanup;
+}
 
 export async function devtoolsVersion(profile, chrome, tries = 150) {
   const portFile = join(profile, "DevToolsActivePort");

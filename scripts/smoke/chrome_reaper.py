@@ -19,9 +19,10 @@ import tempfile
 from pathlib import Path
 
 PROFILE_PREFIX = "smoke-"
+PROFILE_PREFIXES = (PROFILE_PREFIX, "steps-", "perf-")  # 冒烟与盘点、流程步骤（ui_steps.mjs）、性能体检（pages.mjs）的 profile
 OTHER_PREFIXES = ("scan-selftest-",)  # 相机自检的临时目录（以前也没删，本机攒了 118 个）
 OWNER_FILE = ".owner-pid"  # 冒烟 / 自检自己的工作目录里记下进程号：跑超过 1 小时也不会被别的窗口启动时清掉（验收 10-26）
-_PROFILE = re.compile(r"--user-data-dir=(\S*/" + PROFILE_PREFIX + r"[^\s/]+)")
+_PROFILE = re.compile(r"--user-data-dir=(\S*/(?:" + "|".join(PROFILE_PREFIXES) + r")[^\s/]+)")
 
 
 def temp_root() -> Path:
@@ -53,7 +54,7 @@ def _owner_alive(path: Path):
 
 
 def reap_orphans(root: Path | None = None) -> dict:
-    """清掉以前冒烟留下的 → ``{"killed": [pid], "removed": [目录名]}``。只认运行标记（主会话 10-26）：用临时目录下 ``smoke-*`` profile、
+    """清掉以前冒烟留下的 → ``{"killed": [pid], "removed": [目录名]}``。只认运行标记（主会话 10-26）：用临时目录下 :data:`PROFILE_PREFIXES` profile、
     profile 里标记的那次运行已经结束的 Chrome（主进程、GPU 等子进程一样）结掉；标记过、那次运行已经结束、也没有进程在用的目录删掉。
     没有标记的、标记的运行还在跑的，一律不碰（别的窗口正在跑的冒烟、跑超过 1 小时的冒烟都不受影响）。"""
     root = Path(root or temp_root()).resolve()
@@ -77,7 +78,7 @@ def reap_orphans(root: Path | None = None) -> dict:
         else:
             busy.add(profile.name)
     removed = []
-    for path in (found for prefix in (PROFILE_PREFIX, *OTHER_PREFIXES) for found in root.glob(prefix + "*")):
+    for path in (found for prefix in (*PROFILE_PREFIXES, *OTHER_PREFIXES) for found in root.glob(prefix + "*")):
         try:
             if path.is_dir() and path.name not in busy and _owner_alive(path) is False:
                 shutil.rmtree(path, ignore_errors=True)

@@ -125,6 +125,51 @@ class SmokeChromeCleanup(unittest.TestCase):
         self.assertEqual(sorted(swept["removed"]), ["scan-selftest-ended", "smoke-ended"])
         self.assertTrue(running.exists() and unmarked.exists() and workdir_running.exists())
 
+    #: 起 Chrome 的全部驱动 → 它的临时 profile 前缀
+    DRIVERS = {"scripts/smoke/drive.mjs": "smoke-", "scripts/smoke/inventory.mjs": "smoke-",
+               "scripts/perf/pages.mjs": "perf-", "scripts/regression/ui_steps.mjs": "steps-"}
+    JOB = '{"url": "about:blank", "base": "http://127.0.0.1:9", "start": "/", "pages": [], "steps": []}'
+
+    def _left(self, prefix):
+        return [path.name for path in self.tmp.glob(prefix + "*")]
+
+    def _wait_gone(self, pid, prefix, seconds=6.0):
+        end = time.time() + seconds
+        while time.time() < end and (alive(pid) or self._left(prefix)):
+            time.sleep(0.1)
+
+    def test_every_driver_closes_chrome_when_it_is_interrupted_or_its_parent_is_killed(self):
+        """2026-12-31：本机清出 10 组跑了三天的孤儿 Chrome，都是流程步骤驱动留下的——它没有信号收尾，又在自己的进程组里，
+        起它的程序被杀时收不到信号。两种打断都要收：驱动自己收到 SIGTERM；起它的程序被 SIGKILL（不转发任何信号）。"""
+        for script, prefix in self.DRIVERS.items():
+            for how in ("sigterm", "parent-killed"):
+                with self.subTest(script=script, how=how):
+                    self.pidfile.unlink(missing_ok=True)
+                    cmd = ["node", str(ROOT / script), self.JOB]
+                    if how == "parent-killed":
+                        cmd = [sys.executable, "-c", "import subprocess, sys; subprocess.run(sys.argv[1:], start_new_session=True)", *cmd]
+                    proc = subprocess.Popen(cmd, env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                            start_new_session=True)
+                    pid = wait_for(self.pidfile)
+                    self.addCleanup(lambda pid=pid: alive(pid) and os.kill(pid, signal.SIGKILL))
+                    self.assertEqual(len(self._left(prefix)), 1)
+                    time.sleep(0.3)
+                    proc.send_signal(signal.SIGTERM if how == "sigterm" else signal.SIGKILL)
+                    proc.wait(10)
+                    self._wait_gone(pid, prefix)
+                    self.assertFalse(alive(pid), "fake Chrome left running")
+                    self.assertEqual(self._left(prefix), [])
+
+    def test_every_script_that_spawns_chrome_uses_the_shared_cleanup(self):
+        """新加的驱动直接 spawn Chrome 又不接共用收尾，就会再留孤儿：全仓按写法找，逐个要有 closeWithDriver 或 dieWithParent。"""
+        spawning = [path for path in (ROOT / "scripts").rglob("*.mjs")
+                    if "node_modules" not in path.parts and "spawn(chrome" in path.read_text(encoding="utf-8")
+                    and path.name != "devtools.mjs"]
+        self.assertGreaterEqual(len(spawning), 5)
+        for path in spawning:
+            text = path.read_text(encoding="utf-8")
+            self.assertTrue("closeWithDriver(chrome, profile)" in text or "dieWithParent(" in text, str(path.relative_to(ROOT)))
+
     def test_the_driver_marks_its_profile_with_its_own_pid(self):
         proc = subprocess.Popen(["node", str(ROOT / "scripts/smoke/drive.mjs"), '{"url": "about:blank"}'], env=self.env,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)

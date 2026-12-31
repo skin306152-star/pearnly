@@ -3,9 +3,9 @@
 // 用法：node scripts/perf/pages.mjs '<JSON>'，JSON = {base, pages: [路径], cookie_domain, sid, settle_ms}
 // 每页一行 JSON：{path, ready_ms, requests: [{cmd, ms, status}], error}。第一页整页打开（含框架启动），之后页内换路由（同用户点侧栏）。
 // 默认先把全部页面预热一遍（请求头记 `warm:<路径>`，不输出），第二遍才记；`warm: false` 不预热。
-import { DEVTOOLS_PORT_FLAG, devtoolsVersion } from "../smoke/devtools.mjs";
+import { closeWithDriver, DEVTOOLS_PORT_FLAG, devtoolsVersion } from "../smoke/devtools.mjs";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -17,6 +17,7 @@ const chrome = spawn(chromePath, [
   ...(process.env.SMOKE_CHROME_RULES ? [`--host-resolver-rules=${process.env.SMOKE_CHROME_RULES}`] : []),
   "--no-first-run", "--no-default-browser-check", "--window-size=1280,900", "about:blank",
 ], { stdio: "ignore" });
+const cleanup = closeWithDriver(chrome, profile);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let ws, seq = 0;
 const pending = new Map();
@@ -102,7 +103,6 @@ try {
 } catch (error) {
   console.log(JSON.stringify({ error: `driver: ${error.message}` }));
 } finally {
-  chrome.kill("SIGKILL");
-  try { rmSync(profile, { recursive: true, force: true }); } catch { /* 临时目录删不掉不影响结果 */ }
+  cleanup();
 }
 process.exit(0);

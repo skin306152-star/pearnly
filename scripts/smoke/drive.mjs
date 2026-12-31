@@ -3,10 +3,10 @@
 //   probe：scripts/smoke/probes/<名>.js，内容是一个 async 函数体，拿得到 `args`，回一个对象（含 ok: true/false）。
 // 页面上的未捕获异常、console.error 都收进 logs；探针本身不判异常，汇总时一律算不通过。
 // Chrome 路径：环境变量 SMOKE_CHROME，默认 macOS 的 Google Chrome。Node 22 起自带 WebSocket / fetch，不需要 Playwright。
-import { DEVTOOLS_PORT_FLAG, devtoolsVersion } from "./devtools.mjs";
+import { closeWithDriver, DEVTOOLS_PORT_FLAG, devtoolsVersion } from "./devtools.mjs";
 import { HEAD_MENU_NOT_LAST } from "./head-menu.mjs";
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,24 +15,13 @@ const here = dirname(fileURLToPath(import.meta.url));
 const job = JSON.parse(process.argv[2] || "{}");
 const chromePath = process.env.SMOKE_CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const profile = mkdtempSync(join(process.env.TMPDIR || tmpdir(), "smoke-"));
-// 本次运行的标记：profile 里记下自己的进程号。以后的冒烟启动时只清「标记的进程已经结束」的（chrome_reaper），不按进程名或父进程猜
-writeFileSync(join(profile, ".owner-pid"), String(process.pid));
 const chrome = spawn(chromePath, [
   "--headless=new", DEVTOOLS_PORT_FLAG, `--user-data-dir=${profile}`,
   "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
   ...(job.video ? [`--use-file-for-fake-video-capture=${job.video}`] : []),
   "--no-first-run", "--no-default-browser-check", "--window-size=1280,900", "about:blank",
 ], { stdio: "ignore" });
-// 不管正常结束、出错、被 SIGINT / SIGTERM / SIGHUP 打断还是超时，都关掉 Chrome、删临时 profile（主会话 10-26：留下过孤儿 Chrome）
-let cleaned = false;
-const cleanup = () => {
-  if (cleaned) return;
-  cleaned = true;
-  try { chrome.kill("SIGKILL"); } catch { /* 已经退了 */ }
-  try { rmSync(profile, { recursive: true, force: true }); } catch { /* 临时目录删不掉不影响结果 */ }
-};
-process.on("exit", cleanup);
-for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => { cleanup(); process.exit(128); });
+const cleanup = closeWithDriver(chrome, profile);
 // 自己的总时限比 run.py 的 3 分钟短：到点先收尾、回超时，不等外面来杀
 const deadline = setTimeout(() => {
   cleanup();

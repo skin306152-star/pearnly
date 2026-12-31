@@ -47,6 +47,9 @@ import doctype_guard  # noqa: E402  迁移前后数 DocType（与生产激活同
 _spec = importlib.util.spec_from_file_location("lab_health", ROOT / "scripts" / "flows" / "lab_health.py")
 lab_health = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(lab_health)
+_spec = importlib.util.spec_from_file_location("chrome_reaper", ROOT / "scripts" / "smoke" / "chrome_reaper.py")
+chrome_reaper = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(chrome_reaper)
 REGISTRY = ROOT / "tests" / "flows" / "registry.toml"
 STATUS = "pearnly/flows"
 # 实验栈名（docker compose -p）：每个窗口用自己的栈跑、回写同一个 pearnly/flows 状态，不抢一套（主会话 10-29）
@@ -875,6 +878,10 @@ def drive(site, sid, start, steps, mobile, video, ready=None, preload=None, shot
         error = StepsTimeout(f"page steps timed out after 900s{f' in step {stuck[-1]!r}' if stuck else ' before the first step'}")
         error.steps = [line for line in lines if "progress" not in line]  # 已跑完的各步结果照样写进这一格（11-13）
         raise error
+    except BaseException:  # 被打断（Ctrl+C、别处抛错）：同样整组结束
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.wait()
+        raise
     finally:
         os.unlink(handle.name)
     return [json.loads(line) for line in out.splitlines() if line.startswith("{") and not line.startswith('{"progress"')]
@@ -1391,6 +1398,7 @@ def main(argv=None) -> int:
             return [one(cell) for cell in group]
         finally:
             slots.put(port)
+    chrome_reaper.reap_orphans()  # 以前驱动自己被 SIGKILL 时留下的孤儿 Chrome 与 profile（只认已结束的那几次运行）
     try:
         with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
             done = dict(zip(groups, pool.map(site_group, groups.values())))

@@ -52,6 +52,7 @@ docker compose -p $PEARNLY_FLOWS_LAB -f infrastructure/compose/regression-lab.ym
 ```bash
 docker compose -p $PEARNLY_FLOWS_LAB -f infrastructure/compose/regression-lab.yml stop    # 卷保留
 docker ps -a                                                                              # 看有没有自己留下的容器
+bash scripts/docker-vm-release.sh                                                         # 让虚拟机放掉不用的文件（不停容器）
 ```
 
 `stop` 之后 bench、agents 两个容器显示 `Exited (137)` 是正常的。这套栈不再用了就 `down -v` 连卷一起删，再看一遍容器和卷都没有自己的。

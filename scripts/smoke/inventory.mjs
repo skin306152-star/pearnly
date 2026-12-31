@@ -2,9 +2,9 @@
 // 用法：node scripts/smoke/inventory.mjs '<JSON>'，JSON = {base, pages: [路径], cookie_domain, sid, secure, crawl, max_pages, ua}
 //   crawl：顺着每页侧栏 / 顶栏下拉 / 主区里的站内 /desk、/app 链接继续打开（只读，不点按钮），最多 max_pages 页。
 // Chrome 路径：环境变量 SMOKE_CHROME，默认 macOS 的 Google Chrome。Node 22 起自带 WebSocket / fetch，不需要 Playwright。
-import { DEVTOOLS_PORT_FLAG, devtoolsVersion } from "./devtools.mjs";
+import { closeWithDriver, DEVTOOLS_PORT_FLAG, devtoolsVersion } from "./devtools.mjs";
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,6 +21,7 @@ const chrome = spawn(chromePath, [
   ...(process.env.SMOKE_CHROME_RULES ? [`--host-resolver-rules=${process.env.SMOKE_CHROME_RULES}`] : []),
   "--no-first-run", "--no-default-browser-check", "--window-size=1280,900", "about:blank",
 ], { stdio: "ignore" });
+const cleanup = closeWithDriver(chrome, profile);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const logs = [];
 let ws, seq = 0;
@@ -140,7 +141,6 @@ try {
 } catch (error) {
   console.log(JSON.stringify({ error: `driver: ${error.message}` }));
 } finally {
-  chrome.kill("SIGKILL");
-  try { rmSync(profile, { recursive: true, force: true }); } catch { /* 临时目录删不掉不影响结果 */ }
+  cleanup();
 }
 process.exit(0);

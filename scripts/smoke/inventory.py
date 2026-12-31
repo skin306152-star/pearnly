@@ -107,10 +107,10 @@ def main(argv=None) -> int:
                        "crawl": not args.pages_only, "max_pages": args.max_pages}
                 if args.target == "lab":
                     os.environ.setdefault("SMOKE_CHROME_RULES", f"MAP {site} 127.0.0.1")
-                proc = subprocess.run(["node", str(HERE / "inventory.mjs"), json.dumps(job)], capture_output=True, text=True,
-                                      timeout=60 * 60, env=os.environ)
+                _code, stdout, _err = run.reaper.run_driver(["node", str(HERE / "inventory.mjs"), json.dumps(job)], timeout=60 * 60,
+                                                            env=dict(os.environ))
                 count = 0
-                for line in proc.stdout.splitlines():
+                for line in stdout.splitlines():
                     if line.startswith("{"):
                         row = json.loads(line)
                         row.update({"product": args.product, "role": role, "account": user, "target": args.target})

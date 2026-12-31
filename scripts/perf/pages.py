@@ -22,6 +22,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+_spec = importlib.util.spec_from_file_location("chrome_reaper", ROOT / "scripts" / "smoke" / "chrome_reaper.py")
+chrome_reaper = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(chrome_reaper)
 CONTAINER = os.environ.get("PERF_LAB_CONTAINER", "pearnly-perf-lab-bench-1")
 PORTS = {"erp": 18871, "cowork": 18872, "dms": 18873}
 TRACE = "/tmp/perf-trace.jsonl"
@@ -86,13 +89,12 @@ def main(argv=None):
     try:
         env = dict(os.environ, SMOKE_CHROME_RULES=f"MAP {site} 127.0.0.1")
         job = {"base": f"http://{site}:{PORTS[a.product]}", "pages": pages, "cookie_domain": site, "sid": sid}
-        proc = subprocess.run(["node", str(HERE / "pages.mjs"), json.dumps(job)], capture_output=True, text=True,
-                              timeout=3600, env=env)
+        _code, stdout, _err = chrome_reaper.run_driver(["node", str(HERE / "pages.mjs"), json.dumps(job)], timeout=3600, env=env)
     finally:
         lab(*session, "drop", sid, *([prev] if prev else []))
     trace = [json.loads(line) for line in lab("cat", TRACE).splitlines() if line.startswith("{")]
     rows = []
-    for line in proc.stdout.splitlines():
+    for line in stdout.splitlines():
         if not line.startswith("{"):
             continue
         page = json.loads(line)

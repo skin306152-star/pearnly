@@ -308,6 +308,7 @@ status() {
 down() {
   check_context
   dc down --remove-orphans
+  bash "$repo/scripts/docker-vm-release.sh" "$colima_profile" || true
   docker ps -a --filter "label=com.docker.compose.project=$project" --format '{{.Names}}' | grep . && die "还有残留容器" || echo "· $project 已停，卷保留"
 }
 
@@ -315,6 +316,7 @@ reset() {
   check_context
   [[ "${1:-}" == "--yes" ]] || die "reset 会删 $project 的全部卷（站点、数据库、队列），确认请加 --yes"
   dc down --remove-orphans || true
+  bash "$repo/scripts/docker-vm-release.sh" "$colima_profile" || true
   local v
   for v in sites-billing "sites-$app" database queue; do docker volume rm "${project}_$v" >/dev/null 2>&1 && echo "· 删卷 ${project}_$v" || true; done
   rm -rf "$live_dir" "$live_override" "$state_dir/live/$app.migrate"

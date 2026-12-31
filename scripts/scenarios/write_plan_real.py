@@ -29,7 +29,6 @@ import argparse
 import json
 import os
 import re
-import subprocess
 import sys
 import time
 import uuid
@@ -56,8 +55,8 @@ def drive(sid, steps, timeout=1500):
            "width": 375, "video": "", "steps": steps,
            "ready": "document.readyState === 'complete' && !!document.querySelector('textarea[aria-label]')"}
     env = dict(os.environ, SMOKE_CHROME_RULES=f"MAP {SITE} 127.0.0.1")
-    out = subprocess.run(["node", str(ROOT / "scripts/regression/ui_steps.mjs"), json.dumps(job)], capture_output=True, text=True,
-                         env=env, timeout=timeout).stdout
+    _code, out, _err = RUN.chrome_reaper.run_driver(["node", str(ROOT / "scripts/regression/ui_steps.mjs"), json.dumps(job)],
+                                                    timeout=timeout, env=env)
     return [json.loads(line) for line in out.splitlines() if line.startswith("{") and not line.startswith('{"progress"')]
 
 

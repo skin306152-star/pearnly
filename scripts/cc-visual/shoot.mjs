@@ -23,6 +23,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { dieWithParent } from "../smoke/devtools.mjs";
 import { NOW, start } from "./server.mjs";
 import { ENVS, EXTRA_ENVS, SCHEMES, scenesFor } from "./scenes.mjs";
 
@@ -43,6 +44,7 @@ const cleanUp = () => {
   PROFILES.clear();
 };
 process.on("exit", cleanUp);
+dieWithParent(cleanUp);
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => { cleanUp(); process.exit(130); });
 process.on("uncaughtException", (error) => { cleanUp(); console.error(error); process.exit(1); });
 process.on("unhandledRejection", (error) => { cleanUp(); console.error(error); process.exit(1); });

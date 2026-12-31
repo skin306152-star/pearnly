@@ -169,6 +169,10 @@ def drive(site, sid, start, steps, viewport, shots):
         os.killpg(proc.pid, signal.SIGKILL)
         out, _ = proc.communicate()
         return [json.loads(line) for line in out.splitlines() if line.startswith("{") and not line.startswith('{"progress"')] + [{"error": "timed out after 300s"}]
+    except BaseException:  # 被打断：同样整组结束
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.wait()
+        raise
     return [json.loads(line) for line in out.splitlines() if line.startswith("{") and not line.startswith('{"progress"')]
 
 

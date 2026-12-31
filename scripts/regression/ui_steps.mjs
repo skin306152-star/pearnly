@@ -5,10 +5,10 @@
 // 用法：node scripts/regression/ui_steps.mjs '<JSON>'，JSON = {base, cookie_domain, sid, start, ready, preload, shots, mobile, width, video, steps: [{name, js, wait_ms, shot, full, file, width, height, pointer}]}
 // width：手机宽度（默认 390）；full：截图时把整张表单截全；height：手机宽度时这一步之前把视口高度改成它（模拟安卓键盘弹出整页变矮，0 = 还原 844）
 // 实验室站点的域名：SMOKE_CHROME_RULES="MAP erp.regression.localhost 127.0.0.1"
-import { DEVTOOLS_PORT_FLAG, devtoolsVersion } from "../smoke/devtools.mjs";
+import { closeWithDriver, DEVTOOLS_PORT_FLAG, devtoolsVersion } from "../smoke/devtools.mjs";
 import { HEAD_MENU_NOT_LAST } from "../smoke/head-menu.mjs";
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -25,6 +25,7 @@ const chrome = spawn(chromePath, ["--headless=new", DEVTOOLS_PORT_FLAG, `--user-
   // 静音但允许页面自己放提示音：步骤里直接调函数、脚本点按钮都不算真人手势，否则保存成功那一声 play() 被浏览器拦下记成页面报错。
   // 只为「脚本点击不算手势」服务：它也会放过「不是用户触发的提示音（例如实时推送来的）被浏览器拦下」这类真问题，那类要在真机上看。
   "--mute-audio", "--autoplay-policy=no-user-gesture-required", "--no-first-run", "--no-default-browser-check", "--window-size=1280,900", "about:blank"], { stdio: "ignore" });
+const cleanup = closeWithDriver(chrome, profile);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const logs = [];
 let ws, seq = 0;
@@ -275,7 +276,5 @@ try {
 } finally {
   if (noted.length) console.log(JSON.stringify({ late: true, errors: await takeErrors() }));  // 最后一步之后才冒出来的：不算一步
   try { ws?.close(); } catch {}
-  chrome.kill("SIGKILL");
-  await sleep(300);
-  rmSync(profile, { recursive: true, force: true });
+  cleanup();
 }
