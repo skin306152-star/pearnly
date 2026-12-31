@@ -261,7 +261,7 @@
 		 *  公司用的是另一本）都不预选，请人选（D-222）。 */
 		const load_catalog = (reload = false) => {
 			const run = ++generation;
-			if (!reload) catalog = null;
+			if (!reload) { catalog = null; lost = false; }
 			else if (catalog) { catalog = {...catalog, loading: true, error_code: null}; paint_catalog(); }
 			const connection = snapshot?.connections?.[picked.target];
 			if (!gated() || !connection || recognize_only()) {
@@ -284,7 +284,8 @@
 						return null;
 					};
 					const last = remembered(connection.name);
-					lost = Boolean(last && next.groups.length && !locate(last));
+					// 上次选的、或弹窗里刚选的（点了「重新读取」）不在了：之后一直不替人选，直到换目标
+					lost = lost || Boolean(next.groups.length && [last, picked.account_set_key].some(key => key && !locate(key)));
 					paint_catalog();  // 先把选项铺上，下面的预选才落得进下拉
 					if (picked.company) return;
 					const found = locate(last || next.default_key);

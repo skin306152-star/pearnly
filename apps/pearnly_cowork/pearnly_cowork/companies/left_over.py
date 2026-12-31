@@ -24,9 +24,9 @@ _YEAR = policy_rules.CURRENT_BOOK_YEAR + "|"
 _COMPANY_FIELDS = ["name", "identity", "workspace", "adapter", "seed_connection", "name_key"]
 
 
-def keys(connection, adapter, rows, written=()) -> dict:
+def keys(connection, adapter, rows, registered=()) -> dict:
     """目录里「剩下的那本」：``{账套键（目录里的写法）: 用的那本的规范键}``。``rows``：这条连接的整份目录（带会计期间、税号、分店）；
-    ``written``：登记上写成过的账套（`connections.pool.written_books`）。只读。"""
+    ``registered``：登记过的账套，连同不在目录里的（`connections.pool.registered_books`）。只读。"""
     connection, adapter = str(connection or ""), str(adapter or "").strip().lower()
     home = frappe.db.get_value("Cowork ERP Connection", connection, "workspace")
     companies = frappe.get_all(COMPANY, filters={"adapter": adapter}, fields=_COMPANY_FIELDS, limit_page_length=0)  # bounded: 本租户的公司主档，几十到几百家
@@ -36,7 +36,7 @@ def keys(connection, adapter, rows, written=()) -> dict:
              if name.startswith(_YEAR)]
     here = {_key(row.get("source_id")) for row in rows or () if isinstance(row, dict) and identity.usable(adapter, row)
             and all((row.get("attributes") or {}).get(name) for name in ("period_start", "period_end"))}
-    if all(key in here for _company, key in years) and all(row["key"] in here for row in written or ()):
+    if all(key in here for _company, key in years) and all(row["key"] in here for row in registered or () if row.get("at")):
         return {}  # 选过的、写过的都还在：不逐家算
     chosen = {company for company, _book in years}
     owners = _Owners(connection, adapter, companies)
@@ -45,7 +45,7 @@ def keys(connection, adapter, rows, written=()) -> dict:
         subject = owners.of(row) if isinstance(row, dict) and row.get("active", True) is not False else None
         if subject:
             groups.setdefault(subject, []).append((row, identity.book(adapter, connection, row)))
-    latest = _Latest(owners, written, [book for group in groups.values() for _row, book in group])
+    used = _Used(owners, registered, [book for group in groups.values() for _row, book in group])
     found = {}
     for subject, group in groups.items():
         company = owners.companies.get(subject)
@@ -55,35 +55,42 @@ def keys(connection, adapter, rows, written=()) -> dict:
             if not identity.usable(adapter, row):
                 continue
             other, mine = _chosen(workspace, subject, book, books) if subject in chosen else ("", False)  # loop-query: 只有选过账套的那几家
-            other = other or ("" if mine else latest.missing(subject, book))
+            if other and used.now(other):   # 选的那本换了写法、还在目录里：就是这本，或另一本还在
+                other, mine = "", True
+            other = other or ("" if mine else used.missing(subject, book))
             if other:
                 found[str(row["source_id"])] = other
     return found
 
 
-def settled(company, period) -> tuple:
-    """不在对话里交的票该记哪本 ``(连接, 账套键)``：这家选过的那本；只剩另一本时是那本不在的（票停在它名下、它回来了照写，不改记剩下的）。
-    说不出回 None，调用方照旧。只读。"""
+def settled(company, period, mode="") -> tuple | None:
+    """这家这个月用的那本 ``(连接, 账套键)``：选过的，没选过的看最近写的；它此刻不在、只剩别的时仍回它（票停在它名下、它回来了照写，不改记
+    剩下的）。说不出回 None，调用方照旧。``mode="operator"``：代录写不了的（云端 Express）按不在算。只读。"""
     from pearnly_cowork.companies import service
     from pearnly_cowork.connections import service as connections
 
     row = service.get(company)
     workspace = frappe.db.get_value(COMPANY, company, "workspace")
     every = service.listed_books(row, None, each_place=True)
+    if mode == "operator":
+        every = service.operable_sets(every)
+    usable = {(item["connection"], item["key"]) for item in every if item.get("writable") is not False}
+    express = row.get("adapter") == "express"
     for connection in dict.fromkeys(item["connection"] for item in identity.covering(every, period)):
         books = [item for item in every if item["connection"] == connection]
         found = identity.covering(books, period)
-        picked = current_book.pick(workspace, row.get("identity"), f"{period}-01", found, current_book.listed_of(books))  # loop-query: 这家的几条连接
+        registered = connections.registered_books(connection, [item["key"] for item in books]) if express else []  # loop-query: 这家的几条连接
+        used = _Used(_Owners(connection, row.get("adapter"), [row]), registered, every)
+        picked = current_book.pick(workspace, row.get("identity"), f"{period}-01", found, current_book.listed_of(books))  # loop-query: 同上
         if picked and picked[0].get("away"):
-            return connection, picked[0]["away"]
+            away = picked[0]["away"]
+            # 选的那本在别的连接上、或换了写法还在：就是那一处；都不在才算不见了
+            return next((place for place in usable if place[1] == away), None) or used.now(away) or (connection, away)
         if len(picked) == 1 and picked[0].get("recalled"):
             return connection, picked[0]["key"]
-        mine = [item for item in found if item.get("writable") is not False]
-        if len(mine) == 1 and row.get("adapter") == "express":
-            latest = _Latest(_Owners(connection, "express", [row]), connections.written_books(connection), every)  # loop-query: 同上
-            other = latest.missing(row.get("identity"), mine[0])
-            if other:
-                return connection, other
+        others = {used.missing(row.get("identity"), item, period) for item in found if item.get("writable") is not False}
+        if len(others) == 1 and "" not in others:
+            return connection, others.pop()
     return None
 
 
@@ -109,24 +116,32 @@ class _Owners:
         return self.names.get(found["name_key"]) or found["key"]
 
 
-class _Latest:
-    """每家公司写成过的账套，最近的在前；``books``：此刻目录里的（`identity.book` 的样子）。换了写法、文件号还是同一本的
+class _Used:
+    """登记过的账套里各家最近写成的在前，对照此刻目录里的 ``books``（`identity.book` 的样子）。换了写法、文件号还是同一本的
     （``identity`` 相同）算还在。"""
 
-    def __init__(self, owners, written, books):
-        self.usable = {book["identity"] for book in books if book.get("writable") is not False}
-        self.found = {}
-        for row in sorted(written or (), key=lambda item: str(item["at"]), reverse=True):
+    def __init__(self, owners, registered, books):
+        self.places = {book["identity"]: (book["connection"], book["key"]) for book in reversed(books) if book.get("writable") is not False}
+        self.known, self.written = {}, {}
+        for row in sorted(registered or (), key=lambda item: str(item.get("at") or ""), reverse=True):
             shaped = {"source_id": row["key"], "label": row.get("label"),
                       "attributes": {**(row.get("attributes") or {}), "book_uid": row.get("uid")}}
-            subject = owners.of(shaped)
+            book = identity.book(owners.adapter, owners.connection, shaped)
+            self.known[book["key"]] = book["identity"]
+            subject = owners.of(shaped) if row.get("at") else ""
             if subject:
-                self.found.setdefault(subject, []).append(identity.book(owners.adapter, owners.connection, shaped))
+                self.written.setdefault(subject, []).append(book)
 
-    def missing(self, subject, book) -> str:
-        """与 ``book`` 同一家、同一分店、期间有重叠的里最近写的那本用不了 → 它的键；就是 ``book``、还用得了、没写过回空串。"""
-        last = next((item for item in self.found.get(subject) or () if _together(item, book)), None)
-        return last["key"] if last and last["key"] != book["key"] and last["identity"] not in self.usable else ""
+    def now(self, key):
+        """这个键登记的那本此刻在目录里的 ``(连接, 账套键)``（可能换了写法）；不在回 None。"""
+        return self.places.get(self.known.get(key))
+
+    def missing(self, subject, book, period="") -> str:
+        """与 ``book`` 同一家、同一分店、期间有重叠的（给了 ``period`` 的，管得到这个月的）里最近写的那本用不了 → 它的键；就是 ``book``、
+        还用得了、没写过回空串。"""
+        last = next((item for item in self.written.get(subject) or () if _together(item, book)
+                     and (not period or not item.get("period_start") or identity.covering([item], period))), None)
+        return last["key"] if last and last["key"] != book["key"] and last["identity"] not in self.places else ""
 
 
 def _together(one, other) -> bool:

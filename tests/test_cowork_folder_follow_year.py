@@ -1066,7 +1066,7 @@ class ChosenBookAwayTests(Base):
         self.assertEqual(default()["default"], found["options"][0]["id"])
 
     def left(self):
-        return left_over.keys("C1", "express", connections.catalogs["C1"], connections.written_books("C1"))
+        return left_over.keys("C1", "express", connections.catalogs["C1"], connections.registered_books("C1", ()))
 
     def wrote(self, *paths):
         """登记上写成过的账套，最近的在后；从目录消失后登记仍在。"""
@@ -1120,6 +1120,38 @@ class ChosenBookAwayTests(Base):
         next(item for item in connections.catalogs["C1"] if item["source_id"] == T9)["attributes"]["book_uid"] = "vol:1"
         service.forget_cache()
         self.assertEqual(self.left(), {})
+
+    def test_a_chosen_book_that_only_changed_its_path_is_still_there(self):
+        """审查（12-31）：选过 T8，同一本（文件号一样）现在报成另一个写法：不算不见了，去向记此刻的写法。"""
+        moved = "\\\\server\\70exp\\t8sincer"
+        self.wrote(T8)
+        connections.wrote["C1"][0].update(uid="vol:1", at=None)
+        self.catalog(T9)
+        connections.catalogs["C1"].append(row(moved, "SINCER 8 2568", "2025-01-01", "2025-12-31", next_end="2026-12-31"))
+        connections.catalogs["C1"][-1]["attributes"]["book_uid"] = "vol:1"
+        service.forget_cache()
+        self.assertEqual(self.left(), {})
+        self.assertEqual(left_over.settled(self.company, "2025-06"), ("C1", moved))
+
+    def test_the_book_used_on_another_connection_keeps_its_own_connection(self):
+        connections.catalogs["C2"] = [row(T8, "SINCER 8 2568", "2025-01-01", "2025-12-31", next_end="2026-12-31")]
+        self.addCleanup(connections.catalogs.pop, "C2", None)
+        connections.adapters["C2"] = "express"
+        self.catalog(T9)
+        self.assertEqual(left_over.settled(self.company, "2025-06"), ("C2", _key(T8)))
+
+    def test_the_book_last_written_is_only_kept_for_months_it_covers_and_when_every_one_left_points_to_it(self):
+        frappe.db.tables["Cowork Workspace"]["WS1"]["document_policy"] = "{}"
+        this_year = {"key": _key(Y26), "label": "SINCER 2569", "uid": "", "at": datetime(2026, 12, 9),
+                     "attributes": row(Y26, "SINCER 2569", "2026-01-01", "2026-12-31")["attributes"]}
+        connections.wrote["C1"] = [this_year]
+        self.addCleanup(connections.wrote.pop, "C1", None)
+        self.catalog(T9)
+        self.assertIsNone(left_over.settled(self.company, "2025-06"))          # 去年的票：今年那本不管这个月
+        self.assertEqual(left_over.settled(self.company, "2026-06"), ("C1", _key(Y26)))
+        self.wrote("S:\\70EXP\\T7SINCER", T8)
+        self.catalog(T9, "S:\\70EXP\\T10SINCER")                              # 剩下两本：都指向不见了的 T8
+        self.assertEqual(left_over.settled(self.company, "2025-06"), ("C1", _key(T8)))
 
     def test_a_book_left_whose_period_could_not_be_read_is_still_marked(self):
         self.choose(T8)
