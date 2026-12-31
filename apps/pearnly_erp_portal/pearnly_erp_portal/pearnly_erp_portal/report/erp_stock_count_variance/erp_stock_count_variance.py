@@ -126,7 +126,7 @@ def _uncounted_units(name, items) -> dict:
                                   limit_page_length=0))
         out = {}
         for unit in counts.sheet_units(name):
-            if unit.name not in seen:
+            if not seen.intersection(unit["names"]):
                 out.setdefault(unit["item"], []).append(unit.serial_no)
         return out
     tracked = serials.tracked((row["product"] for row in items), counts.count_company(name))

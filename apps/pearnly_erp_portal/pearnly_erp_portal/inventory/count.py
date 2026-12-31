@@ -139,7 +139,10 @@ def unit_of_code(code, company, listed=()):
         return None
     # 上传的表里写到的台（``listed``）：表是账本，盘的过程中卖掉、出库了也照样认；末 8 位和表外在库的撞了照旧让人挑
     mine = [unit for unit in serials.lookup(code, company) if unit.name in listed] if listed else []
-    whole = [unit for unit in mine if any(text_search.same(number, code) for number in (unit.serial_no, unit.secondary_no) if number)]
+    from pearnly_erp_portal.products import gs1
+
+    scanned = gs1.lookup(code)["serial"] or code  # 扫的是 GS1 码：按里面的序列号比
+    whole = [unit for unit in mine if any(text_search.same(number, scanned) for number in (unit.serial_no, unit.secondary_no) if number)]
     # 号码完全对上表里那台的就是它，不和只对上末 8 位的一起算撞号
     units = whole or list({unit.name: unit for unit in [*mine, *serials.lookup(code, company, statuses=(serials.IN_STOCK,))]}.values())
     if len(units) > 1:
@@ -392,35 +395,44 @@ def _insert_item(count: str, product: dict, warehouse: str, book_qty, origin=Non
 
 
 def sheet_units(count, product=None) -> list:
-    """上传来的盘点里写到的台 → ``[{item, name, product, serial_no, secondary_no, color}]``，按表里的先后。"""
+    """上传来的盘点里写到的台 → ``[{item, name, names, serial_no, secondary_no, color}]``，按表里的先后。
+
+    一台按车架号算：上传之后进货单作废、同一个号重新登记过的，新旧两条记录是同一台（``names`` 都在，``name`` 是现在有效的那条）。"""
     from pearnly_erp_portal.inventory import serials
 
     rows = frappe.get_all(ITEM, filters={"count": count, "sheet_units": ["is", "set"], **({"product": product} if product else {})},  # bounded: 这一份盘点的行
                           fields=["name", "sheet_units"], order_by="name asc", limit_page_length=0)
     owner = {unit: row.name for row in rows for unit in row.sheet_units.split("\n") if unit}
-    info = {unit.name: unit for unit in frappe.get_all(serials.DOCTYPE, filters={"name": ["in", list(owner) or [""]]},  # bounded: 表里写到的台
-                                                       fields=["name", "product", "company", "serial_no", "secondary_no", "color", "status"],
+    fields = ["name", "product", "company", "serial_no", "secondary_no", "color", "status"]
+    info = {unit.name: unit for unit in frappe.get_all(serials.DOCTYPE, filters={"name": ["in", list(owner) or [""]]}, fields=fields,  # bounded: 表里写到的台
                                                        limit_page_length=0)}
+    gone = [unit for unit in info.values() if unit.status == serials.VOID]
+    again = {(unit.product, text_search.spelled(unit.serial_no)): unit for unit in frappe.get_all(  # bounded: 只有作废了的那几个号
+        serials.DOCTYPE, filters={"serial_no": ["in", [unit.serial_no for unit in gone]], "company": gone[0].company, "status": ["!=", serials.VOID]},
+        fields=fields, limit_page_length=0)} if gone else {}
     out = []
-    recorded = set(frappe.get_all(ENTRY, filters={"count": count, "voided": 0, "serial": ["in", list(owner) or [""]]}, pluck="serial",  # bounded: 表里写到的台
-                                  limit_page_length=0))
     for unit, item in owner.items():
-        found = info.get(unit)
-        if found and found.status == serials.VOID and unit not in recorded:  # 已经按旧记录盘过的不换，免得又变成没盘到
-            # 上传之后进货单作废、同一个号重新登记过：认现在有效的那条，还是表里这一台
-            again = [row for row in serials.lookup(found.serial_no, found.company, product=found.product)  # loop-query: 只有作废了的那几台
-                     if text_search.same(row.serial_no, found.serial_no)]
-            found = again[0] if again else found
-        if found:
-            out.append(frappe._dict(found, item=item))
+        if unit in info:
+            current = again.get((info[unit].product, text_search.spelled(info[unit].serial_no)), info[unit])
+            out.append(frappe._dict(current, item=item, names=list(dict.fromkeys((current.name, unit)))))
     return out
 
 
 def listed_units(count) -> dict:
-    """上传的表里写到的台 → 它所在的盘点行；不是上传来的、普通公司回空。"""
+    """上传的表里写到的台（新旧记录都算）→ 它所在的盘点行；不是上传来的、普通公司回空。"""
     if not is_sheet(count) or not companies.unit_tracking(count_company(count)):
         return {}
-    return {unit.name: unit["item"] for unit in sheet_units(count)}
+    return {name: unit["item"] for unit in sheet_units(count) for name in unit["names"]}
+
+
+def counted_already(count, serial) -> bool:
+    """这一台在这份盘点里记过没有：按车架号，不按登记记录（同一台作废重登的不能记两次）。"""
+    from pearnly_erp_portal.inventory import serials
+
+    unit = frappe.db.get_value(serials.DOCTYPE, serial, ["serial_no", "company"], as_dict=True)
+    same = [row.name for row in frappe.get_all(serials.DOCTYPE, filters=dict(unit), fields=["name", "serial_no"], limit_page_length=0)  # bounded: 同一个号的几条登记
+            if text_search.same(row.serial_no, unit.serial_no)] if unit else []
+    return bool(frappe.db.exists(ENTRY, {"count": count, "serial": ["in", [serial, *same]], "voided": 0}))
 
 
 def is_sheet(count) -> bool:
@@ -829,7 +841,7 @@ def _expand_units(name, items, out) -> list:
         limit_page_length=0)}
     waiting = {}
     for unit in sheet_units(name) if own else []:  # 上传来的：表里写到、还没记过的台，跟着它那一行
-        if unit.name not in counted:
+        if not counted.intersection(unit["names"]):
             waiting.setdefault(unit["item"], []).append(unit)
     for unit in [] if own else _units_in(count_company(name), {r["warehouse"] for r in items if r["product"] in tracked}, tracked):
         if unit.name not in counted:
@@ -1525,7 +1537,7 @@ def units_here(count, product) -> list:
                                                  "serial": ["is", "set"]}, pluck="serial", limit_page_length=0))
     if is_sheet(count):  # 上传来的：表里写到的那几台
         return [{"name": unit.name, "serial_no": unit.serial_no, "secondary_no": unit.secondary_no, "color": unit.color,
-                 "counted": unit.name in counted} for unit in sheet_units(count, product)]
+                 "counted": bool(counted.intersection(unit["names"]))} for unit in sheet_units(count, product)]
     rows = frappe.get_all(serials.DOCTYPE, filters={"product": product, "warehouse": warehouse, "status": serials.IN_STOCK},
                           fields=["name", "serial_no", "secondary_no", "color"],  # bounded: 一个仓一个车型的在库台
                           order_by="serial_no asc", limit_page_length=500)
@@ -1621,7 +1633,7 @@ def add_entry(*, count, qty, item=None, code=None, product=None, warehouse=None,
         # 按台：一台记一条、数量就是 1；同一份盘点里同一台不重复记。别的仓的车也能记在实际盘到的地方：
         # 过账时原处减 1、实际处加 1，台跟着走（`_unit_sources`，主会话 10-26）
         quantity = Decimal(1)
-        if frappe.db.exists(ENTRY, {"count": count, "serial": unit.name, "voided": 0}):
+        if counted_already(count, unit.name):
             frappe.throw(_(UNIT_COUNTED) + f": {unit.serial_no}")
     token = _record_revision(count, product_id, stock_token)
     if not row['counted']:
@@ -1659,8 +1671,7 @@ def edit_entry(*, entry, qty=None, voided=None, version=None, photos=None, locat
         doc.qty = flt(quantity, 3)
     if voided is not None:
         restoring = doc.voided and voided not in (True, 1, "1", "true")
-        if restoring and doc.get("serial") and frappe.db.exists(ENTRY, {"count": parent, "serial": doc.serial, "voided": 0,
-                                                                          "name": ["!=", doc.name]}):
+        if restoring and doc.get("serial") and counted_already(parent, doc.serial):
             frappe.throw(_(UNIT_COUNTED))  # 恢复作废的那条之前，这一台已经另记过了
         doc.voided = 1 if voided in (True, 1, "1", "true") else 0
     if is_sheet(parent):  # 上传来的不挂系统的仓，仓位是自由文字
