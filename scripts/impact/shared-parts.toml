@@ -1872,7 +1872,7 @@ where = "公司主档页（记住的选择、规则、自动档、待办、月�
 steps = "CC 对话页 → 公司 → 各栏"
 expect = "与 main 相同"
 check = "manual"
-files = ["apps/pearnly_cowork/pearnly_cowork/companies/automation.py", "apps/pearnly_cowork/pearnly_cowork/companies/choices.py", "apps/pearnly_cowork/pearnly_cowork/companies/current_book.py", "apps/pearnly_cowork/pearnly_cowork/companies/exceptions.py", "apps/pearnly_cowork/pearnly_cowork/companies/identity.py", "apps/pearnly_cowork/pearnly_cowork/companies/ledger.py", "apps/pearnly_cowork/pearnly_cowork/companies/months.py", "apps/pearnly_cowork/pearnly_cowork/companies/pending.py", "apps/pearnly_cowork/pearnly_cowork/companies/provider.py", "apps/pearnly_cowork/pearnly_cowork/companies/rules.py", "apps/pearnly_cowork/pearnly_cowork/companies/service.py", "apps/pearnly_cowork/pearnly_cowork/companies/tasks.py"]
+files = ["apps/pearnly_cowork/pearnly_cowork/companies/automation.py", "apps/pearnly_cowork/pearnly_cowork/companies/choices.py", "apps/pearnly_cowork/pearnly_cowork/companies/current_book.py", "apps/pearnly_cowork/pearnly_cowork/companies/left_over.py", "apps/pearnly_cowork/pearnly_cowork/companies/exceptions.py", "apps/pearnly_cowork/pearnly_cowork/companies/identity.py", "apps/pearnly_cowork/pearnly_cowork/companies/ledger.py", "apps/pearnly_cowork/pearnly_cowork/companies/months.py", "apps/pearnly_cowork/pearnly_cowork/companies/pending.py", "apps/pearnly_cowork/pearnly_cowork/companies/provider.py", "apps/pearnly_cowork/pearnly_cowork/companies/rules.py", "apps/pearnly_cowork/pearnly_cowork/companies/service.py", "apps/pearnly_cowork/pearnly_cowork/companies/tasks.py"]
 
 [[entry]]
 id = "cowork.connections"
@@ -1881,7 +1881,7 @@ where = "连接 / 账套目录 / 主档读取"
 steps = "设置 → 连接；新建录入选账套；公司页刷新账套"
 expect = "账套能选、主档能读"
 check = "manual"
-files = ["apps/pearnly_cowork/pearnly_cowork/connections/account_masters.py", "apps/pearnly_cowork/pearnly_cowork/connections/batch_fields.py", "apps/pearnly_cowork/pearnly_cowork/connections/collector.py", "apps/pearnly_cowork/pearnly_cowork/connections/directory.py", "apps/pearnly_cowork/pearnly_cowork/connections/pool.py", "apps/pearnly_cowork/pearnly_cowork/connections/preparation.py", "apps/pearnly_cowork/pearnly_cowork/connections/refresh.py", "apps/pearnly_cowork/pearnly_cowork/connections/reports.py", "apps/pearnly_cowork/pearnly_cowork/connections/service.py", "apps/pearnly_cowork/pearnly_cowork/connections/snapshots.py", "apps/pearnly_cowork/pearnly_cowork/connections/state.py"]
+files = ["apps/pearnly_cowork/pearnly_cowork/connections/account_masters.py", "apps/pearnly_cowork/pearnly_cowork/connections/batch_fields.py", "apps/pearnly_cowork/pearnly_cowork/connections/collector.py", "apps/pearnly_cowork/pearnly_cowork/connections/directory.py", "apps/pearnly_cowork/pearnly_cowork/connections/left_over.py", "apps/pearnly_cowork/pearnly_cowork/connections/pool.py", "apps/pearnly_cowork/pearnly_cowork/connections/preparation.py", "apps/pearnly_cowork/pearnly_cowork/connections/refresh.py", "apps/pearnly_cowork/pearnly_cowork/connections/reports.py", "apps/pearnly_cowork/pearnly_cowork/connections/service.py", "apps/pearnly_cowork/pearnly_cowork/connections/snapshots.py", "apps/pearnly_cowork/pearnly_cowork/connections/state.py"]
 
 [[entry]]
 id = "cowork.history"
