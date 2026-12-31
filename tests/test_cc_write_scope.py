@@ -280,6 +280,7 @@ class RecognizeAndOptionsTests(_Conversation):
         search = types.ModuleType("pearnly_cowork.connections.account_search")
         search.usable = lambda adapter, rows: rows
         search.label = lambda adapter, row: row["label"]
+        search.labels = lambda adapter, rows: [search.label(adapter, row) for row in rows]
         search.search = lambda adapter, rows, query: []
         patches = [mock.patch.dict(sys.modules, {"pearnly_cowork.connections.account_search": search}),
                    mock.patch.object(tools.connections, "targets", lambda name: {"account_sets": [
