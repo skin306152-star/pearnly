@@ -110,11 +110,15 @@
     "GLBAL",
     "GLJNL",
     "GLJNLIT",
+    "ISACC",
     "ISINFO",
     "ISPRD",
     "ISRUN",
+    "ISTAB",
     "ISVAT",
-    "STCRD"
+    "STCRD",
+    "STLOC",
+    "STMAS"
    ]
   },
   "refund": {
@@ -238,12 +242,14 @@
    "stock": false,
    "tables": [
     "APTRN",
+    "ARBAL",
     "ARMAS",
     "ARRCPCQ",
     "ARRCPIT",
     "ARTRN",
     "BKMAS",
     "GLACC",
+    "GLBAL",
     "GLJNL",
     "GLJNLIT",
     "ISINFO",
@@ -258,12 +264,14 @@
    "stock": false,
    "tables": [
     "APTRN",
+    "ARBAL",
     "ARMAS",
     "ARRCPCQ",
     "ARRCPIT",
     "ARTRN",
     "BKMAS",
     "GLACC",
+    "GLBAL",
     "GLJNL",
     "GLJNLIT",
     "ISINFO",
