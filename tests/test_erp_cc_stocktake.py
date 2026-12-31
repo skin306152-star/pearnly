@@ -225,6 +225,11 @@ class Behaviour(unittest.TestCase):
             out = run("stocktake_count", count="SC-1", code="B", qty=4, recount=True)
             self.assertEqual((out["status"], [call[0] for call in CALLS]), ("not_saved", ["lookup_count"]))
             self.assertIn(said, out["reason"])
+        CALLS.clear()
+        count.lookup_count = _record("lookup_count", {"product": {"name": "P-B"}, "rows": [], "track_serial": True})
+        run("stocktake_count", count="SC-1", code="B", recount=True)  # 只清掉已盘的，不记新数：照旧可以
+        self.assertEqual([call[0] for call in CALLS], ["lookup_count", "recount_product"])
+        count.lookup_count = _record("lookup_count", {"product": {"name": "P-B"}, "from_sheet": True, "rows": [{"name": "R1"}, {"name": "R2"}]})
         out = run("stocktake_count", count="SC-1", code="B", qty=4, row="R2")
         self.assertEqual([call[0] for call in CALLS][-1], "add_entry")
 

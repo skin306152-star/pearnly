@@ -121,7 +121,7 @@ def stocktake_count(tool_input) -> str:
     if found.get("candidates"):
         return _json({"status": "not_saved", "reason": "several products have this code: ask the user which one",
                       "candidates": found["candidates"]})
-    if found.get("track_serial"):
+    if found.get("track_serial") and tool_input.get("qty") is not None:
         # 按台的要在盘点页逐台扫；先说清，不能先把已盘的作废了再记不进去
         return _json({"status": "not_saved", "reason": frappe._(counts.UNIT_BY_UNIT)})
     product = (found.get("product") or {}).get("name")
