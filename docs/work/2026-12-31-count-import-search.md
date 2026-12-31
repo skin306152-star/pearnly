@@ -100,8 +100,10 @@ ERP 新旧两版落库逐字段比对：883 行一份、带实盘 200 行一份�
 
 第一次（9d64d96532）两条相机都通过；之后上传盘点改口径，用定稿头重走，记录如下。
 
-真机记录 | erp.scan.line.stocktake.liff-camera | 2026-12-31 | ddad09b0f9f81c4c61d431a315f79577be8cd2d4 | 三星 SM-A146P · ERP-TEST，对着测试电脑屏幕 | 通过 | 富菜单「盘点」→ rec-cam-1231b（盘点在库）→ 开始盘点 → 扫描 → 相机授权「仅允许本次」→ 有画面、认出 8850001231017 → 存 1、库里读回 1（STC-244599）
-真机记录 | cowork.scan.line.stocktake.liff-camera | 2026-12-31 | ddad09b0f9f81c4c61d431a315f79577be8cd2d4 | 三星 SM-A146P · Cowork-test，对着测试电脑屏幕 | 通过 | 富菜单「库存盘点」→ rec-cam-1231b → 同样步骤，存 1、库里读回 1（8e5e0ae3-79c9-4a60-9c88-96d43a13ee34）
+真机记录 | erp.scan.line.stocktake.liff-camera | 2026-12-31 | c6bb77043e4d91fbac9317d259cc1664e0e3dfbc | 三星 SM-A146P · ERP-TEST，对着测试电脑屏幕 | 通过 | 富菜单「盘点」→ rec-cam-1231b（盘点在库）→ 开始盘点 → 扫描 → 相机授权「仅允许本次」→ 有画面、认出 8850001231017 → 存 1、库里读回 1（STC-244599）
+真机记录 | cowork.scan.line.stocktake.liff-camera | 2026-12-31 | c6bb77043e4d91fbac9317d259cc1664e0e3dfbc | 三星 SM-A146P · Cowork-test，对着测试电脑屏幕 | 通过 | 富菜单「库存盘点」→ rec-cam-1231b → 同样步骤，存 1、库里读回 1（8e5e0ae3-79c9-4a60-9c88-96d43a13ee34）
+
+上面两行的被测提交：真机当时装的是变基前的 ddad09b0f9f81c4c61d431a315f79577be8cd2d4，变基到 main 33dada74cb 后对应 c6bb77043e4d91fbac9317d259cc1664e0e3dfbc；两者的 apps、frontend、scripts、tests、infrastructure 逐字相同，只多 main 自带的 companion 与文档改动。变基后没有重做真机。
 
 同一次在 ERP-TEST 走了上传盘点（只连测试账套的测试公司，没点结束、没生成调整单、没写账），全部通过：选「上传导入」没有仓库一格；
 三行的仓名、账面照表显示；只打字不回车下拉出两件、没被键盘挡住；扫码录 3，差异 -20；同一件货两个仓名时必须先选是哪一行，只有选中的那行变。
