@@ -1,6 +1,7 @@
 """流程用例：ERP 盘点「上传导入」与录入框打字找物料（12-31 线上：883 行等了 68 秒；打字下拉空、回车却认到）。
 
-库管新建盘点、上传一张 130 行的表（超过当场进的行数，走后台）：页面有原生进度条，做完打开这份盘点，行数与库里一致。
+库管新建盘点、上传一张 130 行的表（超过当场进的行数，走后台；仓库一栏写的是系统里没有的叫法，用弹窗选的仓）：页面有原生进度条，做完打开这份盘点，行数与库里一致；
+账面是系统库存，表里写的账面数单独一列（用户 12-31）。
 再点「开始盘点」：打一件**不在这份盘点、这个仓也没有库存**的物料的编码，不按回车，下拉里就要有它；点它直接进录入。
 """
 from __future__ import annotations
@@ -29,8 +30,8 @@ companies.set_active_company({company(manifest)!r})
 outside = frappe.get_doc({{"doctype": "ERP Product", "product_name": "OUTSIDE SEAL {tag}", "code": "P-{tag}", "internal_code": "16-{tag}-04",
                           "unit": "PCS", "base_unit": "PCS", "is_active": 1, "express_company": {company(manifest)!r}}}).insert(ignore_permissions=True)
 frappe.set_user({USER!r})
-rows = [{{"barcode": f"IMP{tag}{{i:04d}}", "product_name": f"import {tag} {{i}}", "unit": "PCS", "book_qty": 2,
-         "counted_qty": 3 if i % 2 else None, "warehouse": {wh["warehouse_name"]!r}}} for i in range({ROWS})]
+rows = [{{"barcode": f"IMP{tag}{{i:04d}}", "product_name": f"import {tag} {{i}}", "unit": "PCS", "book_qty": 23,
+         "counted_qty": 3 if i % 2 else None, "warehouse": "WH-{tag}"}} for i in range({ROWS})]
 content = workbook.build_bytes([field for field, _key in workbook.FIELD_LABELS], rows)
 kept = frappe.get_doc({{"doctype": "File", "file_name": "count-{tag}.xlsx", "is_private": 1, "content": content}}).insert(ignore_permissions=True)
 frappe.db.commit()
@@ -54,7 +55,9 @@ await sleep(400); d.fields_dict.pick.$input.click(); await until(()=>d.get_value
 d.get_primary_btn().click();
 const opened=await until(()=>frappe.get_route()[1], 60000); await idle(); await sleep(500);
 frappe.show_progress=native;
-return {{via, opened:!!opened, count:frappe.get_route()[1], bars, left:!!document.querySelector('.modal.show .progress-bar'), msg:msg()}};"""},
+const sheet=await until(()=>all('.dt-cell__content').find(e=>e.innerText.trim()===t('stock.count.sheetBook')), 15000);
+const listed=all('.dt-row .dt-cell__content').some(e=>e.innerText.trim()==='23');
+return {{via, opened:!!opened, column:!!sheet, listed, count:frappe.get_route()[1], bars, left:!!document.querySelector('.modal.show .progress-bar'), msg:msg()}};"""},
         {"name": "打字找物料", "js": JS + ACTION + f"""
 const t=await frappe.pearnly.texts('stock.');
 const via=await action(t('stock.count.start')); if(!via) return {{error:'no start button'}};
@@ -78,6 +81,8 @@ def judge(params, results, camera_code=None):
         {"case": "the uploaded sheet goes in behind a progress bar with real numbers, then the count opens", "seen": made,
          "ok": made.get("opened") is True and bool(bars) and all(total == ROWS and 0 <= done <= ROWS for done, total in bars)
          and made.get("left") is False and not made.get("msg")},
+        {"case": "the count shows the sheet's own book quantity in a column of its own", "seen": made,
+         "ok": made.get("column") is True and made.get("listed") is True},
         {"case": "typing alone lists an item that is not in this count nor in stock here, and tapping it opens the entry", "seen": typed,
          "ok": len(typed.get("listed") or []) == 1 and typed.get("inside") is True
          and str(typed.get("name") or "").startswith("OUTSIDE SEAL") and not typed.get("msg")},
@@ -87,10 +92,13 @@ def judge(params, results, camera_code=None):
 def verify(lab, manifest, params, camera_code=None):
     got = lab.python(manifest["site"], f"""
 row = frappe.db.get_value("ERP Stock Count", {{"title": {params['title']!r}}}, ["name", "item_total", "counted_total", "difference_total"], as_dict=True)
+places = frappe.get_all("ERP Stock Count Item", filters={{"count": row.name}}, fields=["warehouse", "book_qty", "sheet_qty", "sheet_set"], limit_page_length=0)
 entries = frappe.get_all("ERP Stock Count Entry", filters={{"count": row.name}}, fields=["qty", "source", "counted_by"], limit_page_length=0)
-print(json.dumps({{**row, "entries": len(entries), "kinds": sorted({{(e.qty, e.source, e.counted_by) for e in entries}})}}, default=str))
+print(json.dumps({{**row, "entries": len(entries), "places": sorted({{(i.warehouse, i.book_qty, i.sheet_qty, i.sheet_set) for i in places}}), "kinds": sorted({{(e.qty, e.source, e.counted_by) for e in entries}})}}, default=str))
 """)
     half = ROWS // 2
     return [{"case": "every row and every counted number of the sheet is saved once, and looking an item up saves nothing", "saved": got,
              "ok": [got["item_total"], got["counted_total"], got["difference_total"], got["entries"]] == [ROWS, half, half, half]
-             and got["kinds"] == [[3.0, "Import", USER]]}]
+             and got["kinds"] == [[3.0, "Import", USER]]},
+            {"case": "a warehouse name the system does not know means the chosen warehouse; the book is the system's, the sheet's is kept beside it",
+             "saved": got["places"], "ok": got["places"] == [[params["warehouse"], 0.0, 23.0, 1]]}]

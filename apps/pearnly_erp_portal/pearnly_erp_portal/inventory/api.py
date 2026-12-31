@@ -396,6 +396,7 @@ COUNT_COLUMNS = (
     ("warehouse_name", "stock.col.warehouse"),
     ("actual_positions", "stock.workbench.actualPositions"),
     ("book_qty", "stock.count.book"),
+    ("sheet_qty", "stock.count.sheetBook"),
     ("counted_qty", "stock.count.counted"),
     ("difference", "stock.count.difference"),
     ("status", "stock.col.status"),
@@ -586,7 +587,9 @@ def _count_workbook(task, items, entries, blind=False) -> bytes:
     if any("difference_value" in row for row in items) and not blind:
         columns.insert(-1, ("difference_value", "stock.count.differenceValue"))
     if blind:
-        columns = [column for column in columns if column[0] not in ("book_qty", "difference")]
+        columns = [column for column in columns if column[0] not in ("book_qty", "sheet_qty", "difference")]
+    elif all(row.get("sheet_qty") is None for row in items):
+        columns = [column for column in columns if column[0] != "sheet_qty"]  # 不是上传来的盘点没有这一列
     danger = Font(color=COUNT_DANGER_COLOR)
     summary_columns = {field: index for index, (field, _key) in enumerate(columns, start=1)}
     detail_columns = {field: index for index, (field, _key) in enumerate(COUNT_DETAIL_COLUMNS, start=1)}

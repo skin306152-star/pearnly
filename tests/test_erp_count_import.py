@@ -75,6 +75,16 @@ class CountImport(unittest.TestCase):
             two = self.module.Places([{"warehouse": "WH-001"}, {"warehouse": "Main"}], "WH-1", "CO-1")
             self.assertEqual((two.find("WH-001"), two.find("Main")), (None, "WH-2"))
 
+    def test_the_book_is_the_system_stock_and_the_sheet_number_is_kept_beside_it(self):
+        from pearnly_erp_portal.inventory import count
+
+        product = {"name": "PRD-1", "product_name": "SEAL", "code": "A-1", "is_active": 1}
+        with mock.patch.object(count, "flt", lambda value, _digits: float(value)):  # 离线没有站点的舍入设置
+            values = count._item_values("STC-1", product, "WH-1", 0, sheet_qty=Decimal(23))
+            plain = count._item_values("STC-1", product, "WH-1", 5)
+        self.assertEqual((values["book_qty"], values["sheet_qty"], values["sheet_set"]), (0, 23, 1))
+        self.assertNotIn("sheet_set", plain)
+
     def _apply(self, rows, places):
         """跑 `apply_import` 的取舍（写库换成记下交给成批写的行）→ (结果, 交去写的, 当场建的)。"""
         from pearnly_erp_portal.inventory import count

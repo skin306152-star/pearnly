@@ -214,8 +214,8 @@ def create_count(*, title, warehouse=None, notes=None, snapshot=True) -> dict:
 def apply_import(*, count, rows, progress=None) -> dict:
     """把上传的表并进这份盘点。
 
-    每一行：按编号（找不到再按条码/二维码）认商品 → **登记快照行**（账面取表里的数，
-    表里没填就取当前结存）→ 表里填了实盘数的，记一条 `Import` 记录。
+    每一行：按编号（找不到再按条码/二维码）认商品 → **登记快照行**（账面取当前结存，
+    表里写的账面数另记）→ 表里填了实盘数的，记一条 `Import` 记录。
 
     同一份表**重复上传是覆盖不是叠加**：导入记录用 `import:<任务>:<行>` 当幂等锚，
     再传一次是改那一条，不是又记一笔（用户改完数重传是常态）。
@@ -301,10 +301,8 @@ def apply_import(*, count, rows, progress=None) -> dict:
 
 def import_row(task, product, warehouse, row) -> None:
     """表里一行逐行进：已在盘点里的行（重传、同一件同一仓写了两行）。新的行成批进（`count_import.Batch`）。"""
-    book_qty = row.get("book_qty")
-    if book_qty is None:
-        book_qty = stock_service.current_balance(product["name"], warehouse).qty
-    item_name = _insert_item(task.name, product, warehouse, book_qty)
+    item_name = _insert_item(task.name, product, warehouse, stock_service.current_balance(product["name"], warehouse).qty,
+                             sheet_qty=row.get("book_qty"))
     if row.get("counted_qty") is not None:
         # overwrite-ok: 调用方拿着这份盘点的行锁（`count_state.lock_task`），传下去的只是行号，实盘数按当前记录重算
         _upsert_import_entry(task.name, item_name, row)
@@ -385,9 +383,9 @@ def _upsert_import_entry(count: str, item_name: str, row) -> None:
               source="Import", request_id=request_id)
 
 
-def _insert_item(count: str, product: dict, warehouse: str, book_qty, origin=None) -> str:
+def _insert_item(count: str, product: dict, warehouse: str, book_qty, origin=None, sheet_qty=None) -> str:
     """一行 = **商品 × 仓库**（账面只到仓库，11-19 取消仓位）。仓位只记在盘点记录上（货在哪找到的），不分账面行。"""
-    values = _item_values(count, product, warehouse, book_qty, origin)
+    values = _item_values(count, product, warehouse, book_qty, origin, sheet_qty)
     existing = frappe.db.get_value(ITEM, {"count": count, "product": product["name"], "warehouse": warehouse}, "name")
     if existing:
         return existing
@@ -396,7 +394,7 @@ def _insert_item(count: str, product: dict, warehouse: str, book_qty, origin=Non
     return doc.name
 
 
-def _item_values(count: str, product: dict, warehouse: str, book_qty, origin=None) -> dict:
+def _item_values(count: str, product: dict, warehouse: str, book_qty, origin=None, sheet_qty=None) -> dict:
     """一行盘点行要写的字段（逐条新建与抄快照批量新建同一份）。"""
     if origin is None:  # 快照之外补进来的行（`origin=False` 是账上快照）
         if product.get("origin") == "stocktake" and product.get("origin_name") == count:
@@ -412,7 +410,9 @@ def _item_values(count: str, product: dict, warehouse: str, book_qty, origin=Non
         "barcode": product_contracts.shown_code(product) or None,
         "unit": (product.get("base_unit") or product.get("unit") or "") or None,
         "warehouse": warehouse,
+        # 账面一律是系统库存（差异、调整单都按它算）；上传的表里写的账面数另记、另列，让人看得到两边不一样（用户 12-31）
         "book_qty": flt(book_qty, 3), "counted": 0,
+        **({"sheet_qty": flt(sheet_qty, 3), "sheet_set": 1} if sheet_qty is not None else {}),
         "row_origin": origin or None,
     }
 
@@ -851,7 +851,7 @@ def list_items(*, count: str, q=None, filter="all", limit=50, start=0, _locked=F
     rows = frappe.get_list(
         ITEM, filters=filters,
         fields=["name", "product", "product_name", "code", "barcode", "unit", "warehouse",
-                "row_origin", "book_qty", "counted", "counted_qty", "difference",
+                "row_origin", "book_qty", "sheet_qty", "sheet_set", "counted", "counted_qty", "difference",
                 "last_counted_at", "last_counted_by", "basis_qty", "basis_set", "stock_token"],
         order_by="product_name asc, name asc", limit_page_length=0,
     )
@@ -877,6 +877,7 @@ def list_items(*, count: str, q=None, filter="all", limit=50, start=0, _locked=F
     labels = _warehouse_labels(row.warehouse for row in rows)
     for row in rows:
         row.book_qty = row.basis_qty if row.basis_set else row.book_qty
+        row.sheet_qty = row.sheet_qty if row.pop("sheet_set") else None
         entries = by_item.get(row.name, [])
         row.actual_positions = " / ".join(
             f"{e['warehouse_name']} · {e.get('location') or '—'} ({e['qty']:g})"

@@ -199,6 +199,7 @@ Board settings,ตั้งค่าบอร์ด
 Book,บัญชี
 Book position,คลัง / ตำแหน่งตามบัญชี
 Book quantity,จำนวนตามบัญชี
+Book quantity in the sheet,จำนวนตามบัญชีในไฟล์
 Book quantity {0} {1},จำนวนตามบัญชี {0} {1}
 Book warehouse,คลังตามบัญชี
 Book {0} · counted {1} · difference {2},ตามบัญชี {0} · นับได้ {1} · ผลต่าง {2}
@@ -3409,6 +3410,7 @@ stock.count.rowMatch,ตรงกัน
 stock.count.rowOrigin,ที่มาของแถว
 stock.count.rowUncounted,ยังไม่นับ
 stock.count.rows,จำนวนแถว
+stock.count.sheetBook,จำนวนตามบัญชีในไฟล์
 stock.count.short,ขาด
 stock.count.start,เริ่มตรวจนับ
 stock.count.statusActive,กำลังดำเนินการ

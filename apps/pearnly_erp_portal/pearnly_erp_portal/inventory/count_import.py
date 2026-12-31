@@ -191,8 +191,7 @@ class Batch:
         with count_state.bulk_rows(task):
             for (product, warehouse, row, location), name in zip(rows, names):
                 balance = balances.get((product["name"], warehouse), stock_service.contracts.ZERO_BALANCE)
-                book_qty = balance.qty if row.get("book_qty") is None else row["book_qty"]
-                values = {**count._item_values(task, product, warehouse, book_qty), "difference": 0}
+                values = {**count._item_values(task, product, warehouse, balance.qty, sheet_qty=row.get("book_qty")), "difference": 0}
                 if row.get("counted_qty") is not None:
                     quantity, moment = flt(row["counted_qty"], 3), now_datetime()
                     values.update(counted=1, counted_qty=quantity, last_counted_at=moment, last_counted_by=frappe.session.user,

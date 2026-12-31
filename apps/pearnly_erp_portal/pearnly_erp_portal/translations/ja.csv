@@ -199,6 +199,7 @@ Board settings,ボード設定
 Book,帳簿
 Book position,帳簿上の倉庫・棚番
 Book quantity,帳簿数量
+Book quantity in the sheet,ファイルの帳簿数量
 Book quantity {0} {1},帳簿数量 {0} {1}
 Book warehouse,帳簿上の倉庫
 Book {0} · counted {1} · difference {2},帳簿 {0} · 実地 {1} · 差異 {2}
@@ -3409,6 +3410,7 @@ stock.count.rowMatch,一致
 stock.count.rowOrigin,行の由来
 stock.count.rowUncounted,未棚卸
 stock.count.rows,行数
+stock.count.sheetBook,ファイルの帳簿数量
 stock.count.short,不足
 stock.count.start,棚卸を開始
 stock.count.statusActive,進行中

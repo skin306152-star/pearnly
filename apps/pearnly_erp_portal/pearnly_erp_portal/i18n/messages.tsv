@@ -2547,3 +2547,4 @@ Last read {0}	上次读取 {0}	อ่านล่าสุด {0}	最終読み�
 Could not read the account set	无法读取账套	ไม่สามารถอ่านข้อมูลจากชุดบัญชีได้	会計データを読み取れません
 Import failed	导入失败	นำเข้าไม่สำเร็จ	インポートに失敗しました
 The sheet is still being imported	表格仍在导入	กำลังนำเข้าไฟล์อยู่	ファイルを取り込んでいます
+Book quantity in the sheet	表格账面数量	จำนวนตามบัญชีในไฟล์	ファイルの帳簿数量	stock.count.sheetBook

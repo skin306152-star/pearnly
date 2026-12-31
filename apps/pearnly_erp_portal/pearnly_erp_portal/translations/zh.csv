@@ -199,6 +199,7 @@ Board settings,看板设置
 Book,账面
 Book position,账面仓库／仓位
 Book quantity,账面数量
+Book quantity in the sheet,表格账面数量
 Book quantity {0} {1},账面数量 {0} {1}
 Book warehouse,账面仓库
 Book {0} · counted {1} · difference {2},账面 {0} · 实盘 {1} · 差异 {2}
@@ -3409,6 +3410,7 @@ stock.count.rowMatch,一致
 stock.count.rowOrigin,来源
 stock.count.rowUncounted,未盘点
 stock.count.rows,行数
+stock.count.sheetBook,表格账面数量
 stock.count.short,少货
 stock.count.start,开始盘点
 stock.count.statusActive,进行中
