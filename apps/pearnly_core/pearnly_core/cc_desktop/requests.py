@@ -138,8 +138,7 @@ def create(kind, request_key, params, *, book_key="", actor, target_device="", t
               "requested_at": _now(), "received_bytes": 0}
     first = keyed.write(lambda taken: _add(name, values, taken))
     if first is not None:
-        wanted(first, actor)  # 先建成的是系统自动排的、这边有人在等：提到前面读
-        return first
+        return first  # 先建成的是系统自动排的也不在这里 :func:`wanted`：那是排他锁，几处同时撞上会互锁；下一次 :func:`find` 到它时再提到前面
     if target_device:
         request_wake.ring([target_device])
     else:
@@ -149,10 +148,13 @@ def create(kind, request_key, params, *, book_key="", actor, target_device="", t
 
 def _add(name, values, taken) -> dict | None:
     """插入这一件，回 None。``taken``：别处同一刻先建成了同一个请求号（写账准备、主档同步、每分钟的检查都会请电脑读同一本，12-31 真机：
-    整批写入失败、卡片露出数据库原文）——它还没了结就用它（回 :func:`_view`），已了结的换掉。加锁读：普通读还看不到它。"""
+    整批写入失败、卡片露出数据库原文）——它还没了结就用它（回 :func:`_view`），已了结的换掉。加锁读：普通读还看不到它；
+    用共享锁：撞键后各自已持共享锁，再抢排他锁会互锁（真库 8 条连接实测）。"""
     if taken:
-        row = frappe.db.get_value(REQUEST, {"request_key": values["request_key"]}, list(FIELDS), as_dict=True, for_update=True)
-        if row:
+        rows = frappe.db.sql(f"""SELECT {', '.join(FIELDS)} FROM `tab{REQUEST}`
+            WHERE request_key = %s LOCK IN SHARE MODE""", (values["request_key"],), as_dict=True)
+        if rows:
+            row = rows[0]
             if row.kind != values["kind"] or values["target_device"] and (row.actor, row.target_device) != (values["actor"], values["target_device"]):
                 frappe.throw(_("cc_desktop.request_invalid"))  # 定向的（日志、远程）只认本人对这台电脑的那件
             made = _view(row)
