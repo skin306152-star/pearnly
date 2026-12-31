@@ -29,3 +29,24 @@
 | DMS | 不写账套，不涉及 |
 
 **照实说**：从没选过、也没写过的公司，说不出用的是哪本，只剩一本时照旧直接选上（用户 12-22 定）。账套换了位置、但文件号还是同一本的，不算不见；旧版 CC 登记的没有文件号，分不出是同一本还是副本，按不见了请人点，写过一张就不再问。
+
+## 真机记录（12-31，测试机 1 + 三星）
+
+- 真机记录 | cowork.line.message.text | 2026-12-31 | 1db2782e1 | 测试机 1 + 三星 · CC 1.12.81 | 通过 | 用的那本不见了，打税号列出剩下那本、带位置，点了才选；打公司名也不直接选；加回后同名两本都带位置 |
+- 真机记录 | cowork.line.postback.cowork_save | 2026-12-31 | 1db2782e1 | 测试机 1 + 三星 · CC 1.12.81 | 通过 | 识别卡片账套行带位置；加回后选原来那本，单写进那本，同名的另一本零变化 |
+- 真机记录 | cowork.desk.pearnly-intake.action.intake.action.new | 2026-12-31 | 1db2782e1 | 测试机 1 + 三星 · CC 1.12.81 | 通过 | 只剩一本不自动填，下拉带位置 |
+
+没看真机：CC 定时任务表单、录入规则弹窗（实验栈流程 `cowork.book-left-over` 过），资料区上传（只有单测）。
+
+## 共用件连带回归（`scripts/check-impact.py`，D-222 与 D-287 一起）
+
+| 入口 | 结果 |
+| --- | --- |
+| cowork.page.intake、cowork.connections、shared.navigation、cowork.assistant、cc.assistant、cowork.companies | 通过（只指流程走到的部分）：实验栈受影响流程 43 条 89 格（头 9955c7dd0，过 86；其余 3 格当时全闸门同时在跑，逐格单跑都过） |
+| cowork.line.chat、cowork.line.card-result | 通过：只测了选账套、出卡、保存写账这一段，见真机记录 |
+| cowork.line.webhook-sim | 没测到：没跑冒烟脚本；LINE 流程 `cowork.line.lane`、`cowork.book-left-over` 过 |
+| cc.operator.page、cc.operator.start-card、erp.cc.write | 通过：D-287 真机代录提交，见另一份记录；离线用例过 |
+| erp.cc.masters、cowork.cc.channel | 没测到：没有逐项点；真库并发与离线用例过 |
+| erp.cc.chat-push、erp.mrerp.direct、erp.collection.server、erp.line.collection、erp.cc.stocktake、erp.cc.collection、erp.search.documents、shared.typed-search | 通过：离线用例（全闸门、候选离线） |
+| cc.settings.connection、cowork.cc.mrerp-setup、cowork.mrerp.catalog、cc.mrerp-login | 没测到：没有连 MR.ERP、没点设置页；流程 `cowork.mrerp-login` 过 |
+| erp.cc.connect、erp.cc.stock-void、erp.cc.companies、erp.page.collections、cc.desktop.bridge、cc.desktop.cloud-express、cc.remote、control.assistant、shared.assistant、cc.operator.thread、cowork.cc.troubleshooting、cowork.cc-chat.push、cowork.express.push、shared.shell-gate、cowork.ocr、cowork.execution、cowork.tax-documents | 没测到：没有单独点；只经过改动的共用文件，离线用例过 |
