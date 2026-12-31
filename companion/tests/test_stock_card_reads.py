@@ -287,3 +287,21 @@ def test_an_index_that_does_not_match_the_table_falls_back_to_the_old_reading(by
     item_reads.clear()
     assert stock_chain.fifo_cards(by_place, {PLACE: chain})[PLACE] == want
     assert item_reads == [{"ICE01"}]
+
+
+def test_the_rows_after_a_backdated_document_are_read_once_for_all_its_items(tmp_path, monkeypatch):
+    """一张补录在旧单前面的单，几件货各要看后面动了多少：整张单一次读齐，逐行再问时不去读表（12-31：12 行热门货的销货单反复读了 2 GB）。"""
+    from companion import cdx_lookup, stock_costing
+
+    asked = []
+    book = stock_costing.Book.__new__(stock_costing.Book)
+    chain = stock_chain.Chain("X", Decimal(1), Decimal(1), held=Decimal(1))
+    day = dt.date(2026, 5, 1)
+    book.chains = {("A", "01"): chain, ("A", "02"): chain, ("B", "01"): chain, ("C", "01"): stock_chain.replace(chain, derived=True), ("D", None): chain}
+    book.back = {("A", "01"): stock_chain.Back(day, []), ("A", "02"): stock_chain.Back(day - dt.timedelta(days=2), []), ("B", "01"): stock_chain.Back(day, []),
+                 ("C", "01"): stock_chain.Back(day, []), ("D", None): stock_chain.Back(day, [])}
+    book.cards = type("Cards", (), {"later_rows": lambda _self, days: asked.append(days)})()
+    monkeypatch.setattr(stock_costing.Book, "extend", lambda _self, _lines: None)
+    monkeypatch.setattr(cdx_lookup, "expect", lambda *_a: None)
+    book.foresee([("A", "01"), ("B", "01")])
+    assert asked == [{"A": day - dt.timedelta(days=2), "B": day}]

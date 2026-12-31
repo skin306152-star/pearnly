@@ -423,14 +423,8 @@ class Cards:
         """这几条链取批用得到的进货类各行（按行号）：当前批那一行、批号在它后面的、以及写在它那一行之后的（``fifo_cards`` 只看这些；
         ``before`` 之后的不要）。没记当前批的链要全部。热门存货的行散在全表：先看索引键，只读这几行；没有索引照旧全读，结论相同。"""
         main = account_rules.main_location(self.account_dir)
-        asked = {key[0] for key in chains} - set(self._receipts) - set(self._index)
-        if asked:
-            found = cdx_lookup.find_keys(self.account_dir, "STCRD", RECEIPT_KEY, asked, RECEIPT_WHERE)
-            if found is None:
-                self.receipts(asked)
-            else:
-                self._index.update({code: [LotKey(number, loc, day, lot_id_text(day, posopr, docnum, seqnum))
-                                           for number, (_code, loc, day, posopr, docnum, seqnum) in rows] for code, rows in found.items()})
+        self.keys_of({key[0] for key in chains})
+        self.receipts({key[0] for key in chains} - set(self._index))   # 用不了索引的：读行
         limit = f"{before:%Y%m%d}" if before is not None else None
         wanted: Dict[str, set] = {}
         for key, chain in chains.items():
@@ -462,10 +456,7 @@ class Cards:
         code, main = key[0], account_rules.main_location(self.account_dir)
         head, asked = same_lot(head), same_lot(asked)
         if code not in self._receipts and code not in self._index:
-            found = cdx_lookup.find_keys(self.account_dir, "STCRD", RECEIPT_KEY, {code}, RECEIPT_WHERE)
-            if found is not None:
-                self._index[code] = [LotKey(number, loc, day, lot_id_text(day, posopr, docnum, seqnum))
-                                     for number, (_code, loc, day, posopr, docnum, seqnum) in found[code]]
+            self.keys_of({code})
         if code not in self._receipts and code in self._index:
             rows = [row for row in self._index[code] if row.day]
             before = [row for row in rows if _here(row, key[1], main) and row.head < head]
@@ -486,7 +477,27 @@ class Cards:
     def has_lot(self, key: Key, head: str) -> bool:
         """``head`` 这一批是不是这个仓自己的，而且在库存卡上查得到。"""
         code, main = key[0], account_rules.main_location(self.account_dir)
+        if code not in self._receipts and code not in self._index:
+            self.keys_of({code})
+        if code not in self._receipts and code in self._index:   # 仓、日期、单号都在索引键里：不必读行
+            rows = [row for row in self._index[code] if row.day and same_lot(row.head) == same_lot(head) and _here(row, key[1], main)]
+            self._read_lots({code: {row.number for row in rows}})
+            if code not in self._receipts:
+                return any(self._read.get(row.number) for row in rows)
         return any(_here(row, key[1], main) and same_lot(row.head) == same_lot(head) for row in self.receipts({code})[code])
+
+    def keys_of(self, codes: Iterable[str]) -> None:
+        """这几件货进货类各行的索引键，一次问齐；用不了索引的不记，照旧读行。"""
+        asked = set(codes) - set(self._receipts) - set(self._index)
+        found = cdx_lookup.find_keys(self.account_dir, "STCRD", RECEIPT_KEY, asked, RECEIPT_WHERE) if asked else None
+        if found is not None:
+            self._index.update({code: [LotKey(number, loc, day, lot_id_text(day, posopr, docnum, seqnum))
+                                       for number, (_code, loc, day, posopr, docnum, seqnum) in rows] for code, rows in found.items()})
+
+    def later_rows(self, days: Dict[str, object]) -> None:
+        """这几件货各自从哪一天起的行都要：整张单一次读齐，后面逐行判断时不再一件一件去读。"""
+        self.index_moves(days)
+        self._at([number for code, since in days.items() for day, _posopr, number in self._moves[code] if day >= since])
 
     def _read_lots(self, wanted: Dict[str, set]) -> None:
         """读索引挑出来的这几行。读到的存货或批号与索引键对不上（索引没跟上表）的那件存货，照旧全读。"""

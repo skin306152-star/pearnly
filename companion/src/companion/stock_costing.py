@@ -207,6 +207,12 @@ class Book:
         lines = {line for line in lines if line[0]}
         cdx_lookup.expect("STKCOD", {code for code, _loc in lines})
         self.extend(lines)
+        late: Dict[str, Any] = {}
+        for slot, back in self.back.items():
+            if slot[1] is not None and not self.chains[slot].derived and self.chains[slot].held is not None:
+                late[slot[0]] = min(back.day, late.get(slot[0], back.day))
+        if late:   # 补录在旧单前面的：每一行都要看那件货后面动了多少（``stock_chain.place_of``）
+            self.cards.later_rows(late)
 
     def extend(self, places: Iterable[Tuple[str, str]], masters: Optional[Dict[str, Dict[str, Any]]] = None) -> None:
         """补进这张单要动的 (存货, 仓)：只读还没读过的（它们还没被本单动过，表里就是写前的状态）。销货、进货逐行认出存货，逐行补；
