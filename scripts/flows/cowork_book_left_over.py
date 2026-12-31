@@ -114,6 +114,13 @@ print(json.dumps({"connection": conn["name"], "used": used_key, "left": left_key
 
 def prepare(lab, manifest):
     lab.python(manifest["site"], 'frappe.db.set_value("User", "admin@cowork.regression", "language", "zh")\nfrappe.db.commit()\nprint("{}")')
+    # 造数据里记、再删「公司选过哪本」：先登记原值，格结束时还原
+    home = lab.python(manifest["site"], """
+from pearnly_cowork.access import scope
+frappe.set_user("admin@cowork.regression")
+print(json.dumps({"workspace": scope.existing_workspace()}))
+""")["workspace"]
+    lab.keep_fields(manifest["site"], "Cowork Workspace", home, ["document_policy"])
     return {**lab.python(manifest["site"], _mine(CLEANUP) + _mine(BASE) + f"MY_TAX = {MY_TAX!r}\n" + SEED), "cases": []}
 
 

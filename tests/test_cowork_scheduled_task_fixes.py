@@ -104,7 +104,8 @@ class FieldTestSecondRound(unittest.TestCase):
     def test_a_preselected_account_set_reads_its_masters(self):
         # 19 / 1 补充：官方 set_value 异步，等值落定再读账套，预选的账套也请小助手读主档、按它取选项。
         source = (self.APP / "public/desk/intake-folders.js").read_text()
-        self.assertIn('await set_options("account_set_key", items, state.account_set_key);', source)
+        # 第四个参数：原来的那本不见了、只剩另一本时不自动选上（D-222，12-31）
+        self.assertIn('await set_options("account_set_key", items, state.account_set_key, !state.lost && !group?.items?.[0]?.left_over);', source)
         self.assertIn("Object.assign(state, {groups: [], options: null, account_set_key: null, group: null, requested: null});",
                       source)
 
