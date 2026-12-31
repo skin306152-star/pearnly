@@ -744,6 +744,10 @@ function RuleDialog({ tr, rule, seed = null, onClose, onSaved }: {
   // MR.ERP 的「连接」只在设置 → 连接里（用户 11-07，components/mrerp-connect.tsx）：直接打开那一栏；Express / CC 桌面版照旧本页弹窗
   const connectTo = (kind: string) => (kind === "mrerp" ? openSettings("connections") : setConnectOpen(kind));
   const catalogRun = useRef(0);
+  // 目录会重读几次：按表单上此刻的账套核，不按打开时的；不见了的记住，之后不替人选，直到换目标
+  const accountNow = useRef(accountSet);
+  accountNow.current = accountSet;
+  const lostNow = useRef(false);
   const optionsRun = useRef(0);
 
   const express = target === "express";
@@ -769,16 +773,19 @@ function RuleDialog({ tr, rule, seed = null, onClose, onSaved }: {
       setCatalogNote(text);
       let found: { group: Group; item: Group["items"][number] } | null = null;
       // 原来的那本不在目录里、或剩下的是另一本（服务端 left_over）：不拿别的顶上，请人选（D-222）
-      const own = accountSet || remembered(connection.name);
-      for (const k of [own || defaultKey(connection)]) {
+      const own = accountNow.current || (lostNow.current ? "" : remembered(connection.name));
+      for (const k of [own || (lostNow.current ? "" : defaultKey(connection))]) {
         for (const g of k ? list : []) {
           const item = g.items.find((row) => norm(row.value) === norm(k));
           if (item && !found) found = { group: g, item };
         }
       }
       const gone = Boolean(own && list.length && !found);
-      setLost(gone);
-      if (gone) setAccountSet("");
+      if (gone) {
+        lostNow.current = true;
+        setAccountSet("");
+      }
+      setLost(lostNow.current);
       if (found) {
         setYear(found.group.value);
         if (!found.item.left_over || norm(found.item.value) === norm(rule?.account_set_key || "")) setAccountSet(found.item.value);
@@ -1046,6 +1053,7 @@ function RuleDialog({ tr, rule, seed = null, onClose, onSaved }: {
                         )}
                         disabled={Boolean(rule) || !ok}
                         onClick={() => {
+                          lostNow.current = false;
                           setTarget(a.adapter);
                           setGroups([]); setYear(""); setAccountSet(""); setFolder(""); setOptions(null); setDefaults({});
                           setFolderPick(null); setPickNote("");
