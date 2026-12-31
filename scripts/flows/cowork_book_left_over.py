@@ -108,7 +108,26 @@ rule.update({"name": "CWFR-flow-left", "workspace": ws, "connection": conn["name
 frappe.db.delete("Cowork Folder Intake Rule", {"name": rule.name})
 rule.db_insert(ignore_if_duplicate=True)
 frappe.db.commit()
-print(json.dumps({"connection": conn["name"], "used": used_key, "left": left_key, "line": line_seen}, ensure_ascii=False, default=str))
+# 没人在场：同一家公司的任务到点（真库、按单据日期选账套）。没选过、一直写的那本不见了 → 停；在待处理选一次 → 记住、照写
+from pearnly_cowork.companies import pending
+from pearnly_cowork.folder_intake import follow
+pages = [{"page_index": 1, "fields": {"direction": "purchase", "seller_name": "Flow seller", "buyer_name": "Flow Left Co", "buyer_tax": MY_TAX, "date": frappe.utils.today(), "total_amount": "107",
+                                     "document_type": "tax_invoice", "invoice_number": "FLOW-LEFT-" + uuid4().hex[:6]}}]
+ticket = storage.create_recognized(ws, pages, uuid4().hex, source="manual", confidence="high", ai_raw=pages)["name"]
+frappe.db.set_value("Cowork OCR History", ticket, {"push_connection": conn["name"], "push_account_set": used_key, "last_push_reason": "", "last_push_status": ""}, update_modified=False)
+task = frappe._dict(name="flow", connection=conn["name"], company=row.name, company_branch="00000", account_set_key=left_key, reader_device="")
+frappe.db.commit()
+unattended = {"stopped": follow.choose(task, ticket)}
+frappe.db.set_value("Cowork OCR History", ticket, {"last_push_reason": follow.AWAY}, update_modified=False)
+stopped = frappe.db.get_value("Cowork OCR History", ticket, "*", as_dict=True)
+said = pending.current_book_choice(stopped, left_key)
+unattended["remembered"] = bool(said)
+if said:
+    document_policy.record(said["workspace"], said["key"], said.get("stored") or said["value"], drop=said.get("drop") or ())
+frappe.db.commit()
+unattended["after"] = follow.choose(task, ticket)
+forget()
+print(json.dumps({"unattended": unattended, "connection": conn["name"], "used": used_key, "left": left_key, "line": line_seen}, ensure_ascii=False, default=str))
 '''
 
 
@@ -214,7 +233,12 @@ def judge(params, results, camera_code=None):
 def verify(lab, manifest, params, camera_code=None):
     seen, left, used = params["line"], params["left"], params["used"]
     listed = lambda name: (not seen[name]["picked"] and left in seen[name]["text"] and seen[name].get("after_tap") == left)
+    alone = params["unattended"]
     return [
+        {"case": "定时任务到点：没选过、一直写的那本不见了 → 停，不选剩下的", "seen": alone["stopped"],
+         "ok": (alone["stopped"] or {}).get("stop") == "cowork.folder.account_set_away" and not alone["stopped"].get("key")},
+        {"case": "定时任务：人在待处理选了剩下那本 → 记住，之后不再因为那本不见了停", "seen": alone,
+         "ok": alone["remembered"] and (alone["after"] or {}).get("stop") != "cowork.folder.account_set_away"},
         {"case": "LINE 打税号：公司选过的那本不见了，列出剩下的、带位置，点了才选", "seen": seen["chosen"], "ok": listed("chosen")},
         {"case": "LINE 打税号：没选过、一直写的那本不见了，同样列出来", "seen": seen["written"], "ok": listed("written")},
         {"case": "LINE 打税号：两本都在，两本都列、带位置", "seen": seen["both"],

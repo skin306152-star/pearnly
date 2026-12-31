@@ -1127,6 +1127,19 @@ class ChosenBookAwayTests(Base):
         self.assertEqual(list(self.years().values()), ["|" + _key(T9)])
         self.assertEqual((self.follow.choose(self.rule(), "H1")["key"], self.follow.choose(self.rule(), "H1")["recalled"]), (_key(T9), True))
 
+    def test_both_ways_a_company_comes_to_never_have_chosen_stop_the_same(self):
+        """主会话 12-31：只在 LINE 点选过（两本都在，写的一直是 T8）；原来只有 T8、后来多了 T9。T8 不见了都停，不写 T9。"""
+        for name, before in (("picked in LINE only", (T8, T9)), ("one book, then another one", (T8,))):
+            with self.subTest(name):
+                frappe.db.tables["Cowork Workspace"]["WS1"]["document_policy"] = "{}"
+                self.catalog(*before)
+                self.wrote(T8)
+                self.catalog(T8, T9)
+                self.catalog(T9)
+                self.fake.submitted.clear()
+                self.assertEqual(self.send(self.rule(), self.ticket("H1", date(2025, 6, 30))), self.WAIT)
+                self.assertEqual(self.fake.submitted, [])
+
     def test_a_book_of_no_branch_still_there_is_not_counted_as_gone(self):
         """审查（12-31）：任务按分店筛掉的那本（没报分店号）还在目录里、最近写过：不算不见了。"""
         frappe.db.tables["Cowork Workspace"]["WS1"]["document_policy"] = "{}"
