@@ -137,6 +137,18 @@ def ledgers(ref, period, work_scope, user, mode="") -> dict:
 
 
 
+def remember_picked(company, connection, key) -> None:
+    """建定时任务（或换了任务的账套）时人选的那本：同对话里选的（:func:`remember_ledger`），选的是剩下的那本就记住，到点不再停。"""
+    from pearnly_cowork.companies import service
+
+    if not service.exists(company):
+        return
+    book = next((item for item in service.listed_books(service.get(company), None)
+                 if any(place[0] == connection and _same_key(place[1], key) for place in item.get("places") or [(item["connection"], item["key"])])), None)
+    if book:
+        remember_ledger(company, None, book["identity"])
+
+
 def _elsewhere(ref, month, book, mode) -> bool:
     from pearnly_cowork.companies import left_over
 
@@ -166,7 +178,7 @@ def _left_over(ref, row, month, book, mode="") -> list:
 def remember_ledger(ref, period, ledger_id, user=None) -> None:
     """人在对话的账套选择器里选了一本（共用层 `assistant.ledger._remember` 调）：选过的那本不见了、只剩这一本时记下这一年用它，
     不再问（D-222，同 ERP `cc_projects.remember_ledger`）。别的情形照旧不记。写经钩子交给历史域（companies 不导入 history）。"""
-    from pearnly_cowork.companies import service
+    from pearnly_cowork.companies import current_book, service
 
     if not service.exists(ref) or not scope.allowed("intake", user or frappe.session.user):
         return
@@ -174,7 +186,13 @@ def remember_ledger(ref, period, ledger_id, user=None) -> None:
     covering = identity.covering(service.listed_books(row, None), month)
     if len(covering) != 1 or not is_book(covering[0], ledger_id):
         return
-    for found in _left_over(ref, row, month, covering[0]):
+    book, answers = covering[0], _left_over(ref, row, month, covering[0])
+    if not answers and _elsewhere(ref, month, book, ""):   # 没选过、一直写的那本不见了：选了剩下的同样记住
+        workspace, every = frappe.db.get_value(COMPANY, ref, "workspace"), service.listed_books(row, None, each_place=True)
+        answers = [current_book.answer(workspace, row.get("identity"), f"{month}-01", [{**book, "connection": connection, "key": key}], next(iter(current_book.keys_of([{"key": key}]))),  # loop-query: 一本账所在的几条连接
+                                       current_book.listed_of(item for item in every if item["connection"] == connection), asked=True)
+                   for connection, key in book.get("places") or [(book.get("connection"), book.get("key"))]]
+    for found in filter(None, answers):
         for path in frappe.get_hooks("cowork_remember_policy") or ():
             frappe.get_attr(path)(found["workspace"], found["key"], found["stored"], drop=found["drop"])
 

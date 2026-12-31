@@ -222,11 +222,11 @@ def listed_of(books) -> set:
     return account_match.listed_keys(books, _key)
 
 
-def answer(workspace, company_identity, day, books, key, listed, every=()) -> dict | None:
+def answer(workspace, company_identity, day, books, key, listed, every=(), asked=False) -> dict | None:
     """人在这一组候选里选了 ``key``（规范账套键）→ 要记的 ``{"workspace", "key", "value", "seen", "years", "drop"}``（`history.document_policy.
     record` 的参数）；只剩一份而选过的那份不见了时只记年度那一项（``stored`` 是存的值），记在原来那一项的年度名下。不该记的（本来就只有
     一份、跨分店、认不出公司）回 None。``every``：这家各条连接上的全部账套——别的连接上也是这同一组的，年度一起记，哪条连接上那份不见了都
-    认得出。"""
+    认得出。``asked``：没选过、但一直写的那份不见了（`left_over.checked`）而问的：只剩一份也记，之后照它走，不再问。"""
     if not workspace or not key or not books:
         return None
     day, group, stored = str(day or "")[:10], key_of(company_identity, day, books), policy(workspace)
@@ -243,6 +243,8 @@ def answer(workspace, company_identity, day, books, key, listed, every=()) -> di
     connection = books[0].get("connection")
     year = policy_rules.current_book_year_key(company_identity, _branch_of(books), connection, start) if gone or chosen == key else ""
     value = policy_rules.current_book_year_value("", key)
+    if asked and not chosen:
+        year, gone = year_key(company_identity, day, books, key), True
     if not year or not gone and stored.get(year) != value:
         return None
     drop = policy_rules.current_book_year_rivals(stored, company_identity, _branch_of(books), connection, day, keys_of(books))

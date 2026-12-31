@@ -1113,23 +1113,44 @@ class ChosenBookAwayTests(Base):
         self.assertIsNone(left_over.settled(self.company, "2025-06"))
 
     def test_a_task_never_writes_into_the_book_left_when_the_company_never_chose_but_used_another_one(self):
-        """12-31：没人选过，一直写的 T8 不见了、只剩 T9：没人在场不写 T9，停下等 T8；回来的正是它才接着推，人改写过 T9 的不算。"""
-        frappe.db.tables["Cowork Workspace"]["WS1"]["document_policy"] = "{}"
+        """12-31：没人选过，一直写的 T8 不见了、只剩 T9：没人在场不写 T9，停下；人在待处理选一次 T9 就记住，同组的照写。"""
+        table = frappe.db.tables["Cowork Workspace"]["WS1"]
+        table["document_policy"] = "{}"
         automation = importlib.import_module("pearnly_cowork.companies.automation")
         self.wrote(T8)
         self.catalog(T9)
-        held = self.send(self.rule(), self.ticket("H1", date(2025, 6, 30)))
-        self.assertEqual((held["status"], held["reason"], held["waits"]), ("held", self.WAIT["reason"], _key(T8)))
+        self.assertEqual(self.send(self.rule(), self.ticket("H1", date(2025, 6, 30))), self.WAIT)
         self.assertEqual(self.fake.submitted, [])
         left = connections.catalogs["C1"][0]
         self.assertEqual(sorted(automation.day_books("C1", left, "2025-06-30", connections.catalogs["C1"])), sorted([_key(T8), _key(T9)]))
-        self.catalog(T8)
-        found = self.follow.choose(self.rule(), "H1")
-        self.assertEqual((found["key"], found["last_written"]), (held["waits"], True))
-        self.assertEqual(self.send(self.rule(), self.ticket("H2", date(2025, 6, 30)))["account_set"], _key(T8))
-        self.wrote(T8, T9)          # 人看过、写进了 T9：之后的照写
+        self.choose(T9, paths=(T9,))
+        self.assertEqual(list(self.years().values()), ["|" + _key(T9)])
+        self.assertEqual((self.follow.choose(self.rule(), "H1")["key"], self.follow.choose(self.rule(), "H1")["recalled"]), (_key(T9), True))
+
+    def test_a_book_of_no_branch_still_there_is_not_counted_as_gone(self):
+        """审查（12-31）：任务按分店筛掉的那本（没报分店号）还在目录里、最近写过：不算不见了。"""
+        frappe.db.tables["Cowork Workspace"]["WS1"]["document_policy"] = "{}"
+        self.wrote(T8)
+        connections.wrote["C1"][0]["attributes"]["branch"] = ""
+        self.catalog(T8, T9)
+        for item in connections.catalogs["C1"]:
+            if item["source_id"] == T8:
+                item["attributes"]["branch"] = ""
+        connections.catalogs["C1"].append(row(T7, "SINCER 7 2567", "2024-01-01", "2024-12-31", branch="00001"))
+        found = tasks.books_of(self.company, "C1", "2025-06-30", "00000")
+        self.assertFalse(any(item.get("away") for item in found), found)
+
+    def test_picking_the_book_left_for_a_task_or_a_conversation_is_remembered(self):
+        provider = importlib.import_module("pearnly_cowork.companies.provider")
+        frappe.db.tables["Cowork Workspace"]["WS1"]["document_policy"] = "{}"
+        self.wrote(T8)
         self.catalog(T9)
-        self.assertEqual(self.send(self.rule(), self.ticket("H3", date(2025, 6, 30)))["account_set"], _key(T9))
+        saved = []
+        with mock.patch.object(frappe, "hooks", {"cowork_remember_policy": ["x"]}), \
+                mock.patch.object(frappe, "get_attr", lambda path: lambda *args, **more: saved.append(args)), \
+                mock.patch.object(provider, "_month", lambda period: "2025-06"):
+            provider.remember_picked(self.company, "C1", T9)
+        self.assertEqual(saved, [("WS1", f"current_book_year|tax:{TAX}|00000|C1|2025-01-01", "|" + _key(T9))])
 
     def test_a_task_of_a_company_with_one_book_is_not_stopped(self):
         frappe.db.tables["Cowork Workspace"]["WS1"]["document_policy"] = "{}"

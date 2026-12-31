@@ -679,6 +679,7 @@ cowork_rules_company = ["pearnly_cowork.companies.service.company_of_rules"]
 # 定时任务跟随公司当年账套（T1）：保存任务时所选账套属于哪家主档（与分店），到点按单据日期取这家公司覆盖那天的账套
 # （`folder_intake.follow`）；folder_intake 不导入 companies（反过来依赖）。
 cowork_task_company = ["pearnly_cowork.companies.tasks.company_of"]
+cowork_task_book_picked = ["pearnly_cowork.companies.provider.remember_picked"]
 cowork_task_books = ["pearnly_cowork.companies.tasks.books_of"]
 # 对话的账套选择器里选了「剩下的那本」：记下这一年用它（`companies.provider.remember_ledger`，D-222）；companies 不导入 history。
 cowork_company_renamed = ["pearnly_cowork.history.document_policy.company_renamed"]

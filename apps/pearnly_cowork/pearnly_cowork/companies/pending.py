@@ -281,6 +281,7 @@ def current_book_choice(row, key) -> dict | None:
     只剩一份、选过的那份不见了的同样记下（只记年度那一项，
     D-222）。本来就只有一份、选的不在候选里、认不出公司回 None（只换这一张，不记）。"""
     from pearnly_cowork.companies import current_book
+    from pearnly_cowork.folder_intake.contracts import ACCOUNT_SET_AWAY
 
     if not account_set_stop(row):
         return None
@@ -290,7 +291,8 @@ def current_book_choice(row, key) -> dict | None:
     if not wanted or not any(normalize_express_account_key(item["key"]) == wanted for item in books):
         return None
     return current_book.answer(found.get("workspace"), found.get("identity"), str(row.get("invoice_date") or "")[:10], books,
-                               wanted, found.get("listed"), _everywhere(found) if len(books) > 1 else ())
+                               wanted, found.get("listed"), _everywhere(found) if len(books) > 1 else (),
+                               asked=row.get("last_push_reason") == ACCOUNT_SET_AWAY or bool(book_many(row)))
 
 
 def current_book_options(row) -> list:

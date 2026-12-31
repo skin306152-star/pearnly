@@ -444,6 +444,8 @@ def save(values, *, cc_session=None):
     _no_overlap(pair, root, folder, rule.name if name else None)
     if (not name or readers.of(rule) != pair) and _count(pair) >= MAX_RULES:
         frappe.throw(_("cowork.folder.too_many"))
+    if link["company"] and (not name or normalize_express_account_key(rule.account_set_key) != normalize_express_account_key(account_set_key)):
+        follow.picked(link["company"], doc.name, account_set_key)  # 只改时间、文件夹的不算选账套
     before = _routing(rule) if name else None
     previous = _reminding(rule) if name else None
     place = (readers.of(rule), rule.root_id, (rule.folder or "").casefold()) if name else None

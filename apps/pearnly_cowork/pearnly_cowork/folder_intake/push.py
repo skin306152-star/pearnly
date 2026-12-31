@@ -156,7 +156,7 @@ def push_one(entry, rule, history, attempt=0, final=True):
     picked = follow.choose(rule, history, device=device)
     if not picked:
         return _push_to(entry, rule, history, row, rule.account_set_key, fixed, attempt, final)
-    if row.get("last_push_reason") == follow.AWAY and not picked.get("stop") and not (picked.get("recalled") or picked.get("last_written")):
+    if row.get("last_push_reason") == follow.AWAY and not picked.get("stop") and not picked.get("recalled"):
         picked = {"stop": follow.AWAY}  # 等选过的那份回来的：此刻选出的不是人选过的（选择刚被删掉），照旧停着等人
     where = {"account_set": picked["key"], "account_label": picked["label"]} if picked.get("key") else {}
     if picked.get("stop"):
@@ -169,7 +169,7 @@ def push_one(entry, rule, history, attempt=0, final=True):
         going = {"connection": rule.connection, "account_set": picked["key"]} if picked.get("key") else {}
         push_state.record_failure(history, picked["stop"], **going)
         frappe.db.commit()
-        return {"status": "held", "reason": picked["stop"], **where, **({"waits": picked["waits"]} if picked.get("waits") else {})}
+        return {"status": "held", "reason": picked["stop"], **where}
     fixed = follow.fixed_in(rule, picked["key"], fixed)
     push_state.retarget(history, rule.connection, picked["key"])
     frappe.db.commit()

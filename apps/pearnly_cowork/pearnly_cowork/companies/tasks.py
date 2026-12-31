@@ -114,7 +114,7 @@ def listed_books_of(company, connection, day=None, branch="", *, remembered=True
 
 def _narrowed(company, row, sets, connection, day, branch, remembered) -> list | None:
     sets = [item for item in sets if item["connection"] == connection]
-    listed = current_book.listed_of(sets)
+    listed, every = current_book.listed_of(sets), sets
     sets = identity.for_branch(sets, branch)
     if day is None:
         return sets
@@ -126,7 +126,7 @@ def _narrowed(company, row, sets, connection, day, branch, remembered) -> list |
     if not remembered or not found:
         return found
     workspace = frappe.db.get_value(COMPANY, company, "workspace")
-    return left_over.checked(current_book.pick(workspace, row.get("identity"), day, found, listed), row.get("identity"), day, sets)
+    return left_over.checked(current_book.pick(workspace, row.get("identity"), day, found, listed), row.get("identity"), day, every)
 
 
 __all__ = ["books_of", "company_of", "listed_books_of"]
