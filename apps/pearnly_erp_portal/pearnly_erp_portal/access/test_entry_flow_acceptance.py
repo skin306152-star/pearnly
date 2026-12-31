@@ -139,6 +139,21 @@ class EntryFlowAcceptance(unittest.TestCase):
         self.assertFalse(by_product[self.products["blank"]]["counted"])
         self.assertTrue(by_product[self.products["counted_zero"]]["counted"])
         self.assertEqual(len(counts.list_entries(count=task["name"], limit=0)), 2)
+        # 上传的表就是账本（12-31）：差异按表里的账面，结束只出结果，不生成调整单、不动库存
+        self.assertEqual({key: by_product[self.products[key]]["book_qty"] for key in codes.values()}, {"zero": 0, "blank": 7, "counted_zero": 5})
+        self.assertEqual([by_product[self.products[key]]["difference"] for key in ("zero", "counted_zero")], [3, -5])
+        review = stock_api.api_stock_count_review(task["name"])
+        closed = stock_api.api_stock_count_close(name=task["name"], review_token=review["review_token"])
+        self.assertEqual((closed["status"], closed["differences"]), ("Closed", 2))
+        with self.assertRaises(frappe.ValidationError):
+            stock_api.api_stock_count_adjust(name=task["name"])
+        frappe.clear_messages()
+        self.assertEqual(tuple(self.quantity(key) for key in ("zero", "blank", "counted_zero")),
+                         (Decimal(0), Decimal(7), Decimal(5)))
+        # 同样的数在线盘一遍：差异按系统库存，能生成调整单
+        task = stock_api.api_create_stock_count(title=self.prefix + " online count", warehouse=self.warehouse)
+        for key, found in (("zero", 3), ("counted_zero", 0)):
+            stock_api.api_stock_count_add_entry(count=task["name"], product=self.products[key], qty=found)
         review = stock_api.api_stock_count_review(task["name"])
         # 结束只锁定结果；差异生成一张物料调整单草稿，盘点员自己提交才入账（岳父 11-06，063eb0863）
         closed = stock_api.api_stock_count_close(name=task["name"], review_token=review["review_token"])
