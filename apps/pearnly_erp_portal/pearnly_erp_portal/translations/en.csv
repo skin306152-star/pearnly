@@ -809,6 +809,7 @@ Idempotency anchor: a repeat submit returns the same sale instead of charging tw
 Ignore Pricing Rule is enabled. Cannot apply coupon code.,Ignore Pricing Rule is enabled. Cannot apply coupon code.
 Image Fingerprint,Image Fingerprint
 Import a sheet,Import a sheet
+Import failed,Import failed
 Import from Excel,Import from Excel
 Import opening stock,Import opening stock
 Import result,Import result
@@ -1785,6 +1786,7 @@ The result is not confirmed. Check in MR.ERP before sending again,The result is 
 The return is not in the expected form,The return is not in the expected form
 The returned quantity is more than the quantity sold,The returned quantity is more than the quantity sold
 The row has no product code or barcode,The row has no product code or barcode
+The sheet is still being imported,The sheet is still being imported
 The sheet needs a product name column,The sheet needs a product name column
 The sheet needs a unit number column and a warehouse column,The sheet needs a unit number column and a warehouse column
 The slip of {0} could not be read. Please try again shortly.,The slip of {0} could not be read. Please try again shortly.

@@ -809,6 +809,7 @@ Idempotency anchor: a repeat submit returns the same sale instead of charging tw
 Ignore Pricing Rule is enabled. Cannot apply coupon code.,"เปิดใช้ ""ไม่ใช้กฎการกำหนดราคา"" อยู่ จึงไม่สามารถใช้โค้ดคูปองได้"
 Image Fingerprint,ลายนิ้วมือภาพ
 Import a sheet,นำเข้าไฟล์ตรวจนับ
+Import failed,นำเข้าไม่สำเร็จ
 Import from Excel,นำเข้าจาก Excel
 Import opening stock,นำเข้าสต็อกยกมา
 Import result,ผลการนำเข้า
@@ -1785,6 +1786,7 @@ The result is not confirmed. Check in MR.ERP before sending again,ยังไ�
 The return is not in the expected form,ข้อมูลใบรับคืนอยู่ในรูปแบบที่ไม่ถูกต้อง
 The returned quantity is more than the quantity sold,จำนวนที่รับคืนมากกว่าจำนวนที่ขาย
 The row has no product code or barcode,แถวนี้ไม่มีรหัสสินค้าหรือบาร์โค้ด
+The sheet is still being imported,กำลังนำเข้าไฟล์อยู่
 The sheet needs a product name column,ต้องมีคอลัมน์ชื่อสินค้า
 The sheet needs a unit number column and a warehouse column,ตารางต้องมีคอลัมน์หมายเลขและคอลัมน์คลัง
 The slip of {0} could not be read. Please try again shortly.,อ่านหลักฐานของ {0} ไม่สำเร็จ กรุณาลองใหม่ภายหลัง

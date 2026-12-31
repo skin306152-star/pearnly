@@ -809,6 +809,7 @@ Idempotency anchor: a repeat submit returns the same sale instead of charging tw
 Ignore Pricing Rule is enabled. Cannot apply coupon code.,「価格ルールを無視」が有効なため、クーポンコードは使用できません
 Image Fingerprint,画像フィンガープリント
 Import a sheet,棚卸シートを取り込む
+Import failed,インポートに失敗しました
 Import from Excel,Excel から取込
 Import opening stock,期首在庫を取込
 Import result,取り込み結果
@@ -1785,6 +1786,7 @@ The result is not confirmed. Check in MR.ERP before sending again,結果は未�
 The return is not in the expected form,返品伝票のデータ形式が正しくありません
 The returned quantity is more than the quantity sold,返品数量が販売数量を超えています
 The row has no product code or barcode,この行に商品コードもバーコードもありません
+The sheet is still being imported,ファイルを取り込んでいます
 The sheet needs a product name column,商品名の列が必要です
 The sheet needs a unit number column and a warehouse column,番号列と倉庫列が必要です
 The slip of {0} could not be read. Please try again shortly.,{0} の証憑を読み取れませんでした。しばらくしてからもう一度お試しください。

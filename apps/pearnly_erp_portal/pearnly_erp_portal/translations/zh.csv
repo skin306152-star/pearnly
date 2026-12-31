@@ -809,6 +809,7 @@ Idempotency anchor: a repeat submit returns the same sale instead of charging tw
 Ignore Pricing Rule is enabled. Cannot apply coupon code.,已启用「忽略定价规则」，无法使用优惠券
 Image Fingerprint,影像指纹
 Import a sheet,导入盘点表
+Import failed,导入失败
 Import from Excel,Excel 导入
 Import opening stock,导入期初库存
 Import result,导入结果
@@ -1785,6 +1786,7 @@ The result is not confirmed. Check in MR.ERP before sending again,结果未确�
 The return is not in the expected form,退货单数据格式不对
 The returned quantity is more than the quantity sold,退货数量超过原单销售数量
 The row has no product code or barcode,该行缺少物料编码或条码
+The sheet is still being imported,表格仍在导入
 The sheet needs a product name column,表格中必须包含物料名称列
 The sheet needs a unit number column and a warehouse column,表里需要号码列和仓库列
 The slip of {0} could not be read. Please try again shortly.,{0} 的凭证读取失败，请稍后重试。
