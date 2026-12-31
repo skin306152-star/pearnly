@@ -60,6 +60,16 @@ def test_the_plan_encodes_every_value_as_hex_in_the_tables_own_format(book):
     assert lines[2] == f"D|ARTRN|2|AMOUNT={b'-1.25'.hex().upper()}"
 
 
+def test_a_table_is_opened_once_for_the_plan_however_many_rows_change(book, monkeypatch):
+    """一张单改几千行旧单，写入清单要用到的表结构每张表只开一次：逐行开表在网络盘上每次几十毫秒，旁边有人锁着表头还会开不了、整单写不成
+    （12-31 服务器测试账套，1,494 处开了 1,494 次）。"""
+    opened, real = [], W._structure
+    monkeypatch.setattr(W, "_structure", lambda where, table: opened.append(table) or real(where, table))
+    ops = [op for n in range(40) for op in (W.Swap("ARTRN", 1 + n % 2, {"AMOUNT": (1.0, float(n))}), W.Append("ARTRN", {"DOCNUM": f"X{n}"}), W.Add("ARTRN", 1, {"AMOUNT": 1}))]
+    assert len(W.plan_text(book, ops).splitlines()) == len(ops)
+    assert opened == ["ARTRN"]
+
+
 def test_text_is_stripped_like_the_dbf_library_writes_it(book):
     # 摘要按单据簿 JNLEXP 拼出、客户没有名字时末尾留一个不换行空格：dbf 库写字符栏先 strip()，共享写同样去掉（T7 / T8 / T9ASIAR 回归）
     text = W.plan_text(book, [W.Append("ARTRN", {"NAME": "ร้าน\xa0", "DOCNUM": "  RE1 "})])

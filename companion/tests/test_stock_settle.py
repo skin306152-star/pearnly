@@ -573,3 +573,35 @@ def test_the_rows_of_an_item_are_read_once_for_the_whole_calculation(start, meth
     asked.clear()
     _take_back(start, early, "JU", 3, OLD)
     assert asked == [ITEM]
+
+
+@BOTH
+@METHODS
+def test_the_disk_is_asked_no_more_often_when_more_old_vouchers_change(start, method, by_place, monkeypatch):  # noqa: F811
+    """逐张算旧凭证时，「凭证表在不在」「是不是永续盘存」一次计算里各问一次盘：每张都问，网络盘上几千张旧单就多出几千次往返（12-31 服务器
+    测试账套，约 2,250 张凭证，写前计算 34 秒对本机盘 7 秒）。"""
+    from companion import dbf_stock, stock_location
+
+    _stocked(start, method, by_place)
+    asked, inside = [], stock_settle._settle
+    file, perpetual, plan = stock_location._file, dbf_stock._perpetual, stock_recost.journal_plan
+    planned = []
+
+    def settle(rec):
+        with monkeypatch.context() as patch:
+            patch.setattr(stock_location, "_file", lambda where, name: asked.append(name) or file(where, name))
+            patch.setattr(dbf_stock, "_perpetual", lambda where: asked.append("perpetual") or perpetual(where))
+            patch.setattr(stock_recost, "journal_plan", lambda *a, **k: planned.append(1) or plan(*a, **k))
+            return inside(rec)
+    monkeypatch.setattr(stock_settle, "_settle", settle)
+
+    def once(late):
+        docs = [_put(start, "OU", 1, OLD, "", DAY + dt.timedelta(days=n % 3)) for n in range(late)]
+        for doc in docs:   # 旧单的成本是错的：每张凭证都要改
+            _set_row(start, "STCRD", "DOCNUM", doc, XTRNVAL=5.0, TRNVAL=5.0)
+        asked.clear(), planned.clear()
+        _put(start, "JU", 3, OLD, "12", BEFORE)
+        return len(planned), {name: asked.count(name) for name in set(asked)}
+    few, many = once(2), once(7)
+    assert few[0] >= 2 and many[0] >= few[0] + 4   # 真的多算了几张凭证
+    assert few[1] == many[1] and many[1]["perpetual"] == 1, (few, many)

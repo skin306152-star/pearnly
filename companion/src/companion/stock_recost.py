@@ -919,12 +919,12 @@ def _diff(card: Card, seen: stock_replay.Seen, result: Result, digits: int, has_
 def _journal(account_dir, vouchers, view=None) -> Dict[str, List[Tuple[int, dict]]]:
     """这几张凭证的未删分录行：凭证号 → [(行号, 行)]。按 VOUCHER 索引只读这几行，用不了索引整表读。``view``：连同记录器里已记的改动一起看
     （``stock_settle.View``）。"""
-    path = stock_location._file(account_dir, "GLJNLIT")
     out: Dict[str, List[Tuple[int, dict]]] = {voucher: [] for voucher in vouchers}
-    if view is not None and path is not None and vouchers:
-        for number, row in view.rows("GLJNLIT", "VOUCHER", vouchers).items():
+    if view is not None:
+        for number, row in view.rows("GLJNLIT", "VOUCHER", vouchers).items() if vouchers and view.has("GLJNLIT") else ():
             out[str(row["VOUCHER"] or "").strip()].append((number, row))
         return out
+    path = stock_location._file(account_dir, "GLJNLIT")
     if path is None or not vouchers:
         return out
     table = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
@@ -1002,7 +1002,7 @@ def journal_plan(account_dir, results: Dict[tuple, Result], accounts: Dict[str, 
             adjust[(card.docnum, inventory, cost)] = adjust.get((card.docnum, inventory, cost), Decimal(0)) + new - old
     from .dbf_stock import _perpetual
 
-    kept_by_count = not _perpetual(account_dir)   # 定期盘存的账套：出库不记成本凭证，没有该改的行就是对的
+    kept_by_count = not (_perpetual(account_dir) if view is None else view.perpetual())   # 定期盘存的账套：出库不记成本凭证，没有该改的行就是对的
     books = _journal(account_dir, {key[0] for key in deltas} | {key[0] for key in adjust} | {key[0] for key in net}
                      | {key[0] for key in supplier} | set(refills), *((view,) if view is not None else ()))
     planned: List[Tuple[Any, dict, Optional[Decimal]]] = []

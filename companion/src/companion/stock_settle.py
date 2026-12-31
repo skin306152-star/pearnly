@@ -52,9 +52,22 @@ class View:
         self.names: Dict[str, list] = {}
         self.found: Dict[Tuple[str, str, str], Tuple[set, List[int]]] = {}   # (表, 栏, 值) → (读过哪几栏, 行号)
         self.cells: set = set()   # 改过的 (表, 行号, 栏)
+        self.there: Dict[str, bool] = {}
+        self._perpetual: Optional[bool] = None
 
     def has(self, table: str) -> bool:
-        return stock_location._file(self.dir, table) is not None
+        """账套里有没有这张表；一次计算里只问一次盘（逐张凭证都来问，网络盘上几千次往返）。"""
+        if table not in self.there:
+            self.there[table] = stock_location._file(self.dir, table) is not None
+        return self.there[table]
+
+    def perpetual(self) -> bool:
+        """是不是永续盘存的账套；同样只问一次盘。"""
+        if self._perpetual is None:
+            from .dbf_stock import _perpetual
+
+            self._perpetual = _perpetual(self.dir)
+        return self._perpetual
 
     def fields(self, table: str) -> list:
         if table not in self.names:
@@ -223,7 +236,6 @@ def _tell(rec, code: Optional[str]) -> None:
 
 def _settle(rec) -> Optional[Settled]:
     from . import shared_write, stock_sale
-    from .dbf_stock import _perpetual
 
     view = View(rec.account_dir, rec)
     calendar = fiscal_period.load(rec.account_dir)
@@ -234,7 +246,7 @@ def _settle(rec) -> Optional[Settled]:
     masters = {}
     for number, row in view.rows(MASTER, "STKCOD", codes).items():
         masters.setdefault(str(row["STKCOD"] or "").strip(), (number, row))
-    perpetual = _perpetual(rec.account_dir)   # 定期盘存的账套：出库不记成本凭证
+    perpetual = view.perpetual()   # 定期盘存的账套：出库不记成本凭证
     how = dict(digits=price_digits.places(rec.account_dir), by_place=stock_chain.applies(rec.account_dir),
                main=account_rules.main_location(rec.account_dir) or "")
     groups = stock_chain.methods(rec.account_dir, codes, rec.pending(MASTER))

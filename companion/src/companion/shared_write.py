@@ -281,7 +281,9 @@ def _raw_hex(kind: _Field, value: Value) -> str:
 
 
 def _pairs(account_dir: Path, structures: Dict[str, Dict[str, _Field]], table: str, values: Dict[str, Value]):
-    fields = structures.setdefault(table, _structure(account_dir, table))
+    fields = structures.get(table)
+    if fields is None:   # 不用 setdefault：它的第二个参数每次都先算，一张单改几千处就把表开关几千次（12-31 网络盘）
+        fields = structures[table] = _structure(account_dir, table)
     out = []
     for name, value in values.items():
         key = name.upper()
