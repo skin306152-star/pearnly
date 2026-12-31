@@ -97,6 +97,14 @@ def _active_company():
         return None
 
 
+ROW = ("name", "product_name", "code", "internal_code", "express_code", "barcode", "express_company", "attribute")  # 认到的一件带这几样
+
+
+def _visible(row, company) -> bool:
+    """给了公司：这家公司 Express 的档和本地档；没给：只认本地档。"""
+    return bool((company and row.get("express_company") in (company, "", None)) or (not company and not row.get("express_company")))
+
+
 def candidates(value, company=None, *, active_only=True, exclude=None, rows_of=None) -> list:
     """扫到 / 手输的码 → 命中的商品（同一件只出一次）：``[{name, product_name, code, internal_code, express_code, barcode,
     matched_by}]``。``company`` 给了只认这家公司 Express 的档和本地档（不给只认本地档）；``rows_of(filters, fields)``
@@ -108,12 +116,10 @@ def candidates(value, company=None, *, active_only=True, exclude=None, rows_of=N
         return []
     refuse_web_address(value)
     wanted = gs1.lookup(value)
-    fields = ["name", "product_name", "code", "internal_code", "express_code", "barcode", "express_company", "attribute"]
+    fields = list(ROW)
 
     def visible(row):
-        if rows_of:
-            return True
-        return (company and row.get("express_company") in (company, "", None)) or (not company and not row.get("express_company"))
+        return True if rows_of else _visible(row, company)
 
     def query(field, wanted):
         columns = list(dict.fromkeys([*fields, field]))  # 按哪一列找就取哪一列，下面按原字核
@@ -158,11 +164,8 @@ def candidates_of(values, company=None, *, active_only=True) -> dict:
         if value:
             refuse_web_address(value)
             wanted[value] = gs1.lookup(value)
-    fields = ["name", "product_name", "code", "internal_code", "express_code", "barcode", "express_company", "attribute"]
+    fields = list(ROW)
     active = {"is_active": 1} if active_only else {}
-
-    def visible(row):
-        return (company and row.get("express_company") in (company, "", None)) or (not company and not row.get("express_company"))
 
     def rows(doctype, field, codes, columns, filters):
         """这一列等于其中任一个码的行，按写法（:func:`text_search.spelled`，同 ``same``）分好。"""
@@ -181,7 +184,7 @@ def candidates_of(values, company=None, *, active_only=True) -> dict:
         for value, item in wanted.items():
             for key in dict.fromkeys(text_search.spelled(code) for code in item["exact"] + (item["gtin"] if field == "barcode" else [])):
                 for row in hits.get(key, ()):
-                    if visible(row) and row["name"] not in out[value]:
+                    if _visible(row, company) and row["name"] not in out[value]:
                         out[value][row["name"]] = {**row, "matched_by": field}
     units = rows(UNIT, "barcode", every, ["parent"], {"parenttype": PRODUCT})
     parents = {row.name: row for found in rows(PRODUCT, "name", dict.fromkeys(row["parent"] for found in units.values() for row in found),
@@ -190,7 +193,7 @@ def candidates_of(values, company=None, *, active_only=True) -> dict:
         for key in dict.fromkeys(text_search.spelled(code) for code in item["exact"] + item["gtin"]):
             for unit in units.get(key, ()):
                 row = parents.get(unit["parent"])
-                if row and visible(row) and row["name"] not in out[value]:
+                if row and _visible(row, company) and row["name"] not in out[value]:
                     out[value][row["name"]] = {**row, "matched_by": UNIT_BARCODE}
     return {value: list(found.values()) for value, found in out.items()}
 
