@@ -125,7 +125,7 @@ def ledgers(ref, period, work_scope, user, mode="") -> dict:
     elif covering:
         # 选过的那本不见了、只剩这一本：不拿它当默认，请人选（D-222，同 ERP）
         # 没选过、但这家一直写的那本不见了的也一样（12-31，`left_over.settled`）
-        chosen = None if _left_over(ref, row, month, covering[0], mode) or _elsewhere(ref, month, covering[0]) else covering[0]
+        chosen = None if _left_over(ref, row, month, covering[0], mode) or _elsewhere(ref, month, covering[0], mode) else covering[0]
     else:
         chosen = (identity.writable_first(sets) or [None])[0]  # 一本都不覆盖：最新一本可写的
     marked = {id(item) for item in covering}
@@ -137,10 +137,10 @@ def ledgers(ref, period, work_scope, user, mode="") -> dict:
 
 
 
-def _elsewhere(ref, month, book) -> bool:
+def _elsewhere(ref, month, book, mode) -> bool:
     from pearnly_cowork.companies import left_over
 
-    used = left_over.settled(ref, month)
+    used = left_over.settled(ref, month, mode)
     return bool(used) and not any(_same_key(used[1], key) for _connection, key in book.get("places") or [("", book.get("key"))])
 
 

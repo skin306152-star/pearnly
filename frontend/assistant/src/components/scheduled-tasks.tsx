@@ -776,7 +776,9 @@ function RuleDialog({ tr, rule, seed = null, onClose, onSaved }: {
           if (item && !found) found = { group: g, item };
         }
       }
-      setLost(Boolean(own && list.length && !found));
+      const gone = Boolean(own && list.length && !found);
+      setLost(gone);
+      if (gone) setAccountSet("");
       if (found) {
         setYear(found.group.value);
         if (!found.item.left_over || norm(found.item.value) === norm(rule?.account_set_key || "")) setAccountSet(found.item.value);

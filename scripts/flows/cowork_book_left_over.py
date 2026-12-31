@@ -7,7 +7,8 @@
 
 1. LINE「采购销售录入 → 本地 Express」打税号：列出来、带位置，点了才选；那本还在时、没有依据时照旧（列两本 / 直接选上）。
    在站点里照 LINE 回调调的函数走，回复在脚本里截下，不连 LINE。
-2. 网页「新建录入」、录入规则（文件夹任务）新建、CC 网页的定时任务新建：选了那个文件夹，账套空着，选项带位置；连接上次选过的也一样。
+2. 网页「新建录入」、录入规则（文件夹任务）新建、网页与 CC 里打开以前按那本建的任务：选了那个文件夹，账套空着，选项带位置；
+   这台浏览器上次选的是不见了的那本、或剩下的那本，都一样。CC 新建任务先选公司、不选账套，不在这里。
 不连 Express、不调模型。
 """
 from __future__ import annotations
@@ -20,7 +21,7 @@ from cowork_operator_lib import BASE, CLEANUP, LABEL, TAX  # noqa: E402
 from erp_lib import JS, js_value  # noqa: E402
 
 TITLE = "Cowork 公司用的账套不见了、只剩同名的另一本：LINE 打税号、网页新建录入、录入规则、CC 定时任务都不替人选，列出来带位置（D-222）"
-MY_LABEL, MY_TAX = "Flow book left over", "0994000777055"
+MY_LABEL, MY_TAX = "Flow book left over", "0994000777086"
 LEFT = "locb"
 
 
@@ -45,7 +46,7 @@ def book(root, code, name, tax, uid):
             "tax_id": tax, "branch": "00000", "period_start": year + "-01-01", "period_end": year + "-12-31"}
 USED = book("D:\\\\SRVA\\\\69EXP", "TEST", "Flow Left Co", MY_TAX, "f10f0069-000000a1")
 LEFT = book("D:\\\\LOCB\\\\69EXP", "TEST", "Flow Left Co", MY_TAX, "f10f0069-000000b1")
-OTHER = book("D:\\\\LOCB\\\\68EXP", "OTHER", "Flow Other Co", "0994000777063", "f10f0069-000000c1")
+OTHER = book("D:\\\\LOCB\\\\68EXP", "OTHER", "Flow Other Co", "0994000777094", "f10f0069-000000c1")
 def report(*books):
     heartbeat._receive(machine, {"account_set": books[0]["path"], "express_root": books[0]["root"], "account_sets": list(books),
         "accounts": [{"code": code} for code in ("A", "V", "P", "S", "O", "R", "5300")],
@@ -77,7 +78,7 @@ line_seen = {}
 frappe.local.lang = "en"
 report(USED, LEFT, OTHER)
 used_key, left_key = key("srva"), key("locb\\\\69exp")
-row = frappe.db.get_value("Cowork Company", {"identity": "tax:" + MY_TAX}, ["name", "identity", "workspace"], as_dict=True)
+row = frappe.db.get_value("Cowork Company", {"name": company["id"]}, ["name", "identity", "workspace"], as_dict=True)
 def forget():
     frappe.db.set_value("Cowork Workspace", ws, "document_policy", kept, update_modified=False)
     frappe.db.commit()
@@ -99,6 +100,14 @@ pool.note_written(conn["name"], used_key, credentials.device_id(machine.credenti
 frappe.db.commit()
 report(LEFT, OTHER)
 line_seen["written"] = line_says(MY_TAX)
+# 以前按固定账套建的任务（没记公司），用的就是不见了的那本
+rule = frappe.new_doc("Cowork Folder Intake Rule")
+rule.update({"name": "CWFR-flow-left", "workspace": ws, "connection": conn["name"], "title": "Flow left task", "account_set_key": used_key,
+             "account_label": "69EXP · Flow Left Co", "direction": "purchase", "posting_kind": "service", "run_day": 1, "run_time": "22:00",
+             "owner": "admin@cowork.regression", "enabled": 0, "adapter": "express"})
+frappe.db.delete("Cowork Folder Intake Rule", {"name": rule.name})
+rule.db_insert(ignore_if_duplicate=True)
+frappe.db.commit()
 print(json.dumps({"connection": conn["name"], "used": used_key, "left": left_key, "line": line_seen}, ensure_ascii=False, default=str))
 '''
 
@@ -151,34 +160,37 @@ all('.page-head .primary-action')[0].click();
 await until(()=>window.cur_dialog&&cur_dialog.display&&cur_dialog.fields_dict.account_set_key, 20000); await sleep(800);
 const d=cur_dialog; d.fields_dict.target.$wrapper.find('.pearnly-choice-card[data-value="express"]').trigger('click');
 const seen=await read(d,'year','account_set_key'); return seen;"""},
+        {"name": "录入规则：打开原有任务", "shot": True, "file": "4-rule-edit", "js": JS + READ + _mine_only(params) + f"""
+{stored}{js_value(params["left"])}); window.cur_dialog&&cur_dialog.hide(); await sleep(600);
+const row=await until(()=>all('.result .list-row-container a, .result .list-row-container .list-subject').find(e=>/Flow left task/.test(e.textContent)), 15000);
+if(!row) return {{error:'no task row'}}; row.click();
+await until(()=>window.cur_dialog&&cur_dialog.display&&cur_dialog.fields_dict.account_set_key, 20000); await sleep(1500);
+const seen=await read(cur_dialog,'year','account_set_key'); cur_dialog.hide(); return seen;"""},
         {"name": "转到 CC", "js": "setTimeout(()=>{location.href='/assistant?view=tasks';}, 50); return {};", "wait_ms": 8000},
-        {"name": "CC 定时任务新建", "shot": True, "file": "4-task", "js": JS.replace("$.active===0", "true") + """
-const opener=()=>all('button').find(b=>/新建|新增/.test(b.textContent)&&/任务/.test(b.textContent)&&b.closest('main,[role=dialog]'));
-await until(opener, 30000); await sleep(1500);
-const button=opener(); if(!button) return {error:'no new task button', buttons: all('button').map(b=>b.textContent.trim()).filter(Boolean).slice(0,40)};
-button.click(); await sleep(1500);
-const card=await until(()=>all('[role=dialog] button, .cc-modal button').find(b=>/Express/.test(b.textContent)&&!b.disabled), 15000); if(!card) return {error:'no express card', text: document.body.innerText.slice(0,800)};
-card.click(); await sleep(2500);
-const selects=()=>all('select.cc-input'); const pickOf=test=>selects().find(s=>[...s.options].some(o=>test(o.textContent)));
+        {"name": "CC 定时任务：打开原有任务", "shot": True, "file": "5-task-edit", "js": JS.replace("$.active===0", "true") + """
+const task=await until(()=>all('[data-task="CWFR-flow-left"] button')[0], 30000); if(!task) return {error:'no task', text: document.body.innerText.slice(0,600)};
+task.click(); await sleep(1500);
+const pickOf=test=>all('select.cc-input').find(s=>[...s.options].some(o=>test(o.textContent)));
 const set=(s,v)=>{Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(s,v);s.dispatchEvent(new Event('change',{bubbles:true}));};
-const folder=await until(()=>pickOf(t=>/69EXP$/i.test(t)), 15000); if(!folder) return {error:'no folder', options: selects().map(s=>[...s.options].map(o=>o.textContent))};
+const folder=await until(()=>pickOf(t=>/69EXP$/i.test(t)), 15000); if(!folder) return {error:'no folder', options: all('select.cc-input').map(s=>[...s.options].map(o=>o.textContent))};
+const save=()=>all('[role=dialog] button[data-primary], .cc-modal button[data-primary]').pop(); const before=folder.value, saveable=save()?!save().disabled:null;
 set(folder,[...folder.options].find(o=>/69EXP$/i.test(o.textContent)).value); await sleep(1500);
-const book=await until(()=>pickOf(t=>/Flow Left Co/.test(t)), 10000); if(!book) return {error:'no account set', options: selects().map(s=>[...s.options].map(o=>o.textContent))};
+const book=await until(()=>pickOf(t=>/Flow Left Co/.test(t)), 10000); if(!book) return {error:'no account set', options: all('select.cc-input').map(s=>[...s.options].map(o=>o.textContent))};
 const picked=book.value; const options=[...book.options].filter(o=>o.value).map(o=>({value:o.value,label:o.textContent}));
 set(book, options[0].value); await sleep(500);
-return {picked, options, chosen: book.value};"""},
+return {before, saveable, picked, options, chosen: book.value};"""},
     ]
 
 
 def judge(params, results, camera_code=None):
     by = {r.get("step"): r.get("value") or {} for r in results}
     out = []
-    for name in ("网页新建录入", "网页新建录入：上次选的是不见了的那本", "录入规则新建", "CC 定时任务新建"):
+    for name in ("网页新建录入", "网页新建录入：上次选的是不见了的那本", "录入规则新建", "录入规则：打开原有任务", "CC 定时任务：打开原有任务"):
         seen = by.get(name) or {}
         options = seen.get("options") or []
         out.append({"case": f"{name}：剩下的那本不自动选上，选项带位置，点了照选", "seen": seen,
                     "ok": seen.get("picked") == "" and not seen.get("before") and len(options) == 1 and params["left"] in options[0]["label"].lower()
-                    and (seen.get("chosen") or "").lower() == params["left"]})
+                    and (seen.get("chosen") or "").lower() == params["left"] and not seen.get("saveable")})
     return out
 
 

@@ -76,8 +76,8 @@ Q_REACHERS_OF = (f"SELECT account_key, device, writable FROM `tab{REACH}` WHERE 
                  f"AND state='ok'")
 Q_REGISTRATIONS_OF = (f"SELECT account_key, uid, content_key, last_writer_device, last_written_at FROM `tab{ACCOUNT_SET}` "
                       f"WHERE name IN %s")
-Q_WRITTEN = (f"SELECT account_key, label, uid, attributes_json, last_written_at FROM `tab{ACCOUNT_SET}` "
-             f"WHERE connection=%s AND last_written_at IS NOT NULL")
+Q_REGISTERED = (f"SELECT account_key, label, uid, content_key, attributes_json, last_written_at FROM `tab{ACCOUNT_SET}` "
+                f"WHERE connection=%s")
 Q_ENTERED_OF = f"SELECT account_key, attributes_json FROM `tab{ACCOUNT_SET}` WHERE name IN %s"
 Q_WRITABLE = (f"SELECT account_key, path, root, registry_row FROM `tab{REACH}` WHERE connection=%s AND device=%s "
               f"AND state='ok' AND writable=1")
@@ -252,11 +252,33 @@ def registrations_of(connection, account_keys):
     return {row.account_key: row for row in _rows(Q_REGISTRATIONS_OF, (names,))}
 
 
-def written_books(connection) -> list:
-    """这条连接上写成过的账套（:func:`note_written`），连同此刻不在目录里的：``[{key, label, uid, attributes, at}]``。只读，
-    给「剩下的那本」判断用（`left_over`）。"""
+def registered_books(connection, listed) -> list:
+    """这条连接登记过的账套，连同此刻不在目录里的：``[{key, label, uid, attributes, at}]``（``at``：最近写成的时刻，:func:`note_written`，没写过是
+    空）。``listed``：目录里的键。作废的旧登记（:func:`_superseded`，同一本换了新登记）的 ``at`` 不算。只读，给「剩下的那本」判断用
+    （`left_over`）。"""
+    rows, listed = _rows(Q_REGISTERED, (connection,)) if connection else [], {identity(key) for key in listed or ()}
+    hidden = set()
+    if any(row.last_written_at and row.account_key not in listed for row in rows):
+        hidden = _hidden(rows, _rows(Q_REACH, (connection,)), _utc_now())
     return [{"key": row.account_key, "label": row.label, "uid": row.uid, "attributes": model.parse(row.attributes_json, {}) or {},
-             "at": row.last_written_at} for row in _rows(Q_WRITTEN, (connection,))] if connection else []
+             "at": None if row.account_key in hidden else row.last_written_at} for row in rows]
+
+
+def _utc_now():
+    from pearnly_core.cc_desktop.contracts import utc_naive
+
+    return utc_naive(datetime.now(timezone.utc))
+
+
+def _hidden(rows, reach, now) -> set:
+    """:func:`_superseded`，报到时间从可达行里取（同 :func:`listing`）。"""
+    seen, live_ok = {}, {}
+    for row in reach:
+        for found in ((seen,) if row.state == STALE else (seen, live_ok) if row.state == OK else ()):
+            if row.seen_at and (row.account_key not in found or row.seen_at > found[row.account_key]):
+                found[row.account_key] = row.seen_at
+    reached = {row.account_key for row in reach if row.state in (OK, STALE)}
+    return _superseded([row for row in rows if row.account_key in reached], seen, live_ok, now)
 
 
 def entered_of(connection, account_keys):

@@ -96,8 +96,8 @@ class Db:
             return [Doc(role="Cowork Intake")]
         if any(table in query for table in ("FROM `tabUser`", "FROM `tabCowork Workspace`", "FROM `tabCowork Client`")):
             return [Doc(enabled=1)]
-        if "FROM `tabCowork Express Account Set`" in query and "last_written_at IS NOT NULL" in query:
-            return []  # 写成过的账套（`pool.written_books`，D-222）：普通读
+        if "FROM `tabCowork Express Account Set`" in query and "last_written_at" in query:
+            return []  # 登记过的账套（`pool.registered_books`，D-222）：普通读
         raise AssertionError(query)
 
 
