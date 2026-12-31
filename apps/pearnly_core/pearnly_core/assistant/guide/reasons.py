@@ -5,7 +5,7 @@
 
 确定时出错（`run._confirm_documents` / `run.confirm` 的兜底）：
 - 产品用 ``frappe.throw`` 拒的（``ValidationError`` 一族、``PermissionError``），正式文案就是原因，原样用（去掉标签、截长）；
-- 保存撞上别处的改动（`transaction.conflicts.is_conflict`）是框架自己的英文原文，不当正式文案，用通用那句；
+- 保存撞上别处的改动（`transaction.conflicts.is_conflict`）是框架自己的英文原文，不当正式文案，用通用那句；撞唯一键的数据库原文同样（12-31）；
 - 带码的按表；
 - 都没有（程序出错）回一句通用的「处理出错」（``guide.reason.failed``）。错误编号只进运行记录（Error Log），不上卡片。
 """
@@ -39,6 +39,9 @@ def _formal(exc: BaseException) -> str:
     kinds = tuple(kind for kind in (getattr(frappe, "ValidationError", None), getattr(frappe, "PermissionError", None))
                   if isinstance(kind, type))
     if not kinds or not isinstance(exc, kinds):
+        return ""
+    if any(not isinstance(part, str) for part in exc.args):
+        # 框架自己抛的（撞唯一键的 ``UniqueValidationError(单据类型, 名字, 数据库异常)``）：``str`` 出来是数据库原文，不是写给人看的（12-31 真机）
         return ""
     message = html.unescape(_TAG.sub("", str(exc or ""))).strip()
     return message[:MAX]

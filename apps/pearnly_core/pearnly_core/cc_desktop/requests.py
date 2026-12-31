@@ -16,6 +16,7 @@ from frappe import _
 from pearnly_core.cc_desktop import books, devices, documents, products, request_wake, store
 from pearnly_core.cc_desktop.wire import request_contracts as contracts
 from pearnly_core.cc_desktop.wire import route_contracts
+from pearnly_core.transaction import keyed
 
 REQUEST = documents.REQUEST
 LEASE_SCAN = 50
@@ -107,7 +108,7 @@ def create(kind, request_key, params, *, book_key="", actor, target_device="", t
     """建一件（同一请求号已经有了结的旧行就换掉）。回 ``{request, status}``。调用方先 :func:`find`、:func:`waiting`。
     定向给一台电脑的种类（``DEVICE_KINDS``，取日志）带 ``target_device``、不带账套键，只派给那台。``tried``：这几台交回的结果
     不能用（产品判，如科目表读回空），这一件不再给它们（用户 12-14）。``actor`` 给空 = 系统自动排的、没有人在等：排在有人等的后面
-    （`request_contracts.LEASE_ORDER`）；之后有人要用同一件就 :func:`wanted`。"""
+    （`request_contracts.LEASE_ORDER`）；之后有人要用同一件就 :func:`wanted`。别处同一刻先建成了同一件：回那一件，不报错（:func:`_add`）。"""
     kind = contracts.kind(kind)
     if kind not in _kinds():
         frappe.throw(_("cc_desktop.request_invalid"))
@@ -131,15 +132,36 @@ def create(kind, request_key, params, *, book_key="", actor, target_device="", t
     _clean()
     name = secrets.token_hex(16)
     tried = sorted({item for item in tried or () if isinstance(item, str) and item}) if not target_device else []
-    documents.new(REQUEST, name, {"request_key": request_key, "kind": kind, "actor": actor, "book_key": book_key,
-                                  "target_device": target_device, "tried_devices": json.dumps(tried) if tried else "",
-                                  "params": json.dumps(params, ensure_ascii=False, sort_keys=True), "status": "requested",
-                                  "requested_at": _now(), "received_bytes": 0})
+    values = {"request_key": request_key, "kind": kind, "actor": actor, "book_key": book_key,
+              "target_device": target_device, "tried_devices": json.dumps(tried) if tried else "",
+              "params": json.dumps(params, ensure_ascii=False, sort_keys=True), "status": "requested",
+              "requested_at": _now(), "received_bytes": 0}
+    first = keyed.write(lambda taken: _add(name, values, taken))
+    if first is not None:
+        wanted(first, actor)  # 先建成的是系统自动排的、这边有人在等：提到前面读
+        return first
     if target_device:
         request_wake.ring([target_device])
     else:
         request_wake.ring((books.reachers([book_key], writable_only=False) or {}).get(book_key) or ())
     return {"request": name, "status": "requested"}
+
+
+def _add(name, values, taken) -> dict | None:
+    """插入这一件，回 None。``taken``：别处同一刻先建成了同一个请求号（写账准备、主档同步、每分钟的检查都会请电脑读同一本，12-31 真机：
+    整批写入失败、卡片露出数据库原文）——它还没了结就用它（回 :func:`_view`），已了结的换掉。加锁读：普通读还看不到它。"""
+    if taken:
+        row = frappe.db.get_value(REQUEST, {"request_key": values["request_key"]}, list(FIELDS), as_dict=True, for_update=True)
+        if row:
+            if row.kind != values["kind"] or values["target_device"] and (row.actor, row.target_device) != (values["actor"], values["target_device"]):
+                frappe.throw(_("cc_desktop.request_invalid"))  # 定向的（日志、远程）只认本人对这台电脑的那件
+            made = _view(row)
+            if made["status"] in ("requested", "leased", "done"):
+                return made
+            store.drop(row.name)
+            documents.remove(REQUEST, row.name)
+    documents.new(REQUEST, name, values)
+    return None
 
 
 def wanted(made, actor=None) -> None:

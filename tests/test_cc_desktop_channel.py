@@ -1742,6 +1742,32 @@ class CloudLink(Base):
 
 
 class Requests(Base):
+    def twice(self, first, **more):
+        """两处同一刻请同一个请求号：第二处先查没有，插入前第一处的提交了（``first``：第一处那行改成什么样）。"""
+        values = {"account_set": "X", "account_root": ""}
+        made = requests.create("express_masters", "erp_masters:same", values, book_key="b", actor="")
+        frappe.db.set_value(documents.REQUEST, made["request"], first)
+        real = frappe.get_all
+        def unseen(doctype, **how):
+            return [] if (how.get("filters") or {}).get("request_key") else real(doctype, **how)
+        with mock.patch.object(requests.request_wake, "ring") as ring, mock.patch.object(frappe, "get_all", unseen), \
+                mock.patch.object(frappe.local, "message_log", ["earlier"], create=True):
+            again = requests.create("express_masters", "erp_masters:same", values, book_key="b", actor="staff@x")
+            self.assertEqual(frappe.local.message_log, ["earlier"])
+        rows = [row for row in fake.STATE.db.table(documents.REQUEST).values() if row["request_key"] == "erp_masters:same"]
+        self.assertEqual(len(rows), 1)
+        return made, again, rows[0], ring.called
+
+    def test_the_same_request_made_twice_at_once_is_one_request(self):
+        """12-31 真机：写账准备与别处同一刻请电脑读同一本，后到的撞唯一键，整批写入失败。"""
+        made, again, row, rang = self.twice({"status": "requested"})
+        self.assertEqual((again["request"], again["status"], rang), (made["request"], "requested", False))
+
+    def test_a_finished_one_made_at_the_same_moment_is_replaced(self):
+        made, again, row, rang = self.twice({"status": "failed", "code": "read_failed"})
+        self.assertNotEqual(again["request"], made["request"])
+        self.assertEqual((row["name"], row["status"], rang), (again["request"], "requested", True))
+
     def test_shared_kind_read_by_a_reaching_computer(self):
         made = self.register("staff@x", KEY_A)
         office = self.context(made["device"], "staff@x")
