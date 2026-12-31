@@ -105,7 +105,7 @@ class WebsiteTest(unittest.TestCase):
                 elif href.startswith("#"):
                     self.assertIn(href[1:], page.ids, f"{path} → {href}")
                 else:
-                    self.assertRegex(href, r"^(https://|mailto:)", f"{path} → {href}")
+                    self.assertRegex(href, r"^(https://|mailto:|tel:\+66\d{9}$)", f"{path} → {href}")
 
     def test_structured_data_parses(self):
         for path, page in self.pages.items():
@@ -113,6 +113,22 @@ class WebsiteTest(unittest.TestCase):
             data = json.loads(page.ld[0])
             types = {node["@type"] for node in data["@graph"]}
             self.assertIn("Organization", types, path)
+
+    def test_every_page_offers_the_contact_phone(self):
+        """联系电话：每页页脚都能拨，关于页、隐私页、条款页的联系栏也有；结构化数据是同一个号码。"""
+        tel = "tel:" + C.PHONE_INTL
+        self.assertEqual("+66" + C.PHONE.replace("-", "")[1:], C.PHONE_INTL)
+        for path, page in self.pages.items():
+            self.assertIn(tel, page.hrefs, path)
+            org = next(n for n in json.loads(page.ld[0])["@graph"] if n["@type"] == "Organization")
+            self.assertEqual((org["telephone"], org["contactPoint"]["telephone"]), (C.PHONE_INTL, C.PHONE_INTL), path)
+        for key in ("about", "privacy", "terms"):
+            for lang in C.LANGS:
+                self.assertGreaterEqual(self.pages[build.url(lang, key)].hrefs.count(tel), 2, (key, lang))
+        for lang in C.LANGS:
+            about = (self.out / build.url(lang, "about").lstrip("/") / "index.html").read_text(encoding="utf-8")
+            self.assertEqual(len(C.ABOUT[lang]["rows"]), 7)
+            self.assertIn(f'<th>{C.ABOUT[lang]["rows"][3]}</th><td>{build.phone_link()}</td>', about)
 
     def test_sitemap_lists_every_page_and_robots_points_at_it(self):
         sitemap = (self.out / "sitemap.xml").read_text(encoding="utf-8")

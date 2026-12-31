@@ -7,6 +7,9 @@ SITE = "https://pearnly.com"
 LINE_URL = "https://line.me/R/ti/p/@pearnly"
 LINE_ID = "@pearnly"
 EMAIL = "hello@pearnly.com"
+# 对外联系电话（与欢迎邮件、登录页同一个号码）：页面显示国内写法，拨号链接与结构化数据用国际写法。
+PHONE = "086-889-2228"
+PHONE_INTL = "+66868892228"
 YOUTUBE_URL = "https://www.youtube.com/@pearnlyth"
 TUTORIALS_URL = YOUTUBE_URL + "/playlists"   # 顶栏「使用教程」：频道里按产品分的播放列表
 COMPANION_URL = "/downloads/companion/CC-Setup.exe"
@@ -97,7 +100,7 @@ COMMON = {
         "videos": "วิดีโอสอนใช้งาน",
         "tools_more": "เครื่องมืออื่นๆ",
         "contact_title": "อยากลองใช้กับงานของคุณ?",
-        "contact_text": "ทักมาทาง LINE เพื่อนัดดูเดโมกับเอกสารจริงของคุณ หรือส่งอีเมล แล้วเราจะติดต่อกลับ",
+        "contact_text": "ทักมาทาง LINE เพื่อนัดดูเดโมกับเอกสารจริงของคุณ หรือโทรหาเรา หรือส่งอีเมล แล้วเราจะติดต่อกลับ",
         "contact": "ติดต่อ",
         "operator": "ให้บริการโดย",
         "reg_no": "เลขทะเบียนนิติบุคคล",
@@ -129,7 +132,7 @@ COMMON = {
         "videos": "Tutorial videos",
         "tools_more": "More tools",
         "contact_title": "Want to try it on your own work?",
-        "contact_text": "Message us on LINE to book a demo with your own documents, or email us and we will get back to you.",
+        "contact_text": "Message us on LINE to book a demo with your own documents, call us, or email us and we will get back to you.",
         "contact": "Contact",
         "operator": "Operated by",
         "reg_no": "Registration no.",
@@ -161,7 +164,7 @@ COMMON = {
         "videos": "教程视频",
         "tools_more": "其他工具",
         "contact_title": "想用在你自己的业务上？",
-        "contact_text": "在 LINE 上预约演示，用你自己的单据试；或发邮件，我们会尽快回复。",
+        "contact_text": "在 LINE 上预约演示，用你自己的单据试；也可以打电话，或发邮件，我们会尽快回复。",
         "contact": "联系",
         "operator": "运营方",
         "reg_no": "企业注册号",
@@ -612,7 +615,7 @@ ABOUT = {
             ("ข้อมูลของคุณเป็นของคุณ", "ใช้ข้อมูลเพื่อให้บริการเท่านั้น รายละเอียดอยู่ในนโยบายความเป็นส่วนตัว"),
         ],
         "company_title": "ข้อมูลบริษัท",
-        "rows": ["ชื่อนิติบุคคล", "เลขทะเบียนนิติบุคคล", "ที่อยู่", "อีเมล", "LINE", "เว็บไซต์ MR.ERP"],
+        "rows": ["ชื่อนิติบุคคล", "เลขทะเบียนนิติบุคคล", "ที่อยู่", "โทรศัพท์", "อีเมล", "LINE", "เว็บไซต์ MR.ERP"],
     },
     "en": {
         "title": "About us | Pearnly by MR. ERP COMPANY LIMITED",
@@ -637,7 +640,7 @@ ABOUT = {
             ("Your data stays yours", "We use it only to provide the service. Details are in the privacy policy."),
         ],
         "company_title": "Company details",
-        "rows": ["Legal name", "Registration no.", "Address", "Email", "LINE", "MR.ERP website"],
+        "rows": ["Legal name", "Registration no.", "Address", "Phone", "Email", "LINE", "MR.ERP website"],
     },
     "zh": {
         "title": "关于我们 | Pearnly · MR. ERP COMPANY LIMITED",
@@ -662,7 +665,7 @@ ABOUT = {
             ("你的数据属于你", "只用于提供服务，详见隐私政策。"),
         ],
         "company_title": "公司信息",
-        "rows": ["公司名称", "企业注册号", "地址", "邮箱", "LINE", "MR.ERP 网站"],
+        "rows": ["公司名称", "企业注册号", "地址", "电话", "邮箱", "LINE", "MR.ERP 网站"],
     },
 }
 

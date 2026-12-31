@@ -76,6 +76,9 @@ def jsonld(data):
 
 ORG = {"@type": "Organization", "@id": C.SITE + "/#org", "name": "Pearnly", "legalName": C.COMPANY["legal_name"],
        "taxID": C.COMPANY["reg_no"], "url": C.SITE + "/", "logo": C.SITE + "/static/logo-mark-512.png", "email": C.EMAIL,
+       "telephone": C.PHONE_INTL,
+       "contactPoint": {"@type": "ContactPoint", "contactType": "customer support", "telephone": C.PHONE_INTL, "email": C.EMAIL,
+                        "areaServed": "TH", "availableLanguage": [C.LANGS[l]["html"] for l in C.LANGS]},
        "address": {"@type": "PostalAddress", **C.COMPANY["postal"]}, "sameAs": [C.LINE_URL, C.YOUTUBE_URL, C.MRERP_URL]}
 
 # 线条图标（24 网格，描边用 currentColor）。
@@ -204,6 +207,7 @@ def footer(lang):
     <div><h2>{esc(t["nav"]["tools"])}</h2><ul>{tools}</ul></div>
     <div><h2>{esc(t["contact"])}</h2><ul>
       <li><a href="{C.LINE_URL}" rel="noopener">LINE {esc(C.LINE_ID)}</a></li>
+      <li>{phone_link()}</li>
       <li><a href="mailto:{C.EMAIL}">{esc(C.EMAIL)}</a></li>
       <li><a href="{C.YOUTUBE_URL}" rel="noopener">YouTube</a></li>
     </ul></div>
@@ -217,6 +221,12 @@ def footer(lang):
 </body>
 </html>
 """
+
+
+def phone_link(cls=""):
+    """联系电话：显示国内写法，点一下按国际写法拨号。"""
+    attr = f' class="{cls}"' if cls else ""
+    return f'<a{attr} href="tel:{C.PHONE_INTL}">{esc(C.PHONE)}</a>'
 
 
 def line_message(text):
@@ -238,12 +248,12 @@ def cta_buttons(lang, extra="", name="Pearnly", consult=False):
 
 def contact(lang, name="Pearnly", consult=False):
     t = C.COMMON[lang]
-    mail = f'<a class="btn light" href="mailto:{C.EMAIL}">{esc(C.EMAIL)}</a>'
+    others = phone_link("btn light") + f'<a class="btn light" href="mailto:{C.EMAIL}">{esc(C.EMAIL)}</a>'
     return f"""<section class="wrap section">
   <div class="panel cta reveal">
     <h2 class="display">{esc(t["contact_title"])}</h2>
     <p class="lead">{esc(t["contact_text"])}</p>
-    {cta_buttons(lang, mail, name, consult)}
+    {cta_buttons(lang, others, name, consult)}
   </div>
 </section>
 """
@@ -859,7 +869,7 @@ def page_about(lang):
     story = "".join(f"<p>{esc(x)}</p>" for x in a["story"])
     principles = "".join(f'<li class="card reveal"><h3>{esc(h)}</h3><p>{esc(d)}</p></li>' for h, d in a["principles"])
     industries = "".join(f"<span>{esc(x)}</span>" for x in m["industries"])
-    values = [C.COMPANY["legal_name"], C.COMPANY["reg_no"], C.COMPANY["address"][lang],
+    values = [C.COMPANY["legal_name"], C.COMPANY["reg_no"], C.COMPANY["address"][lang], phone_link(),
               f'<a href="mailto:{C.EMAIL}">{esc(C.EMAIL)}</a>', f'<a href="{C.LINE_URL}" rel="noopener">{esc(C.LINE_ID)}</a>',
               f'<a href="{C.MRERP_URL}" rel="noopener">mrerp4sme.com</a>']
     rows = "".join(f"<tr><th>{esc(k)}</th><td>{v if v.startswith('<a') else esc(v)}</td></tr>" for k, v in zip(a["rows"], values))
@@ -913,7 +923,7 @@ def page_policy(lang, key):
     toc = "".join(f'<li><a href="#s{i + 1}">{esc(h)}</a></li>' for i, (h, _b) in enumerate(pv["sections"]))
     sections = "".join(f'<h2 id="s{i + 1}">{esc(h)}</h2>{policy_blocks(b)}' for i, (h, b) in enumerate(pv["sections"]))
     contact_rows = (f'<p>{esc(C.COMPANY["legal_name"])} · {esc(C.COMPANY["address"][lang])}</p>'
-                    f'<p><a href="mailto:{C.EMAIL}">{esc(C.EMAIL)}</a> · <a href="{C.LINE_URL}" rel="noopener">LINE {esc(C.LINE_ID)}</a></p>')
+                    f'<p>{phone_link()} · <a href="mailto:{C.EMAIL}">{esc(C.EMAIL)}</a> · <a href="{C.LINE_URL}" rel="noopener">LINE {esc(C.LINE_ID)}</a></p>')
     graph = [ORG, breadcrumb(lang, trail),
              {"@type": "WebPage", "name": pv["h1"], "url": absolute(url(lang, key)), "inLanguage": C.LANGS[lang]["html"],
               "dateModified": effective, "publisher": {"@id": ORG["@id"]}}]
