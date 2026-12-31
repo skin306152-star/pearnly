@@ -20,7 +20,9 @@ from pearnly_erp_portal.inventory import count_state, positions, stock as stock_
 from pearnly_erp_portal.products import codes, gs1
 
 ROWS = 200
-INLINE_ROWS = 100  # 不超过这么多行当场进；更多的排后台
+# 不超过这么多行当场进，更多的排后台、显示进度。最慢的是全新物料（逐件建档）：本机约 0.016 秒一行，12-31 线上同类操作比本机慢 6–12 倍，
+# 按 0.2 秒一行算 30 行约 6 秒。耗时随行数直线上升、没有拐点，这里定的是「当场最多等几秒」；它只决定在哪儿进，不限制能传多少行
+INLINE_ROWS = 30
 TIMEOUT = 1800
 KEEP_SECONDS = 3600  # 进度与结果留多久
 STARTING_SECONDS = 5  # 刚发起时请求可能还没提交、任务还没排上

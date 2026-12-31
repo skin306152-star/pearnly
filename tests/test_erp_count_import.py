@@ -103,7 +103,7 @@ class CountImport(unittest.TestCase):
 
     def test_a_row_whose_warehouse_is_unknown_creates_no_item(self):
         result, written, made = self._apply([{"barcode": "NEW", "product_name": "new", "warehouse": "WH-001"}], {})
-        self.assertEqual(result, {"rows": 0, "counted": 0, "problems": [{"row": 2, "reason": "warehouse_not_found"}]})
+        self.assertEqual(result, {"rows": 0, "counted": 0, "problems": [{"row": 2, "reason": "warehouse_not_found", "value": "WH-001"}]})
         self.assertEqual((written, made), ([], []))
 
     def test_a_row_with_an_unlisted_location_is_reported_and_creates_no_item(self):

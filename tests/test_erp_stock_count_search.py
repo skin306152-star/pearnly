@@ -74,6 +74,29 @@ class StockCountSearch(unittest.TestCase):
                                                              express_code="16-062-04", barcode="885")])
         self.assertEqual(rows, [["PRD-1", "SEAL", "16-062-04 · 885"]])
 
+    def test_a_company_that_counts_unit_by_unit_also_lists_the_units(self):
+        from pearnly_erp_portal.inventory import count, serials
+
+        asked = []
+
+        def get_all(doctype, **options):
+            asked.append((doctype, options.get("filters")))
+            if doctype == serials.DOCTYPE:
+                return [frappe_dict(name="SRL-1", product="PRD-1", serial_no="MNTBB7A96P6000123", secondary_no="YS23", color="")]
+            return [("PRD-1", "Navara")]
+
+        def search(tracking):
+            with mock.patch.object(count.guard, "require"), mock.patch.object(count, "_get"), \
+                    mock.patch.object(count, "count_company", return_value="CO-1"), \
+                    mock.patch.object(count.companies, "unit_tracking", return_value=tracking), \
+                    mock.patch.object(count.document_search, "documents", lambda _doctype, filters, _text: (filters, None)), \
+                    mock.patch.object(count.frappe, "get_all", get_all):
+                return count.search_count_units(count="STC-1", txt="P6000123")
+
+        self.assertEqual(search(True), [["SRL-1", "MNTBB7A96P6000123", "Navara · YS23"]])
+        self.assertEqual(asked[0][1], {"company": "CO-1", "status": serials.IN_STOCK})
+        self.assertEqual(search(False), [])
+
     def test_listed_asks_for_the_code_only_when_no_plain_match(self):
         from pearnly_erp_portal.masters import link_search
 

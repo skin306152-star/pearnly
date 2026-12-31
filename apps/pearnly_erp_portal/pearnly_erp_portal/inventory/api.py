@@ -804,7 +804,8 @@ def api_stock_count_lookup(**kwargs):
 def api_stock_count_product_search(doctype, txt, searchfield, start, page_len, filters):
     """盘点录入框的选择框查询（原生 Link 的 `get_query`，框架按页传 `start` / `page_len`）。"""
     filters = frappe.parse_json(filters) if isinstance(filters, str) else (filters or {})
-    return counts.search_count_products(count=filters.get("count"), txt=txt, start=start, page_len=page_len)
+    units = counts.search_count_units(count=filters.get("count"), txt=txt) if not int(start or 0) else []
+    return units + counts.search_count_products(count=filters.get("count"), txt=txt, start=start, page_len=page_len)
 
 
 @frappe.whitelist(methods=["POST"])

@@ -249,7 +249,8 @@ def apply_import(*, count, rows, progress=None) -> dict:
             batch.write()
             outcome = _import_unit(task, row, company)
             if outcome not in ("counted", "listed"):
-                problems.append({"row": number, "reason": outcome})
+                problems.append({"row": number, "reason": outcome,
+                                 **({"value": str(row.get("warehouse") or "").strip()} if outcome == "warehouse_not_found" else {})})
                 continue
             applied += 1
             counted += outcome == "counted"
@@ -270,7 +271,7 @@ def apply_import(*, count, rows, progress=None) -> dict:
         # 先认仓再建物料：仓认不出的行整行不进，不能留下刚建的物料（12-31）
         warehouse = places.find(row.get("warehouse"))
         if not warehouse:
-            problems.append({"row": number, "reason": "warehouse_not_found"})
+            problems.append({"row": number, "reason": "warehouse_not_found", "value": str(row.get("warehouse") or "").strip()})
             continue
         refused = batch.refusal(warehouse, row)  # 仓位也先认，同上
         if refused:
@@ -1322,6 +1323,39 @@ def count_products(*, count, txt="", start=0, page_len=20) -> list:
     return link_search.listed(PRODUCT, where, params, typed, order, columns, start=start, limit=page_len, otherwise=by_code)
 
 
+UNIT_OPTIONS = 10
+
+
+def search_count_units(*, count, txt="") -> list:
+    """按台的公司，录入框里打车架号 / 第二个号（一段也行）：列本公司在库的台，排在物料前面。回车按号认得到的这里都有
+    （:func:`unit_of_code` 同一范围）；选中交回台的记录号，`lookup_count` 照扫到这一台处理。普通公司没有。"""
+    from pearnly_erp_portal.inventory import serials
+
+    guard.require("count.read")
+    _get(count)
+    company, typed = count_company(count), " ".join(str(txt or "").split())
+    if not typed or not companies.unit_tracking(company):
+        return []
+    filters, or_filters = document_search.documents(serials.DOCTYPE, {"company": company, "status": serials.IN_STOCK},
+                                                    typed[:serials.MAX_NO])
+    rows = frappe.get_all(serials.DOCTYPE, filters=filters, or_filters=or_filters, order_by="serial_no asc",
+                          fields=["name", "product", "serial_no", "secondary_no", "color"], limit_page_length=UNIT_OPTIONS)
+    rows = rows or serials.lookup(typed, company, statuses=(serials.IN_STOCK,))[:UNIT_OPTIONS]  # GS1 码里的序列号
+    names = dict(frappe.get_all(PRODUCT, filters={"name": ["in", [row.product for row in rows] or [""]]},
+                                fields=["name", "product_name"], as_list=True, limit_page_length=UNIT_OPTIONS))
+    return [[row.name, row.serial_no, " · ".join(filter(None, (names.get(row.product), row.secondary_no, row.color)))] for row in rows]
+
+
+def _picked_unit(name, company):
+    """下拉里选中的那一台（:func:`search_count_units` 给的记录号）；不是台、不在库、不是这家的回 None。"""
+    from pearnly_erp_portal.inventory import serials
+
+    if not name or not companies.unit_tracking(company):
+        return None
+    return frappe.db.get_value(serials.DOCTYPE, {"name": name, "company": company, "status": serials.IN_STOCK},
+                               ["name", "product", "serial_no", "secondary_no", "color", "warehouse"], as_dict=True)
+
+
 def lookup_count(*, count, code=None, product=None):
     """查一个码/一个商品，准备录这一条：书上的行 + **别处还有多少**。
 
@@ -1333,6 +1367,9 @@ def lookup_count(*, count, code=None, product=None):
     task = _get(count)
     company = count_company(count)
     unit = None
+    if product and not code:
+        unit = _picked_unit(product, company)
+        product = unit.product if unit else product
     if code and not product and scan_codes.web_address(code):
         # 扫到的是网址（TIS 认证码等）：不查、不出「新建物料」，录入弹窗提示一句、相机接着扫（不弹提示框，同查不到；Cowork 同形状）
         return {"not_product_code": _(scan_codes.NOT_PRODUCT_CODE)}

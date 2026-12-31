@@ -688,7 +688,7 @@
 				indicator: "orange",
 				message: t("stock.count.importSkipped", problems.length) + "<br>"
 					+ problems.slice(0, 20).map((row) =>
-						`${p.escape(row.row)}: ${p.escape(reasons[row.reason] || row.reason)}`
+						`${p.escape(row.row)}: ${p.escape(reasons[row.reason] || row.reason)}${row.value ? `: ${p.escape(row.value)}` : ""}`
 					).join("<br>"),
 			});
 		}
