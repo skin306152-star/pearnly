@@ -91,16 +91,23 @@ class Codes:
 
 
 class Places:
-    """表里的仓名 → 这家公司启用着的仓；认不出回 None。空着的用盘点单的仓。"""
+    """表里的仓名 → 这家公司启用着的仓；认不出回 None。空着的用盘点单的仓。
 
-    def __init__(self, fallback, company):
+    整张表只写了一个仓名、系统里又没有它：那是对方自己的叫法，用建盘点时人选的仓（12-31；上传的是人家自己的表，不因叫法对不上整张丢）。
+    写了几个仓名的不替人猜。名字是系统里已停用的仓，不算「没有它」，照旧不收。"""
+
+    def __init__(self, rows, fallback, company):
         self.fallback, self.company, self.found = fallback, company, {}
+        self.names = {name for name in (str(row.get("warehouse") or "").strip() for row in rows) if name}
 
     def find(self, value):
         value = str(value or "").strip()
         if value not in self.found:
             try:
-                self.found[value] = warehouses.required(value or self.fallback, company=self.company)
+                name = warehouses.resolve(value, create=False, company=self.company) if value else None
+                if not name and (not value or self.names == {value}):
+                    name = warehouses.required(self.fallback, company=self.company)
+                self.found[value] = name
             except frappe.ValidationError:
                 frappe.clear_last_message()  # 原因写进问题清单；不再另弹一次提示
                 self.found[value] = None

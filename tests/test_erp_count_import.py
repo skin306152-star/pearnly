@@ -55,16 +55,25 @@ class CountImport(unittest.TestCase):
     def test_a_warehouse_name_is_resolved_once_and_leaves_no_popup(self):
         calls = []
 
-        def required(value, company):
+        def resolve(value, create, company):
             calls.append(value)
-            raise self.frappe.ValidationError
+            raise self.frappe.ValidationError  # 系统里有这个仓、已停用
 
-        with mock.patch.object(self.module.warehouses, "required", required), \
+        with mock.patch.object(self.module.warehouses, "resolve", resolve), \
                 mock.patch.object(self.module.frappe, "clear_last_message") as cleared:
-            places = self.module.Places("WH-1", "CO-1")
+            places = self.module.Places([{"warehouse": "WH-001"}], "WH-1", "CO-1")
             self.assertEqual([places.find("WH-001") for _row in range(9)], [None] * 9)
         self.assertEqual(calls, ["WH-001"])
         cleared.assert_called_once_with()
+
+    def test_the_one_name_a_sheet_uses_that_we_do_not_know_means_the_chosen_warehouse(self):
+        known = {"Main": "WH-2"}
+        with mock.patch.object(self.module.warehouses, "resolve", lambda value, create, company: known.get(value)), \
+                mock.patch.object(self.module.warehouses, "required", lambda value, company: value):
+            one = self.module.Places([{"warehouse": "WH-001"}, {"warehouse": ""}], "WH-1", "CO-1")
+            self.assertEqual((one.find("WH-001"), one.find("")), ("WH-1", "WH-1"))
+            two = self.module.Places([{"warehouse": "WH-001"}, {"warehouse": "Main"}], "WH-1", "CO-1")
+            self.assertEqual((two.find("WH-001"), two.find("Main")), (None, "WH-2"))
 
     def _apply(self, rows, places):
         """跑 `apply_import` 的取舍（写库换成记下交给成批写的行）→ (结果, 交去写的, 当场建的)。"""

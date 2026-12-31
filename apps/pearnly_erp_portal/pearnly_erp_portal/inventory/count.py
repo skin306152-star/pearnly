@@ -238,7 +238,7 @@ def apply_import(*, count, rows, progress=None) -> dict:
     company = count_company(task.name)
     tracking = companies.unit_tracking(company)
     known = count_import.Codes(rows, company)
-    places = count_import.Places(task.warehouse, company)
+    places = count_import.Places(rows, task.warehouse, company)
     batch = count_import.Batch(task)
     segment = Segments(after=lambda: count_state.lock_task(count))
     for number, row in enumerate(rows, start=2):
@@ -247,7 +247,7 @@ def apply_import(*, count, rows, progress=None) -> dict:
         if row.get("serial_no") and tracking:
             # 按台公司一台一行（岳父 10-25）：按车架号认台；表里没有的台 = 没盘到（同手机逐台扫）
             batch.write()
-            outcome = _import_unit(task, row, company)
+            outcome = _import_unit(task, row, company, places)
             if outcome not in ("counted", "listed"):
                 problems.append({"row": number, "reason": outcome,
                                  **({"value": str(row.get("warehouse") or "").strip()} if outcome == "warehouse_not_found" else {})})
@@ -310,7 +310,7 @@ def import_row(task, product, warehouse, row) -> None:
         _upsert_import_entry(task.name, item_name, row)
 
 
-def _import_unit(task, row, company) -> str:
+def _import_unit(task, row, company, places) -> str:
     """表里一台车那一行：认台 → 登记账面行 → 实盘 1 记这一台、0 撤掉上回导入记的那条、空着不记。
 
     车架号认不到（或认出几台、或和这一行的商品对不上）只报出这一行，**不当场建台**——建台走进货 / 入库单（岳父 10-25：
@@ -329,12 +329,11 @@ def _import_unit(task, row, company) -> str:
     quantity = row.get("counted_qty")
     if quantity is not None and quantity not in (0, 1):
         return "counted_qty:invalid"
-    try:
-        warehouse = _warehouse_of(row.get("warehouse"), unit.warehouse, company)
-    except frappe.ValidationError:
-        frappe.clear_last_message()  # 原因写进问题清单；不再另弹一次提示
+    # 仓库那格空着：就按这台在账的仓；
+    warehouse = places.find(row.get("warehouse") or unit.warehouse)
+    if not warehouse:
         return "warehouse_not_found"
-    # 仓库那格空着：就按这台在账的仓；仓位那格是这台实际在哪找到的（只作盘点记录）
+    # 仓位那格是这台实际在哪找到的（只作盘点记录）
     location = positions.clean_location(row.get("location"))
     product = frappe.db.get_value(PRODUCT, unit.product, "*", as_dict=True)
     item = _insert_item(task.name, product, warehouse, stock_service.current_balance(product["name"], warehouse).qty)
@@ -831,11 +830,6 @@ def valuation(product_id: str, key: tuple):
     if row.get("cost_set") and row.get("default_cost") is not None:
         return Decimal(str(row["default_cost"]))
     return None
-
-
-def _warehouse_of(value, fallback, company) -> str:
-    """上传导入那一列里的仓库名 → 真实的仓库（只认这份盘点所属公司已有的仓）。"""
-    return warehouses.required(value or fallback, company=company)
 
 
 def _row_found(row, wanted) -> bool:
