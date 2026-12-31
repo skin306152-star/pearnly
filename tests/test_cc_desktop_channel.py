@@ -1763,10 +1763,13 @@ class Requests(Base):
         made, again, row, rang = self.twice({"status": "requested"})
         self.assertEqual((again["request"], again["status"], rang), (made["request"], "requested", False))
 
-    def test_a_finished_one_made_at_the_same_moment_is_replaced(self):
+    def test_a_finished_one_made_at_the_same_moment_is_replaced_by_the_next_request(self):
+        """刚建成就读失败的：这一次照样回它（换新要排他锁，几处同时撞上会互锁），下一次找不到未了结的，再建就是新的。"""
         made, again, row, rang = self.twice({"status": "failed", "code": "read_failed"})
-        self.assertNotEqual(again["request"], made["request"])
-        self.assertEqual((row["name"], row["status"], rang), (again["request"], "requested", True))
+        self.assertEqual((again["request"], again["status"], rang), (made["request"], "failed", False))
+        self.assertIsNone(requests.find("express_masters", "erp_masters:same"))
+        self.assertNotEqual(requests.create("express_masters", "erp_masters:same", {"account_set": "X", "account_root": ""},
+                                            book_key="b", actor="staff@x")["request"], made["request"])
 
     def test_shared_kind_read_by_a_reaching_computer(self):
         made = self.register("staff@x", KEY_A)
