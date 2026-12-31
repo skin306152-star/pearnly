@@ -25,6 +25,7 @@ GUARDS = ("snapshot.fresh", "snapshot.require_clean")
 
 # (文件, 函数) → (条数, 理由)。逐处审过的结论（11-19 回滚审计）。
 REGISTERED = {
+    ("pearnly_erp_portal/pearnly_erp_portal/inventory/count_import.py", "discard"): (1, "只在盘点表导入出错的两处 except 里调：撤掉没提交的那半段，再删掉已提交的半截盘点（12-31）"),
     ("pearnly_control/pearnly_control/account/member_api.py", "execute"): (1, "失败分支撤销这次执行；要留的意图行服务里已先提交"),
     ("pearnly_core/pearnly_core/assistant/titles.py", "_finish"): (1, "后台取标题：领取已提交，失败日志随即提交"),
     ("pearnly_core/pearnly_core/assistant/context.py", "gone"): (1, "只在后台任务的出错分支里问（起标题：之前的都已提交；引擎回调：只撤销出错那一步自己的写）"),
