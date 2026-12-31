@@ -78,8 +78,9 @@ def _hits(adapter, rows, query) -> list:
 
 
 def certain(adapter: object, rows: Iterable[Any] | None, query: object) -> bool:
-    """只对上一份、且不靠容错（`text_search.only`）：能替人直接选上。"""
-    return text_search.only(_hits(adapter, rows, query)) is not None
+    """只对上一份、且不靠容错（`text_search.only`）：能替人直接选上。对上的是「剩下的那本」（``left_over``，D-222）不算，照样请人点。"""
+    row = text_search.only(_hits(adapter, rows, query))
+    return row is not None and not row.get("left_over")
 
 
 def similar(adapter: object, rows: Iterable[Any] | None, query: object) -> bool:
@@ -87,11 +88,15 @@ def similar(adapter: object, rows: Iterable[Any] | None, query: object) -> bool:
 
 
 def labels(adapter: object, rows) -> list:
-    """一组账套的显示名（:func:`label`），仍同名的带上位置（`catalog_groups.distinct_labels`，同 CC 账套下拉）。"""
+    """一组账套的显示名（:func:`label`），仍同名的带上位置（`catalog_groups.distinct_labels`，同 CC 账套下拉）；公司用的是另一本、
+    只剩这一本的（``left_over``，D-222）只有一本也带。"""
     from pearnly_cowork.targets.catalog_groups import distinct_labels
 
     rows = list(rows)
-    return distinct_labels([label(adapter, row) for row in rows], [_text(row.get("source_id")) for row in rows])
+    names, places = [label(adapter, row) for row in rows], [_text(row.get("source_id")) for row in rows]
+    marked = [bool(row.get("left_over")) and _text(adapter).lower() == "express" for row in rows]
+    return [" · ".join((name, place)) if left and shown == name else shown
+            for name, place, left, shown in zip(names, places, marked, distinct_labels(names, places))]
 
 
 __all__ = ["certain", "label", "labels", "search", "similar", "usable"]

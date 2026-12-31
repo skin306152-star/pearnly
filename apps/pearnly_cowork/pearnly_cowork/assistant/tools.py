@@ -2320,7 +2320,8 @@ def intake_options(tool_input) -> str:
                     if last.get("connection") == row["name"] else ""
                 ranked = sorted(usable, key=lambda r: (str(r["source_id"]).casefold() != remembered,
                                                        _blank_template(r), -_year(r)))
-                found = [{"value": r["source_id"], "label": account_search.label(adapter, r)} for r in ranked]
+                found = [{"value": r["source_id"], "label": name}  # 同名的、剩下的那本带位置（D-222）
+                         for r, name in zip(ranked, account_search.labels(adapter, ranked))]
             item["account_sets"] = [{"label": r["label"], "key": r["value"]} for r in found[:OPTIONS_SHOWN]]
             if not usable:
                 item["account_sets_status"] = catalog.get("status") or "missing"

@@ -34,7 +34,7 @@ from pearnly_core.express_rules.targets.identity import normalize_express_accoun
 from pearnly_cowork.targets.projection import normalize_projection, normalize_scope
 from pearnly_core.mrerp import masters as master_rules, menus as menu_rules
 from pearnly_core.express_rules.targets import stock_groups
-from . import access, account_masters, model, mrerp_login, pool, snapshots, refresh as refresh_leases
+from . import access, account_masters, left_over, model, mrerp_login, pool, snapshots, refresh as refresh_leases
 from .preparation import reported_stock_groups
 from .state import read as _read, heads as _heads, scope as _scope
 
@@ -301,7 +301,9 @@ def targets(name):
         snapshot = _read(SNAPSHOT, head["snapshot_id"], lock=False)
         if snapshot.connection != doc.name or snapshot.connection_revision != doc.record_revision:
             _error("connection.snapshot_invalid")
-        for row in model.parse(snapshot.body)["account_sets"]:
+        rows = model.parse(snapshot.body)["account_sets"]
+        left = left_over.keys(doc.name, doc.adapter, rows)
+        for row in rows:
             attributes = row.get("attributes") or {}
             # tax_id：LINE / 页面里打税号找账套要用（`account_search` 按它匹配；10-24 验收：原来这里没放行，打税号找不到）
             safe = {key: attributes[key] for key in ("path", "root", "root_label", "writable", "company", "company_name", "tax_id", "row",
@@ -311,7 +313,8 @@ def targets(name):
             if isinstance(mapping, dict):
                 safe["mapping"] = {key: mapping[key] for key in ("revenue_acc", "ar_acc", "vat_output_acc", "fallback_acc", "ap_acc", "vat_input_acc") if key in mapping}
             result["account_sets"].append({"source_id": row["source_id"], "label": row.get("label"),
-                                           "active": row.get("active", True), "attributes": safe})
+                                           "active": row.get("active", True), "attributes": safe,
+                                           **({"left_over": True} if row["source_id"] in left else {})})
     # 录入时要选的两级（网页弹窗与 LINE 同一份，见 targets/catalog_groups.py）。
     result["groups"] = catalog_groups.groups(doc.adapter, result["account_sets"])
     return result
@@ -343,6 +346,11 @@ def account_set_facts(name):
                 "source_id": row["source_id"], "label": row.get("label"), "active": row.get("active", True),
                 "attributes": {key: attributes[key] for key in FACT_KEYS if key in attributes}})
     return result
+
+
+def written_books(connection) -> list:
+    """这条连接上写成过的账套，连同此刻不在目录里的（`pool.written_books`）。只读、不核权限，给 `companies.left_over` 用。"""
+    return pool.written_books(connection)
 
 
 def account_sets_written(connection, account_keys):

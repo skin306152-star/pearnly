@@ -450,7 +450,7 @@ def save(values, *, cc_session=None):
     rule.update({"title": title, "workspace": doc.workspace, "client": doc.client or "", "connection": doc.name,
                  "reader": reader, "reader_device": device, "rule_owner": ownership.owner_after(rule),
                  "account_set_key": account_set_key,
-                 "account_label": label, "company": link["company"], "company_branch": link["branch"],
+                 "account_label": label[:255], "company": link["company"], "company_branch": link["branch"],
                  "direction": direction, "posting_kind": posting_kind, "payment": payment, "root_id": root, "folder": folder,
                  "run_day": day, "run_time": at, "defaults_json": json.dumps(defaults, sort_keys=True)})
     if not name:

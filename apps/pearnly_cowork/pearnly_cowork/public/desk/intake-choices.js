@@ -178,6 +178,7 @@
 			await p.intake_targets.prefetch_account(connection, picked.account_set_key, {force: true});
 			await sync_department({retries: DEPARTMENT_RETRIES, force: true});
 		};
+		let lost = false;  // 上次在这条连接上选的账套不在目录里了：不替人换成别的
 		const set_value = (name, value) => {
 			const key = name === "year" ? "account_set_key" : name;
 			picked[key] = value || null;
@@ -196,8 +197,8 @@
 			const key = name === "year" ? "account_set_key" : name;
 			if (picked[key] && !list.some(row => row.value === picked[key])) set_value(name, null);
 			else if (!picked[key] && d.get_value(name)) d.set_value(name, "");  // 上一级换了：清掉旧显示
-			if (!picked[key] && list.length === 1 && ["company", "year", "payment"].includes(name)) {
-				set_value(name, list[0].value);  // 只有一个可选就直接选上
+			if (!picked[key] && list.length === 1 && ["company", "year", "payment"].includes(name) && !(name === "year" && (lost || list[0].left_over))) {
+				set_value(name, list[0].value);  // 只有一个可选就直接选上；原来用的那本不在、只剩这一本的除外（D-222）
 			}
 		};
 		// 选定的 Express 账套：够得到它的电脑都不支持排头要的载荷版本时，在下拉下面写「CC 桌面版需更新」（仍可选，第 6 批）
@@ -256,7 +257,8 @@
 		};
 
 		/** 读目标 ERP 的两级账套：用服务端那份；`reload` 时让助手重扫、扫完再换（旧的照常可选）。
-		 *  上次选的账套在目录里就预选，否则用连接的默认账套。 */
+		 *  上次选的账套在目录里就预选；没选过的用连接的默认账套。上次选的不在了、或那本是「剩下的那本」（服务端 `left_over`，
+		 *  公司用的是另一本）都不预选，请人选（D-222）。 */
 		const load_catalog = (reload = false) => {
 			const run = ++generation;
 			if (!reload) catalog = null;
@@ -271,8 +273,6 @@
 				reload,
 				on_update: next => {
 					catalog = next;
-					paint_catalog();  // 先把选项铺上，下面的预选才落得进下拉
-					if (picked.company) return;
 					// Express 的账套键是规范化后的路径（小写、反斜杠），连接上存的默认账套是原样路径。
 					const same_key = (a, b) => String(a).replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase()
 						=== String(b).replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
@@ -283,11 +283,15 @@
 						}
 						return null;
 					};
-					const found = locate(remembered(connection.name)) || locate(next.default_key);
+					const last = remembered(connection.name);
+					lost = Boolean(last && next.groups.length && !locate(last));
+					paint_catalog();  // 先把选项铺上，下面的预选才落得进下拉
+					if (picked.company) return;
+					const found = locate(last || next.default_key);
 					if (found) {
 						set_value("company", found.group.value);
 						paint_year();
-						set_value("year", found.item.value);
+						if (!found.item.left_over) set_value("year", found.item.value);
 						paint_catalog();
 					}
 				},

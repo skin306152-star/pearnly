@@ -68,6 +68,7 @@ def _express(rows: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
             "label": name,
             "description": company if company and company != name else "",
             "_order": (_row_number(attributes.get("row")), name.casefold()),
+            **({"left_over": True} if row.get("left_over") else {}),
         })
     result = sorted(folders.values(), key=lambda folder: (-year_rank(folder["label"]), folder["label"].casefold()))
     _tell_same_names_apart(result)
@@ -76,7 +77,9 @@ def _express(rows: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
         # 下拉按名字认选项：同一文件夹里重名的账套补上它自己的目录名来区分。
         names = [item["label"].casefold() for item in folder["items"]]
         for item in folder["items"]:
-            if names.count(item["label"].casefold()) > 1:
+            if item.get("left_over"):
+                item["label"] = " · ".join((item["label"], item["value"]))  # 用的是另一本、只剩这一本（D-222）：写明是哪里的
+            elif names.count(item["label"].casefold()) > 1:
                 item["label"] = f"{item['label']} ({ntpath.basename(item['value'].rstrip(chr(92) + '/'))})"
     return result
 
@@ -108,7 +111,8 @@ def _mrerp(rows: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
         label = " · ".join(value for value in (_text(attributes.get("company")), _text(attributes.get("company_name")))
                            if value) or _text(row.get("label")) or key
         company = companies.setdefault(key, {"value": key, "label": label, "items": []})
-        company["items"].append({"value": source_id, "label": _text(row.get("label")) or source_id, "description": ""})
+        company["items"].append({"value": source_id, "label": _text(row.get("label")) or source_id, "description": "",
+                                 **({"left_over": True} if row.get("left_over") else {})})
     result = sorted(companies.values(), key=lambda company: company["label"].casefold())
     for company in result:
         company["items"].sort(key=lambda item: year_rank(item["label"]), reverse=True)
@@ -118,6 +122,7 @@ def _mrerp(rows: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
 def groups(adapter: object, account_sets: Iterable[Any] | None) -> list[dict[str, Any]]:
     """目录 → `[{value, label, items: [{value: 账套键, label, description}]}]`。
 
+    ``left_over``：公司用的是另一本、只剩这一本（`connections.left_over`），页面不自动选上、不预选。
     Express 一级是数据文件夹（新的在上），二级是登录列表原样；MR.ERP 一级是公司，二级是年度。
     """
     kind = _text(adapter).lower()

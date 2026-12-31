@@ -23,6 +23,7 @@ ROOT, APP = env.ROOT, env.APP
 frappe, connections, service, identity = env.frappe, env.connections, env.service, env.identity
 tasks = importlib.import_module("pearnly_cowork.companies.tasks")
 current_book = importlib.import_module("pearnly_cowork.companies.current_book")
+left_over = importlib.import_module("pearnly_cowork.companies.left_over")
 policy_rules = importlib.import_module("pearnly_cowork.contracts.document_policy")
 folder_contracts = importlib.import_module("pearnly_cowork.folder_intake.contracts")
 pending = env.pending
@@ -1063,6 +1064,70 @@ class ChosenBookAwayTests(Base):
         self.assertEqual(saved, [("WS1", f"current_book_year|tax:{TAX}|00000|C1|2025-01-01", "|" + _key(T9))])
         self.record({"workspace": "WS1", "key": saved[0][1], "value": saved[0][2]})
         self.assertEqual(default()["default"], found["options"][0]["id"])
+
+    def left(self):
+        return left_over.keys("C1", "express", connections.catalogs["C1"], connections.written_books("C1"))
+
+    def wrote(self, *paths):
+        """登记上写成过的账套，最近的在后；从目录消失后登记仍在。"""
+        rows = {item["source_id"]: item for item in (row(T7, "SINCER 7 2567", "2024-01-01", "2024-12-31", next_end="2025-12-31"),
+                                                     *(row(path, path[-8:], "2025-01-01", "2025-12-31", next_end="2026-12-31") for path in (T8, T9)))}
+        connections.wrote["C1"] = [{"key": _key(path), "label": rows[path]["label"], "uid": "", "attributes": rows[path]["attributes"],
+                                    "at": datetime(2026, 12, 1 + index)} for index, path in enumerate(paths)]
+        self.addCleanup(connections.wrote.pop, "C1", None)
+
+    def test_the_book_left_is_marked_wherever_a_person_picks_one(self):
+        """D-222（12-31 真机）：选过 T8、只剩 T9：选账套的地方认得出 T9 是剩下的，不替人选；T8 回来、或改选了 T9 就不算。"""
+        self.assertEqual(self.left(), {})
+        self.choose(T8)
+        self.assertEqual(self.left(), {})
+        self.catalog(T9)
+        self.assertEqual(self.left(), {T9: _key(T8)})
+        self.assertEqual(left_over.settled(self.company, "2025-06"), ("C1", _key(T8)))
+        self.choose(T9, paths=(T9,))
+        self.assertEqual(self.left(), {})
+        self.assertEqual(left_over.settled(self.company, "2025-06"), ("C1", _key(T9)))
+
+    def test_the_chosen_book_that_cannot_be_written_leaves_the_other_one_marked(self):
+        self.choose(T8)
+        for item in connections.catalogs["C1"]:
+            if item["source_id"] == T8:
+                item["attributes"]["writable"] = False
+        self.assertEqual(self.left(), {T9: _key(T8)})
+
+    def test_a_company_that_never_chose_goes_by_the_book_it_was_last_written_into(self):
+        """LINE 里点选的账套不记成公司的选择：一直写 T8、T8 不见了，剩下的 T9 一样不替人选；写过 T9 以后不再问。"""
+        provider = importlib.import_module("pearnly_cowork.companies.provider")
+        default = lambda: provider.ledgers(self.company, "2025-06", "", "a@example.com")["default"]
+        frappe.db.tables["Cowork Workspace"]["WS1"]["document_policy"] = "{}"
+        self.wrote(T9, T8)
+        self.assertEqual(self.left(), {})
+        self.catalog(T9)
+        self.assertTrue(self.left().get(T9) == _key(T8) and default() == "")
+        self.assertEqual(left_over.settled(self.company, "2025-06"), ("C1", _key(T8)))
+        self.wrote(T8, T9)
+        self.assertEqual(self.left(), {})
+        self.assertTrue(default())
+        self.wrote(T7)   # 上一年的那本删了，今年的是新开的：期间不重叠，不问
+        self.assertEqual(self.left(), {})
+        self.assertIsNone(left_over.settled(self.company, "2025-06"))
+
+    def test_the_same_book_reported_from_another_place_is_not_another_one(self):
+        frappe.db.tables["Cowork Workspace"]["WS1"]["document_policy"] = "{}"
+        self.wrote(T8)
+        connections.wrote["C1"][0]["uid"] = "vol:1"
+        self.catalog(T9)
+        next(item for item in connections.catalogs["C1"] if item["source_id"] == T9)["attributes"]["book_uid"] = "vol:1"
+        service.forget_cache()
+        self.assertEqual(self.left(), {})
+
+    def test_a_book_left_whose_period_could_not_be_read_is_still_marked(self):
+        self.choose(T8)
+        self.catalog(T9)
+        for name in ("period_start", "period_end", "next_end"):
+            next(item for item in connections.catalogs["C1"] if item["source_id"] == T9)["attributes"].pop(name, None)
+        with mock.patch.object(frappe.utils, "nowdate", lambda: "2025-06-30", create=True):
+            self.assertEqual(self.left(), {T9: _key(T8)})
 
     def test_a_chosen_book_whose_period_could_not_be_read_counts_as_away(self):
         """独立审查（12-29）：T8 还在名单里、这次没读到会计期间：说不出它管不管这一天，不能当没选过去写 T9。"""

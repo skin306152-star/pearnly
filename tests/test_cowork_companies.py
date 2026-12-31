@@ -314,10 +314,14 @@ class Connections(types.ModuleType):
         self.catalogs, self.adapters, self.users, self.reads, self.written = {}, {}, {}, [], {}
         self.entered = {}
         self.written_asked = []
+        self.wrote = {}   # {连接: [登记上写成过的账套，连同已不在目录里的]}（`written_books`，D-222）
         self.sources = {}   # {连接: {规范键: "cloud" | "local"}}（云端 Express 第二阶段 4.8）
 
     def account_sources(self, connection):
         return dict(self.sources.get(connection, {}))
+
+    def written_books(self, connection):
+        return list(self.wrote.get(connection, ()))
 
     def account_sets_written(self, connection, account_keys):
         self.written_asked.append((connection, tuple(account_keys)))
