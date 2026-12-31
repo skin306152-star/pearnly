@@ -65,7 +65,7 @@ class Codes:
             if len(hits) == 1:
                 name = hits[0]["name"]
                 if name not in self.products:
-                    self.products[name] = frappe.db.get_value(codes.PRODUCT, name, list(PRODUCT_FIELDS), as_dict=True)
+                    self.products[name] = frappe.db.get_value(codes.PRODUCT, name, list(PRODUCT_FIELDS), as_dict=True)  # loop-query: 只有这次当场新建过的码才会走到
                 return self.products[name]
         return None
 
@@ -128,7 +128,7 @@ class Batch:
             present.add(key)
         self._insert(count, fresh, names, entry_names)
         for product, warehouse, row in again:
-            count.import_row(self.task, product, warehouse, row)
+            count.import_row(self.task, product, warehouse, row)  # loop-query: 只有已在盘点里的、同表写了两次的行
         frappe.db.commit()
         count_state.lock_task(self.task.name)
 
