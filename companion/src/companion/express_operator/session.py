@@ -350,9 +350,14 @@ class Session:
     def _claim(self, pid: int) -> None:
         with _CLAIM_LOCK:
             _CLAIMED.add(int(pid))
-        self.desk.bind(pid)
-        self.pid = int(pid)
-        self.on_claim(self.pid)
+        try:
+            self.desk.bind(pid)
+            self.pid = int(pid)
+            self.on_claim(self.pid)
+        except Exception:   # 没绑成、没记下，就不算占着，不然直到 CC 重启谁也收拾不了它
+            self.pid = int(pid)
+            self.release()
+            raise
 
     def release(self) -> None:
         self.attached = False   # 放手以后再开的是另一个，要重新核过才算

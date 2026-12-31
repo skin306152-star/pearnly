@@ -234,6 +234,7 @@ class Runner:
         self._stop = threading.Event()
         self._skip: set = set()
         self._unopened: Dict = {}  # 要作废时单据窗口没开成：引擎那次的记录（原因、候选菜单）
+        self.users_own = False   # 收拾上次留下的 Express 时，确实认出编辑中的是人自己的单（读不出来的不算）
         self.unread = ""  # 这一轮里录到一半、还没读到账套里有没有它的那张（回执 ``maybe_written``，宿主用）
         self._paused_by: str = ""
         self._probed: set = set()
@@ -800,6 +801,7 @@ class Runner:
             self.engine._before = d.counts_before or None
             if draft.void_empty and draft.void_empty not in d.voided:
                 self.engine._hands_off = True   # 停在作废那一步：还没开过新单，编辑中的是人的
+                self.users_own = self._surely_editing()
             elif self._someone_elses(draft):
                 self.engine._hands_off = True   # 编辑中的不是这张（O4）：CC 停在按「新建」之前，或人后来自己录的
             s.current = d.doc_id
@@ -811,18 +813,64 @@ class Runner:
         elif self._left_editing():
             # 这一批没有正在录的单，单据窗口却停在编辑中：那是人自己录到一半的（O4），关 Express 会丢掉它，只放手
             log.warning("operator recover · batch=%s · a document of the user is open in Express, left as it is", s.id)
-            self.session.leave_open = True
+            self.session.leave_open = self.users_own = True
         self._close()
+
+    def _other_window(self, draft: Draft) -> bool:
+        """前台是别的单种的窗口：看不见压在后面的有没有在编辑。"""
+        fg = str((self.engine.act([{"do": "wait", "ms": 0}]).get("fg") or {}).get("title", ""))
+        return bool(self.engine._other_form(self.engine.recipe.form(draft.doc_type), fg))
+
+    def _book_reads(self) -> bool:
+        try:
+            self.book.rows_since(self.engine._before or {})
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+
+    def _surely_editing(self) -> bool:
+        """确实读到单据窗口停在编辑中。无响应、读不出来的不算（``engine.unsaved_open`` 那是宁可当还开着）。"""
+        try:
+            self.engine.act([{"do": "wait", "ms": 0}])
+            return bool(self.engine.in_edit())
+        except Exception as error:  # noqa: BLE001
+            log.warning("operator recover · batch=%s · the form could not be read: %s", self.state.id, str(error)[:200])
+            return False
+
+    def given_away(self, clean: bool) -> bool:
+        """收拾之后那个 Express 确凿归人了：编辑中的是人自己的单、被人换到别的公司在用，或 CC 自己那张收干净了（``clean``）、只剩压着的人的半张单。"""
+        return bool(self.users_own or getattr(self.engine, "given_up", False) or (clean and getattr(self.engine, "user_form_kept", False)))
+
+    def left_blocked(self) -> bool:
+        """留着等人的那个 Express 上还有没处理完的吗：弹着框（认得的也算，人还没答），或单据窗口还在编辑中。只读；读不出来抛给调用方。"""
+        d = self.state.doc(self.state.held)
+        self.engine.begin(Draft(**d.draft) if d is not None else None)
+        try:
+            self.engine.take_over()
+            opened = self.engine.open_unknown()
+            if opened is None:   # 坏了（读写错的框）、一个窗口都没有了：没有东西可等
+                return False
+            if d is not None and self._other_window(Draft(**d.draft)):
+                return True
+            return bool(opened or self.engine._dialogs()) or (self.engine.in_edit() if d is not None else self.engine.left_editing())
+        except Crash:   # 已经坏了、没了：不用等人，照收拾那条路关掉
+            return False
 
     def _someone_elses(self, draft: Draft) -> bool:
         """编辑中的不是 ``draft`` 这张。Express 坏了（服务器读写错）照原来的路关掉；无响应、读不到的当成不是：不碰，这张停下等人——不能抛出去，
         抛出去这张就一直停在「正在录」，没人收（12-29 独立审查）。这个 Express 从此归人，后面的单另开一个。"""
+        reads = self._book_reads()
         try:
             found = self.engine.not_ours(draft)
         except Crash:
             return False
         except Exception as error:  # noqa: BLE001 — 读不准就不碰，原因进日志
             found = f"{type(error).__name__}: {error}"
+            self.users_own = False
+            log.warning("operator recover · batch=%s · doc=%s · could not be read", self.state.id, draft.doc_id)
+            return True
+        # 单号是不是这张新出的要读账套，读不了时也会说「不是」；前台换成别的窗口，自己那张可能还压在后面：都不算认准
+        self.users_own = bool(found) and reads and self._book_reads() and not self._other_window(draft)
         if found:
             log.warning("operator recover · batch=%s · doc=%s · left as it is: %s", self.state.id, draft.doc_id, found[:200])
         return bool(found)

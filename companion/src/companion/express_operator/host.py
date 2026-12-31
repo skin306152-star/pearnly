@@ -165,6 +165,7 @@ class Host:
         self._stops: Dict[str, float] = {}   # 批次号 → 人最近一次点停止的时刻：换账套那会儿没有录单台，停止照样要算数
         self._arrived: tuple = ("", 0.0)     # 写账线正在办的这一件与领到它的时刻：不比它早的停止才是冲着它来的
         self._changing: tuple = ("", 0.0)   # 正在换账套、还没建好录单台的那一批：这会儿不删、不收尾它的记录
+        self._cut: Dict[str, tuple] = {}   # 批次号 → 重启时录到一半的（单据号, 写账件号）：留下的 Express 收干净了，等那一件派回来接着录
         self._holder = ""  # 最近一次判出「留着等人」时，留着 Express 的是哪张单（站点上的单据编号，随等账套回执带回）
         self.runners: Dict[str, object] = {}
         self.parts: Dict[str, Dict] = {}  # 批次号 → 这一批的 desk / evidence / presence（实时画面、证据用）
@@ -232,6 +233,13 @@ class Host:
             return stopped
         if getattr(getattr(self.runners.get(batch_id), "session", None), "hands_off", False):
             self._finish(batch_id)   # 上一回收尾时才看出那个 Express 归人了：录单台不留用
+        if target == K.TARGET_EXPRESS and batch_id not in self.runners and not self._put_away(batch_id):
+            self._changing = ("", 0.0)
+            if self._stopped_since(batch_id, task_id):   # 收拾要等一会儿，这期间点的停止
+                return {"status": "stopped", "reason": "stopped", "meta": {"batch": batch_id, "doc": str(info.get("doc") or task_id),
+                                                                           **({K.MAYBE_WRITTEN: True} if self.maybe_written(payload, task_id) else {})}}
+            return self._busy(batch_id)
+        self._resume_cut(batch_id, str(info.get("doc") or task_id), task_id)
         with self.lock:
             runner = self.runners.get(batch_id) or self._start(batch_id, info, settings, factory, member)
         self._changing = ("", 0.0)
@@ -448,6 +456,109 @@ class Host:
             self.parts.pop(batch_id, None)
         return True
 
+    def _left_express(self, batch_id: str) -> bool:
+        """上次的 CC 给这一批开的 Express 还开着（本机记着、进程还在）。"""
+        return any(str(info.get("batch") or "") == batch_id and self.alive(int(pid)) for pid, info in read_marks(self.root).items())
+
+    def _put_away(self, batch_id: str) -> bool:
+        """CC 重启后这一批的单又来了（自动派回、人点作废 / 重试 / 继续都走这里）：上次的 CC 给它开的 Express 还开着的话先收拾掉。留着不收，那张
+        半截单一直锁着自己的记录，另开的 Express 等满锁时限报有人占着，再点还是一样（D-282，12-31 真机 RR0000121）。
+
+        回否 = 没收干净，那个 Express 留着等人处理，这张先等。收干净的记下当时在录的是哪张、哪一件写账（:meth:`_resume_cut`）。"""
+        if not self._left_express(batch_id):
+            return True
+        state, _store = self._state_of(batch_id)
+        if state is None:
+            return True
+        self._changing = (batch_id, self.clock() + CHANGING_S)   # 要等锁、要作废：这期间没有录单台，页面来的停止 / 删除 / 收尾按「正在处理」对待，时限放宽一倍
+        cut = next((one for one in state.docs if one.status == K.ENTERING), None)
+        if cut is None and not state.held:   # 没有录到一半的（停在选公司等）：照旧由开 Express 那一步认出它、接着用
+            self._changing = ("", 0.0)
+            return True
+        if not (state.held and self._stored_held(state.account_dir)):
+            self.recover_orphans(only=batch_id)
+        state, _store = self._state_of(batch_id)
+        if state is not None and state.held and self._stored_held(state.account_dir):
+            return False
+        if cut is not None:
+            self._cut[batch_id] = (cut.doc_id, cut.task)
+        return True
+
+    def _handled(self, batch_id: str) -> bool:
+        """上次没收干净、留着等人的那个 Express：人处理完了吗（取消了、作废了、答完了框，只是没关 Express）。只读地看一眼：没有挡着的框、也不在
+        编辑中就放手，回真；还挡着、读不出来回否，不点、不收，免得和正在处理它的人抢。"""
+        state, store = self._state_of(batch_id)
+        for key, info in read_marks(self.root).items():
+            if str(info.get("batch") or "") != batch_id or not self.alive(int(key)):
+                continue
+            bound = None
+            try:
+                runner, _parts = self.factory(state, store, self._left_settings(state, info), self.root, self.notify, member=None)
+                runner.session._claim(int(key))
+                bound = runner.session
+                if runner.left_blocked():
+                    return False
+            except Exception as error:  # noqa: BLE001 — 看不了当还挡着
+                log.warning("operator held · batch=%s · express %s could not be read: %s: %s", batch_id, key, type(error).__name__, str(error)[:200])
+                return False
+            finally:
+                if bound is not None:
+                    bound.release()
+        if not self._book_readable(state):   # 看画面的这会儿刚存完、或读不了账套：存完的留着回执号补报，读不了的接着等
+            return False
+        if self._settle_stored(store, state, alive=True):
+            self._let_go(state, store)
+        self.recover_orphans(only=batch_id)   # 不用等人了：正常退出，不占着授权名额
+        return True
+
+    @staticmethod
+    def _book_readable(state) -> bool:
+        """留着等人的那张，账套此刻读得了吗（读得了才说得准它存没存完）。"""
+        from .book import DbfBook, state_of
+        from .draft import Draft
+
+        doc = state.doc(state.held)
+        if doc is None or not doc.counts_before:
+            return True
+        try:
+            state_of(Draft(**doc.draft), DbfBook(state.account_dir), doc.counts_before)
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+
+    @staticmethod
+    def _hold_left(state, store, doc_id: str) -> None:
+        """重启时录到一半的那张没收干净：停下等人（``left_open``）。"""
+        from .engine import LEFT_OPEN
+
+        doc = state.doc(doc_id)
+        doc.status, doc.reason, doc.held, doc.recheck, state.held, state.current = K.WAITING, LEFT_OPEN, True, True, doc.doc_id, ""
+        store.save(state)
+
+    @staticmethod
+    def _let_go(state, store) -> None:
+        """留着等人的那张不用再等了（人处理完了、那个 Express 没了）：放手。停下等过人的，一律等人点了才再录，不自动接着录：人可能已经在
+        Express 里改了对方或票号存好，按原来的草稿认不出它，自动录就成了两张。"""
+        from .batch import release
+
+        doc = state.doc(state.held)
+        if doc is not None:
+            doc.late_ack, doc.late_profile = "", ""   # 没存完就放手的不补报（同 ``still_held``）
+        release(state)
+        store.save(state)
+
+    def _resume_cut(self, batch_id: str, doc_id: str, task_id: str) -> None:
+        """重启时录到一半的那张，留下的 Express 已收干净：同一件写账自动派回来的，接着算「正在录」，按账套里有没有它往下走，不多要人点一次；
+        换了写账件号的是人的新指令，不改，由 ``Runner.add`` 换上这次交来的内容。"""
+        if self._cut.get(batch_id, ("", ""))[0] != doc_id:
+            return
+        _doc, task = self._cut.pop(batch_id)
+        state, store = self._state_of(batch_id)
+        doc = state.doc(doc_id) if state is not None else None
+        if doc is not None and task == task_id and (doc.status, doc.reason) == (K.WAITING, "cc_restarted") and not doc.held:
+            doc.status, doc.reason, doc.recheck = K.ENTERING, "", False
+            store.save(state)
+
     def _switch_book(self, store, state, target: str, settings, info: Dict) -> None:
         """原来那本的记录挪到一边，正在用的换成这本的：以前录过就换回它的，没录过就先存一份空的。正在用的那份从不空着——空着时再换回
         原来那本，会当成没录过、把存好的重录一遍（12-29 审查）。先存好挪开的那份再动正在用的，中途断了下次照样从头来一遍。"""
@@ -565,7 +676,7 @@ class Host:
             if not state.held:
                 continue
             alive = self.alive(int(pid))
-            if self._settle_stored(store, state, alive=alive):
+            if self._settle_stored(store, state, alive=alive) and not self._handled(batch_id):
                 log.info("operator held elsewhere · batch=%s still held after restart (express pid %s alive=%s)", batch_id,
                          pid, alive)
                 self._holder = str(state.held)
@@ -669,21 +780,28 @@ class Host:
             return None, store
 
     def idle(self) -> None:
-        """写账线队列空时调：剩下的单迟迟不来，就先退出 Express 释放授权名额；CC 启动满 ``ORPHAN_GRACE_S`` 还没有批次在跑，
-        收拾上次 CC 留下的 Express（一次）。"""
+        """写账线队列空时调：剩下的单迟迟不来，就先退出 Express 释放授权名额；CC 启动满 ``ORPHAN_GRACE_S``、这会儿没有批次
+        开着 Express，收拾上次 CC 留下的（一次）。看的是现在有没有在用，不是启动后录没录过：录过的批次一直留在 ``runners`` 里。"""
         now = self.clock()
         for batch_id in [b for b, used in self.last_used.items() if now - used >= IDLE_CLOSE_S]:
             self._finish(batch_id)
-        if not self._orphans_done and not self.runners and now - self.started_at >= ORPHAN_GRACE_S:
+        if not self._orphans_done and not self.last_used and now - self.started_at >= ORPHAN_GRACE_S:
             self._orphans_done = True
             self.recover_orphans()
+
+    @staticmethod
+    def _left_settings(state, info: Dict):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(account_dir=state.account_dir or str(info.get("account_dir") or ""), account_company=state.company,
+                               account_set=state.account_set, express_root="", express_exe=str(info.get("exe") or ""))
 
     def recover_orphans(self, only: str = "") -> list:
         """上次 CC 开 / 接管、没正常退出的 Express（本机记下的进程号，主会话 10-27）：原批次没在跑、进程还是 ExpressI 的，绑定它
         按 Express 原生方式收拾（``Runner.recover_orphan``：没进公司按取消；正在录的按放弃走作废两道保护，再正常退出）。
-        不是本机记下的 Express 一律不碰；进程已经没了的只删记录。回收拾过的进程号。"""
-        from types import SimpleNamespace
+        不是本机记下的 Express 一律不碰；进程已经没了的只删记录。回收拾过的进程号。
 
+        CC 自己那张没收干净、留着等人的，记录留着：删了就谁也找不到它，这一批再来会另开一个、一直等锁。"""
         from .batch import BatchState, BatchStore
         from .session import claimed, same_book
 
@@ -711,20 +829,29 @@ class Host:
                 state = old[0] if old else BatchState(f"express-{pid}", "", "", marked, [])
             if state.held:
                 continue  # 留着等人答框的 Express：不收拾、不关（记录留着，人处理完、退出 Express 后再删）
-            settings = SimpleNamespace(account_dir=state.account_dir or str(info.get("account_dir") or ""),
-                                       account_company=state.company, account_set=state.account_set, express_root="",
-                                       express_exe=str(info.get("exe") or ""))
-            runner = None
+            settings = self._left_settings(state, info)
+            cut = next((one.doc_id for one in state.docs if one.status == K.ENTERING), "")
+            runner, clean = None, False
             try:
                 runner, _parts = self.factory(state, store, settings, self.root, self.notify, member=None)  # 只收拾，不接 AI
                 runner.engine.user_form_kept = bool(info.get("user_form"))   # 压着用户没存的半张单：收掉 CC 自己的那张，不退出 Express
                 runner.session._claim(pid)
                 runner.recover_orphan()
+                clean = not state.held
                 done.append(pid)
-            except Exception:  # noqa: BLE001 — 收拾不了的留给人（记录照删，不每次空闲都再试）
-                pass
+            except Exception as error:  # noqa: BLE001 — 收拾不了的留给人
+                log.warning("operator recover · batch=%s · express %s not put away: %s: %s", batch_id, pid, type(error).__name__, str(error)[:200])
             finally:
-                unmark(self.root, pid)
+                # 录到一半的那张：Express 还在（正常退出的，``Session.close`` 已删了记录）、又没有确凿认出它归人了，一律算没收干净（出错、读不出、
+                # 退不掉都是），留着记录等人
+                left = self.alive(pid) and key in read_marks(self.root)
+                away = runner is not None and runner.given_away(clean)
+                if cut and left and not away:
+                    self._hold_left(state, store, cut)
+                elif state.held and not left:
+                    self._let_go(state, store)
+                if not left or away:   # 还开着、又没归人的一律记着：忘了它，下次就会另开一个去等它的锁
+                    unmark(self.root, pid)
                 if runner is not None:
                     runner.session.release()
                     self.notify(runner.snapshot())
@@ -865,6 +992,8 @@ class Host:
             state = store.load(batch_id)
         except (OSError, ValueError, KeyError, TypeError):
             return False
+        if any(d.status == K.ENTERING for d in state.docs) and self._left_express(batch_id):
+            return False   # 上次的 Express 还开着那张：先收拾、再收尾。先收了尾，它不再是「正在录」，收拾时会当成人的单放手（D-282）
         cancelled = False
         for d in state.docs:
             found = results.get(d.doc_id) if isinstance(results, dict) else None

@@ -476,7 +476,7 @@ def test_after_a_restart_only_the_express_of_this_batch_is_put_away_first(books,
     root = books.root / "op"
     for pid, batch in ((41, "task-1"), (42, "other")):
         host_module.mark_opened(root, pid, batch, "", books.a)
-    books.host.alive = lambda _pid: True
+    books.host.alive = lambda pid: pid != 41 or not put_away   # 收拾完就退出了
     put_away = []
     monkeypatch.setattr(Runner, "recover_orphan", lambda self: put_away.append((self.state.id, self.state.account_dir)))
     assert books.enter(books.b, "R2", 2)["status"] == "saved"
@@ -492,6 +492,7 @@ def test_after_a_restart_an_express_still_held_for_a_person_is_waited_for(books,
     books.host = books.fresh()
     host_module.mark_opened(books.root / "op", 41, "task-1", "", books.a)
     books.host.alive = lambda _pid: True
+    monkeypatch.setattr(Runner, "left_blocked", lambda self: True)   # 框还没答
     assert books.enter(books.b, "R2", 2)["reason"] == "account_busy" and books.docs(books.b) == []
     books.host.alive = lambda _pid: False   # 人把它关了：放手，接着录
     assert books.enter(books.b, "R2", 2)["status"] == "saved"
