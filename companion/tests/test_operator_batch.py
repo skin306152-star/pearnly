@@ -49,9 +49,9 @@ def make(tmp_path, drafts=None, *, inject=None, **runner):
 def test_express_is_left_open_when_the_users_half_done_form_was_kept(tmp_path):
     """开窗时留住过用户没存的半张单：收尾只放手、不退出 Express（退出就把那张丢了）。"""
     for kept in (False, True):
-        r, _sim, session, _store, _seen = make(tmp_path / str(kept))
+        r, sim, session, _store, _seen = make(tmp_path / str(kept))
         session.leave_open = False
-        r.engine.user_form_kept = kept
+        sim.under = [{"name": "IV - ขายเงินเชื่อ", "editing": True}] if kept else []
         r.run()
         assert session.leave_open is kept
 

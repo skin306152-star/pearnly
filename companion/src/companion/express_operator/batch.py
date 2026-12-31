@@ -234,6 +234,10 @@ class Runner:
         self._stop = threading.Event()
         self._skip: set = set()
         self._unopened: Dict = {}  # 要作废时单据窗口没开成：引擎那次的记录（原因、候选菜单）
+        self._pid = None   # 上一次开着的那个 Express
+        self._fresh = False   # 下一次开 Express 要新开一个（刚建过主档）
+        self._kept_open = False   # ``session.leave_open`` 是为人的单设的
+        self._left_pid = None   # 为人的单留着没退出的那个 Express
         self.users_own = False   # 收拾上次留下的 Express 时，确实认出编辑中的是人自己的单（读不出来的不算）
         self.unread = ""  # 这一轮里录到一半、还没读到账套里有没有它的那张（回执 ``maybe_written``，宿主用）
         self._paused_by: str = ""
@@ -356,7 +360,16 @@ class Runner:
         if hasattr(self.session, "work_day"):
             self.session.work_day = next((str((d.draft or {}).get("date") or "") for d in self.state.docs
                                           if d.status in (K.PENDING, K.ENTERING, K.WAITING)), "")
+        if not self._fresh:
+            self._reclaim()
+        self._fresh = False
         self.session.ensure_open()
+        pid = getattr(self.session, "pid", None)
+        if self._left_pid is None:
+            self.engine.mine = False
+        was, self._pid = self._pid, pid or self._pid
+        if self._left_pid is not None and pid != self._left_pid or was is not None and pid is not None and pid != was:   # 换了一个 Express：里头没有人的单
+            self._forget_users()
 
     # ── 一件一件来（写账队列每次交一张，代录宿主 ``host`` 用）─────────────────────
     def add(self, draft: Draft, task: str = "") -> DocState:
@@ -604,6 +617,12 @@ class Runner:
                 d.menu_options = list(getattr(e, "options", []) or [])
                 self._set(current="")
                 return d
+            if e.reason == LEFT_OPEN:   # 探路时碰上人录到一半的单：同录单途中，停这一张、等他处理完
+                self._probed.discard(d.doc_type)
+                d.recheck = d.recheck or d.status == K.ENTERING
+                d.status, d.reason, d.detail, d.held, s.held = K.WAITING, LEFT_OPEN, e.detail[:K.DETAIL_MAX], True, d.doc_id
+                self._set(current="")
+                return d
             raise
         except BudgetStop:
             raise NeedHuman("budget", "probe")
@@ -612,6 +631,8 @@ class Runner:
             d.status, d.reason = K.SKIPPED, "stopped"
             self._set(status=K.BATCH_STOPPED, reason="", current="")
             return d
+        except Held:   # 上一张自己的还没收掉：这张不录，等人处理完
+            raise
         except Busy:   # 开录前数不到行数：还没开 Express，这张原样放回等账套（宿主接）
             raise
         except Exception as e:  # noqa: BLE001 — 开 Express / 探路时没接住的意外：同 _one 的口径收尾，不留 running
@@ -667,6 +688,7 @@ class Runner:
             self._set(status=K.BATCH_RUNNING, reason="", started=self.clock())
             self._open()
         else:
+            self._finish_own_first()
             if s.status != K.BATCH_RUNNING:
                 self._set(status=K.BATCH_RUNNING, reason="")
             if self._reopen:
@@ -686,6 +708,7 @@ class Runner:
                         d.evidence = shot
                         e.evidence = shot
                 raise
+            self._finish_own_first()   # 探路开的那张空单取消得慢：先收掉，不当成人的单
             if result is not None and not result.get("ok", True):
                 d.status, d.reason, d.detail = K.WAITING, "recipe_mismatch", ",".join(result.get("missing", []))
                 self._set(current="")   # 数行数时标过「正在录」：不清，这时点停止会以为还有单在录
@@ -721,6 +744,7 @@ class Runner:
             try:
                 self.engine.begin(self.draft_type(**d.draft))
                 self.engine._before = dict(d.counts_before or {}) or None
+                self.engine.mine = True   # 留着等答的就是这张
                 voided = self.engine.abandon()
             except Exception:  # noqa: BLE001 — 收拾不了：照旧留着，等下一次「留着等人」检查
                 return {"state": "pressed", "redo": False}
@@ -748,6 +772,13 @@ class Runner:
             log.info("operator held check · batch=%s · doc=%s · still held: box %s", s.id, s.held,
                      [str(w.get("title") or "")[:40] for w in opened][:3])
             return True
+        if opened is not None and self._unfinished():
+            return True
+        if opened is not None and getattr(self.engine, "mine", False) and hasattr(self.engine, "sync_forms"):
+            try:
+                self.engine.sync_forms()   # 人已经把 CC 那张收了的，马上划掉：他接着在同一个窗口录的就不会算成 CC 的
+            except Exception as error:  # noqa: BLE001 — 看不了下次再看
+                log.info("operator held check · batch=%s · the forms could not be read: %s", s.id, str(error)[:200])
         if d is not None and d.status == K.WAITING and d.counts_before:
             try:
                 draft = self.draft_type(**d.draft)
@@ -756,12 +787,14 @@ class Runner:
                 found = {}
             if found.get("docnum"):
                 d.status, d.docnum, d.reason, d.detail, d.partial = K.SAVED, found["docnum"], "", "", {}
+                self.engine.mine = False   # 存好了：这之后编辑中的是人自己的
             else:
                 d.late_ack, d.late_profile = "", ""
         log.info("operator held check · batch=%s · doc=%s · released (express %s, doc %s)", s.id, s.held,
                  "gone" if opened is None else "no unknown box", getattr(d, "status", ""))
         release(s)
         if opened is None:   # Express 已经没了（12-26 真机：在付款页上被结束）：这一批再有单来先重开，不然每张都停在「没有 Express 窗口」
+            self._forget_users()
             self._reopen, self.engine.form_open = bool(s.started), None
         self._set()
         if opened is not None and s.status in (K.BATCH_FINISHED, K.BATCH_STOPPED):
@@ -769,12 +802,105 @@ class Runner:
             self._close()
         return False
 
+    def _unfinished(self) -> bool:
+        """没有框挡着了，可为人的单停下的、他那张还在编辑中：接着等，后面的单一起等，不一张张撞上去。读不出来不算，照旧放手。"""
+        engine = self.engine
+        if not getattr(engine, "waits_user", False):
+            return False
+        try:
+            now = engine.sync_forms()
+            now -= {engine.my_form} if engine.mine else set()
+            engine.waits_user = engine.blocker in now if engine.blocker else bool(now)   # 只等挡路的那一张；压在后面、只填了单头的不挡
+        except Exception as error:  # noqa: BLE001
+            log.info("operator held check · batch=%s · the forms could not be read: %s", self.state.id, str(error)[:200])
+            engine.waits_user = False
+        return engine.waits_user
+
+    def _finish_own_first(self) -> None:
+        """上一张停下时自己那张没收掉（锁着、被别的窗口盖住……），现在放手了：录下一张之前先收掉，不然会把它当成人的单。收不掉接着等人。"""
+        if getattr(self.engine, "mine", False) and self.state.started and not self._leave_clean():
+            raise Held(self.state.held)
+
+    def _whose(self) -> str:
+        """前台编辑中的是谁的：``mine`` / ``users`` / ``unknown``。记着是自己的也要再认一次：等着的那会儿人可能已经把它收了、又在同一个窗口
+        录自己的，窗口没变、单换了。"""
+        engine = self.engine
+        if not hasattr(engine, "sync_forms"):
+            return "mine"
+        try:
+            engine.sync_forms()
+            if not engine.mine:
+                return "users"
+            front = engine._front_form()
+            if not front and engine.my_form:   # 前台是只在看的窗口：先把那个窗口换到前台，内容核过才算
+                engine._bring_mine_forward()
+                front = engine._front_form()
+                if not front:
+                    return "unknown"
+            if not front:
+                return "mine"
+            if engine.my_form and front != engine.my_form and not engine.front_only:   # 人的单盖在自己那张上面：只登记他的，自己的还记着
+                engine._users_form()
+                return "unknown"
+            if engine.my_shown is None and engine.waited:   # 停下时没记下来、又等过人：说不准，由人在 Express 里取消
+                return "unknown"
+            left = engine.still_as_left()
+            if not left and engine.draft is not None:
+                if not self._book_reads():   # 账套一时读不了，说不准
+                    return "unknown"
+                left = "changed" if engine.not_ours(engine.draft) else "same"
+                if left == "changed" and not self._book_reads():
+                    return "unknown"
+            if left == "same" and engine.my_shown is None:
+                left = engine.number_kept() or left
+            if left == "unsure":
+                return "unknown"
+            if left == "changed":
+                engine.mine = False
+                engine._users_form()
+                return "users"
+            return "mine"
+        except Crash:
+            raise
+        except Exception as error:  # noqa: BLE001 — 读不出来就不收：窗口没变、单可能换了
+            log.info("operator leftover · batch=%s · the forms could not be read: %s", self.state.id, str(error)[:200])
+            return "unknown"
+
+    def _forget_users(self) -> None:
+        """那个 Express 没了、或换了一个：里头没有人的单了。"""
+        self._left_pid, self.engine.user_form_kept, self.session.leave_open, self._kept_open = None, False, False, False
+        self.engine.users, self.engine.waits_user, self.engine.mine = set(), False, False
+        self.engine.my_form, self.engine.users_unseen = 0, False
+
+    def _reclaim(self) -> bool:
+        """为人的单留着、放过手的那个还开着：重新认领，不另开一个占授权名额；窗口归属也写得进它的记录。人已经把它换到别的公司在用的归他，回否。"""
+        bound = getattr(getattr(self.session, "desk", None), "pid", None)
+        if getattr(self.session, "pid", None) is not None or not bound or bound != self._left_pid or not self.session.alive(bound):
+            return False
+        from .session import claimed
+
+        if bound in claimed():   # 同一本账套的另一批已经在用它了
+            self.session.desk.pid = None
+            self._forget_users()
+            return False
+        self.session._claim(bound)
+        self.session.attached = True
+        if self._given_up():
+            self.session.release()
+            self.session.hands_off = self.engine.given_up = False
+            self._forget_users()
+            return False
+        return True
+
     def close_express(self) -> None:
         """批中途要建主档：正常退出 Express（开过才退），下一张从头开、核公司，单据窗口也从菜单重开（Express 重新读主档）。"""
+        self._fresh = True   # 要重新读主档：不接着用留下的那个
+        if self.state.started and self._reopen and self._reclaim():
+            self._close()   # 当初为人的单留着的：他处理完了就正常退出，不挡着重建索引；还没处理完照旧留着
         if self.state.started and not self._reopen:
             self._close()
             self.engine.form_open = None
-            self._reopen = True
+            self._reopen = not self.state.held   # 没收干净、留着等人的还是原来那个 Express
 
     def recover_orphan(self) -> None:
         """上次 CC 留下的 Express（宿主按本机记下的进程号认出、已绑定）没有单再来接着录时收拾掉（主会话 10-27）：还停在登录窗、
@@ -799,6 +925,7 @@ class Runner:
             draft = Draft(**d.draft)
             self.engine.begin(draft)
             self.engine._before = d.counts_before or None
+            self.engine.mine = True   # 上次录到一半的就是它；不是的由下面认出来，不碰
             if draft.void_empty and draft.void_empty not in d.voided:
                 self.engine._hands_off = True   # 停在作废那一步：还没开过新单，编辑中的是人的
                 self.users_own = self._surely_editing()
@@ -850,9 +977,12 @@ class Runner:
             opened = self.engine.open_unknown()
             if opened is None:   # 坏了（读写错的框）、一个窗口都没有了：没有东西可等
                 return False
-            if d is not None and self._other_window(Draft(**d.draft)):
-                return True
-            return bool(opened or self.engine._dialogs()) or (self.engine.in_edit() if d is not None else self.engine.left_editing())
+            # 所有单据窗口都看，压在后面的也算；单号格写着 NEW 的「保存」可能是灰的，另看
+            # 早就认出是人的那几张不等；别的在编辑中的，前台的、压在后面的都算
+            known = set(self.engine.users)
+            forms = {int(f["hwnd"]) for f in self.engine._editing()} - known
+            return bool(opened or self.engine._dialogs() or forms) or d is not None and self.engine._front_form() not in known \
+                and "NEW" in self.engine.docnum_text().upper()
         except Crash:   # 已经坏了、没了：不用等人，照收拾那条路关掉
             return False
 
@@ -911,7 +1041,23 @@ class Runner:
         if not self._leave_clean():
             self.engine.form_open = None
             return
+        look = getattr(self.engine, "users_form_open", None)
+        if hasattr(self.session, "pid") and not (self.session.pid or getattr(getattr(self.session, "desk", None), "pid", None)):
+            look = None   # 这一批从没开过 Express（开工前核对就退回了）：看到的会是用户自己开的那个
+        if look is not None:   # 以这一刻为准：压在后面的、后来录的也不能丢；人已经处理完的不再留
+            users = look()
+            if users is None:   # 这一刻读不出来：不退出，也不当成人的；空闲时再看
+                self.state.held = str((getattr(self.engine, "rec", None) or {}).get("doc_id") or "?")
+                self.engine.form_open = None
+                self._set()
+                return
+            self.engine.user_form_kept = users
+            self.engine._tell()
+        if self._kept_open and not getattr(self.engine, "user_form_kept", False):   # 上次为人的单留着的，他已经处理完
+            self._kept_open = self.session.leave_open = False
         if getattr(self.engine, "user_form_kept", False):
+            self._kept_open = True
+            self._left_pid = getattr(self.session, "pid", None) or self._left_pid   # 放过手的再收一次尾，进程号已经清了
             self.session.leave_open = True  # 后面还压着用户没存的半张单：退出 Express 就会丢掉它，留着、只放手
         try:
             self.session.close()
@@ -933,7 +1079,27 @@ class Runner:
         """关 Express 前看单据窗口：不在编辑中（或 Express 已经没了）回真；在编辑中先按放弃收（引擎同一个 ``abandon``），
         收干净了回真；收不干净记 ``held``（落盘，留给人），回假。"""
         unsaved = getattr(self.engine, "unsaved_open", None)
-        if unsaved is None or not unsaved():
+        behind = getattr(self.engine, "mine_behind", lambda: False)
+        if unsaved is None or not unsaved() and not behind():
+            self.engine.mine = False
+            return True
+        if not getattr(self.engine, "mine", True) and not getattr(self.engine, "_hands_off", False):   # 自己的都已存好、收干净：编辑中的是人后来录的，不取消，也不退出
+            try:
+                users = self.engine._front_users()
+            except Crash:
+                users = False
+            except Exception:  # noqa: BLE001 — 读不出来：不冒险退出，也不当成人的；记着，空闲时再看（``still_held`` 放手后重新收尾）
+                self.state.held = str((getattr(self.engine, "rec", None) or {}).get("doc_id") or "?")
+                self._set()
+                return False
+            if users:
+                self.engine._users_form()
+            return True
+        try:
+            whose = "mine" if getattr(self.engine, "_hands_off", False) else self._whose()
+        except Crash:   # 看的时候坏了、没了：没有可收的，照坏了的路关掉重开（同 ``unsaved_open``）
+            self.engine.mine, whose = False, "users"
+        if whose == "users":
             return True
         doc = self.state.doc(self.state.current) if self.state.current else None
         if doc is None:  # 停下时那张已经收过尾：找最近一张没录成的（引擎上次录的就是它）
@@ -941,13 +1107,15 @@ class Runner:
             doc = self.state.doc(last) if last else None
             if doc is not None and doc.status == K.SAVED:
                 doc = None  # 那张已存好：开着的不是它（探路留下的空单等），不把存好的单记成留着
-        voided = self.engine.settle_open()
+        voided = self.engine.settle_open() if whose != "unknown" else None
+        if whose == "unknown":
+            self.engine.rec["held"] = True
         if doc is not None:
             doc.voided += list(voided or [])
             refused = (getattr(self.engine, "rec", None) or {}).get("void_refused")
             if refused and refused not in doc.placeholders:
                 doc.placeholders.append(refused)
-        if not (getattr(self.engine, "rec", None) or {}).get("held") and not unsaved():
+        if not (getattr(self.engine, "rec", None) or {}).get("held") and not unsaved() and not behind():
             self._set()
             return True
         held = doc.doc_id if doc is not None else "?"
@@ -967,9 +1135,10 @@ class Runner:
             try:
                 result = self.probe(doc_type)
             except NeedHuman as e:
-                if e.reason != "menu_choice":
+                if e.reason not in ("menu_choice", LEFT_OPEN):
                     raise
-                continue  # 子菜单定不下来：不探，录到每一张时各按自己的选择开（定不下来那张停 menu_choice）
+                continue  # 人的单挡着：同下，录到那一张时停； 子菜单定不下来：不探，录到每一张时各按自己的选择开（定不下来那张停 menu_choice）
+            self._finish_own_first()
             if result is not None and not result.get("ok", True):
                 for d in self.state.docs:
                     if d.doc_type == doc_type and d.status == K.PENDING:
@@ -1224,6 +1393,7 @@ class Runner:
             self._set(status=K.BATCH_STOPPED, reason=LEFT_OPEN)
             return False
         self._close()
+        self._fresh = True   # 为人的单没退出的那个还弹着读写错的框：不接着用，另开
         try:
             self._open()
             self._reopen = False  # 这里已经重开、核过公司

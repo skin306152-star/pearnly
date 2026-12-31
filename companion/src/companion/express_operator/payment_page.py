@@ -92,7 +92,7 @@ def _put_away(engine, docnum: str) -> bool:
         raise Unexpected(f"a box is open in Express: {engine._text(boxes[0])[:120]}")   # 认不出的框挡着：菜单、关窗口都别发，留给人
     if not engine.in_edit() or engine.docnum_text().strip() != docnum:
         return False
-    engine._hands_off = False
+    engine._hands_off, engine.mine = False, True
     done = _cancel(engine, docnum)
     engine._hands_off = True
     engine._event("payment_page_put_away", ok=done, docnum=docnum)
@@ -135,7 +135,7 @@ def _change(engine, docnum: str) -> None:
     engine._hands_off = True
     engine.act([{"do": "keys", "text": "{F7}"}, {"do": "wait", "ms": 600}])
     need(engine.in_edit, "Express did not open the document for editing")
-    engine._hands_off = False  # 从这里起编辑中的是 CC 自己打开的
+    engine._hands_off, engine.mine = False, True  # 从这里起编辑中的是 CC 自己打开的
     cash, other = need(lambda: money_cells(engine.field_map().values(), total, Decimal(0)), "the payment tab did not open")
     engine.act([{"do": "grid_click", "offset": engine.form.spec["grid_offset"], "double": True}, {"do": "wait", "ms": 600}])
     need(lambda: box("list"), "the list of payment methods did not open")
@@ -235,11 +235,12 @@ def _cancel(engine, docnum: str) -> bool:
                     return False  # 认不出的框不替人答，原样留着
                 engine.act([{"do": "dialog_button", "text": buttons[0]}, {"do": "wait", "ms": 600}])  # 最上面的在前，下面的灰着点不到
             elif not engine.in_edit():
-                engine._hands_off = False
+                engine._hands_off = engine.mine = False
                 return True
             elif engine._hands_off or engine.docnum_text().strip() != docnum:
                 return False
             else:
+                engine.mine = True   # 单号核过，开着的是自己那张；进编辑慢一拍时，前一轮已当成收干净、清过
                 engine.command("cancel")
                 engine.act([{"do": "wait", "ms": 600}])
     except Crash:

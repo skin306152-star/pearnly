@@ -67,17 +67,28 @@ def mark_opened(root: Path, pid: int, batch_id: str, exe: str, account_dir: str)
         marks = read_marks(root)
         before = marks.get(str(int(pid))) or {}
         marks[str(int(pid))] = {"batch": batch_id, "exe": exe, "account_dir": account_dir, "at": time.time(),
-                                **({"user_form": True} if before.get("user_form") and before.get("batch") == batch_id else {})}
+                                **({name: before[name] for name in ("user_form", "users", "own_form") if before.get(name)}
+                                   if before.get("batch") == batch_id else {})}
         _write_marks(root, marks)
 
 
-def mark_user_form(root: Path, pid: Optional[int]) -> None:
-    """这个 Express 里压着用户没存的半张单（``engine.user_form_kept``）：记在它的进程号上，CC 重启后收拾时不关它（O4）。"""
+def mark_user_form(root: Path, pid: Optional[int], engine=None) -> None:
+    """这个 Express 里压着用户没存的半张单（``engine.user_form_kept``）、CC 自己那张开在哪个窗口：记在它的进程号上，CC 重启后收拾时不关人的、
+    认得出自己的（O4、D-283）。"""
     with _MARKS_LOCK:
         marks = read_marks(root)
         if pid is not None and str(int(pid)) in marks:
-            marks[str(int(pid))]["user_form"] = True
+            info = marks[str(int(pid))]
+            info["user_form"] = engine is None or bool(engine.user_form_kept)
+            if engine is not None:
+                info["users"], info["own_form"] = sorted(engine.users), engine.my_form
             _write_marks(root, marks)
+
+
+def _know_forms(engine, info: Dict) -> None:
+    """接管上次留下的 Express：人的单、CC 自己的单各开在哪个窗口。"""
+    engine.user_form_kept = bool(info.get("user_form"))
+    engine.users, engine.my_form = {int(one) for one in info.get("users") or []}, int(info.get("own_form") or 0)
 
 
 def unmark(root: Path, pid: int) -> None:
@@ -496,6 +507,7 @@ class Host:
                 runner, _parts = self.factory(state, store, self._left_settings(state, info), self.root, self.notify, member=None)
                 runner.session._claim(int(key))
                 bound = runner.session
+                _know_forms(runner.engine, info)
                 if runner.left_blocked():
                     return False
             except Exception as error:  # noqa: BLE001 — 看不了当还挡着
@@ -626,6 +638,12 @@ class Host:
             raise held
         if runner is not None:
             runner.close_express()
+            if runner.state.held:   # 自己那张没收干净：不建主档，等人处理
+                from ..account_write_lock import Busy
+
+                held = Busy("express held for a person")
+                held.express_open = True
+                raise held
 
     def _busy(self, batch_id: str) -> Dict:
         """这本账套的 Express 留着等人答框：这张不录、不碰 Express，按「Express 开着这本账套」放回（``express_open``）。带上是哪张单
@@ -834,7 +852,7 @@ class Host:
             runner, clean = None, False
             try:
                 runner, _parts = self.factory(state, store, settings, self.root, self.notify, member=None)  # 只收拾，不接 AI
-                runner.engine.user_form_kept = bool(info.get("user_form"))   # 压着用户没存的半张单：收掉 CC 自己的那张，不退出 Express
+                _know_forms(runner.engine, info)   # 压着用户没存的半张单：收掉 CC 自己的那张，不退出 Express
                 runner.session._claim(pid)
                 runner.recover_orphan()
                 clean = not state.held
@@ -1181,7 +1199,7 @@ def express_factory(state, store, settings, root: Path, notify, member=None):
     engine = Engine(desk, recipe, book, presence=presence, evidence=evidence.save,
                     helper=ComputerUseHelper(transport, batch=state.id) if transport else None,
                     menus=MenuMemory(probes, account_key, recipe.version), confirm_book=lambda: session.confirm_company())
-    engine.on_user_form = lambda: mark_user_form(root, session.pid)
+    engine.on_user_form = lambda: mark_user_form(root, session.pid, engine)
     if trail is not None:
         trail.engine = engine
         engine.trail = trail

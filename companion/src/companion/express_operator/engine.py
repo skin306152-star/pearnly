@@ -52,9 +52,9 @@ UNIT_WAIT_S = 10  # 录完数量回车后等单位框（或光标到单价格）
 SLOW_ACTION_S = 10  # 一次 desk 动作超过这么久写一行日志（排查哪个调用慢）
 # 只读的动作：Express 无响应时读到的不可信，等它恢复后整批重读
 READ_OPS = frozenset({"state", "fields", "toolbar", "windows", "wait", "responsive", "screenshot", "zoom", "cursor",
-                      "menu_tree", "fit"})
+                      "menu_tree", "fit", "editing_forms"})
 SAVED_UNREAD = "?"  # 画面核对已存上、单号格读不到字：单号以读账套为准
-INPUT_OPS = {"keys", "key", "type", "paste", "click", "drag", "scroll", "grid_click", "command", "dialog_button", "menu",
+INPUT_OPS = {"activate_form", "keys", "key", "type", "paste", "click", "drag", "scroll", "grid_click", "command", "dialog_button", "menu",
              "close_form", "find_document", "field_click", "press",
              "activate", "box_active", "us_layout", "move", "mouse"}
 
@@ -263,6 +263,20 @@ class Engine:
         self._menu_wrong: Dict[str, List[str]] = {}
         # 关开错的窗口时弹了 1312（关的不是本批刚开的那个浏览态窗口）：放弃收尾不碰 Express，原样交人（:meth:`_close_wrong`）
         self.on_user_form: Callable[[], None] = lambda: None  # 留住那一刻告诉宿主记到本机：这之后 CC 被结束，重启收拾时也不关
+        # 编辑中的是不是 CC 自己的：从按下「新建」（或在付款页打开自己那张）起，到存好、收干净为止。别的时候编辑中的都是人的（D-283）
+        self.my_number = ""   # 自己那张最后记下的单号格（:meth:`_note_number`）
+        self.waited = False   # 自己那张停下等过人了
+        self.my_shown: Optional[tuple] = None   # 自己那张没收掉、留着等人那一刻，格子里的内容（:meth:`_remember_mine`）
+        self.mine = False
+        self.my_form = 0   # CC 自己那张开在哪个单据窗口（窗口句柄）；不知道的是 0
+        self.users: set = set()   # 已经认出是人的、停在编辑中的单据窗口（句柄）
+        self._first_sent = False
+        self._before_new: set = set()   # 按「新建」那一刻已经在编辑中的窗口（句柄）
+        self._front_only_said = False
+        self.front_only = False   # 逐个窗口读不了，只看前台（:meth:`_look`）
+        self.users_unseen = False   # 靠 1312 认出来、却读不到是哪个窗口的：只有换了 Express 才算没了
+        self.blocker = 0   # 为哪个窗口停下的（句柄），0 = 不知道
+        self.waits_user = False   # 这一次是因为人的单停下的：等他处理完，后面的单一起等，不一张张撞上去
         self.user_form_kept = False  # 留住过用户开着的半张单（:meth:`_close_forms`）：它压在后面，这一批收尾不退出 Express
         self._hands_off = False
         self._ai_menu_path: Optional[List[str]] = None
@@ -358,6 +372,8 @@ class Engine:
                 log.warning(f"operator slow action · batch={self.batch_id or '-'} · doc={(self.rec or {}).get('doc_id') or '-'}"
                             f" · {','.join(a['do'] for a in todo)[:80]} · {took:.1f}s · hung={bool(reply.get('hung'))}")
             results = list(reply.get("results") or [])
+            if len(todo) == len(actions):
+                self._first_sent = bool(results and results[0].get("ok"))   # 这一批的头一个动作真发出去了（``_press_new``）
             at = next((i for i, r in enumerate(results) if r.get("hung")), None)
             reread = at is None and reply.get("hung") and all(a["do"] in READ_OPS for a in todo)
             if self._no_wait or spurious >= 3 or (at is None and not reread):
@@ -389,6 +405,9 @@ class Engine:
     def act(self, actions: List[Dict], windows: bool = True, guard: Optional[Callable[[], None]] = None) -> Dict:
         """``guard``：等过人之后、真动手之前（含无响应恢复后重发之前）跑它，画面不是该动手的样子就由它抛出来、不动手。"""
         if any(a["do"] in INPUT_OPS for a in actions):
+            own = self._owner_guard(actions)
+            if own:
+                guard = (lambda first, then: lambda: (first(), then()))(guard, own) if guard else own
             self._person()
             if guard:
                 guard()
@@ -777,7 +796,7 @@ class Engine:
         if name in ("type", "key"):
             action = {"do": "type", "text": inp["text"]} if name == "type" else \
                 {"do": "key", "text": inp["text"], "repeat": inp.get("repeat", 1)}
-            if name == "key" and inp["text"].lower() in ("escape", "esc", "alt+f4"):
+            if name == "key" and inp["text"].lower().replace(" ", "") in ("escape", "esc", "alt+f4", "ctrl+f4"):
                 raise ValueError("Esc / Alt+F4 are not allowed")  # Esc 会把半张单直接存进账
             if name == "key" and payment.is_payment_key(inp["text"]):
                 raise ValueError("the payment tab is not for the takeover")
@@ -1105,23 +1124,317 @@ class Engine:
             if stop.hands_off:   # 连 CC 自己刚开的单据窗口也不关：他可能正在别的窗口里录，关窗命令落在谁身上说不准
                 self.given_up, self.form_open, self._form_choice = True, None, ""
                 raise
-            self.act([{"do": "close_form"}, {"do": "wait", "ms": 900}])
+            if self._front_users():   # 刚开的窗口不会在编辑中：前台是人的
+                self._users_form()
+            else:
+                self.act([{"do": "close_form"}, {"do": "wait", "ms": 900}])
             self.form_open, self._form_choice = None, ""
             raise
 
+    def _owner_guard(self, actions: List[Dict]) -> Optional[Callable[[], None]]:
+        """关窗口、取消、作废这几下，等过人、真要按的那一刻再核一次落在谁的窗口上（D-283）：看过之后等人停手的那会儿，他可能正好在这里录起
+        自己的单、或点到了自己的窗口。不是该按的就抛 ``Unexpected``，不按。"""
+        commands = {a.get("cmd") for a in actions if a["do"] == "command"}
+        closing = any(a["do"] == "close_form" for a in actions)
+        if not closing and not commands & {self.recipe.commands[name] for name in ("cancel", "void") if name in self.recipe.commands}:
+            return None
+
+        def check() -> None:
+            if closing:
+                if self._front_editing():
+                    raise Unexpected("someone started a document in the form about to be closed")
+            elif self.recipe.commands["cancel"] in commands and not (self.mine and self._front_is_mine()):
+                raise Unexpected("the document in front is not the one being given up")
+            elif self.my_form and not self._front_is_mine():
+                raise Unexpected("the document in front is not the one being voided")
+        return check
+
+    def _look(self) -> Dict:
+        self.act([{"do": "wait", "ms": 0}])   # 先看窗口：-70 这类「已经坏了」的框在这里认出来
+        try:
+            reply = self.act([{"do": "editing_forms", "cmd": self.recipe.commands["save"]}], windows=False)
+        except Unexpected as error:
+            if not str(error).startswith("error: ") or "no Express window" in str(error):
+                raise
+            return self._look_front(str(error))   # 这台电脑上逐个窗口读不了（工具层自己出错，不是忙、不是没了）
+        if reply.get("hung"):   # 忙的时候读到的空清单不是「都处理完了」
+            if self.act([{"do": "responsive"}], windows=False)["results"][0].get("hung"):
+                raise Unexpected("Express is not responding: the open forms were not read")
+            return self._look_front("a control did not answer")   # Express 有响应，只是哪个格子读字总超时：不能因此每张都录不了
+        self.front_only = False   # 偶尔出错一次不算数，下一次照样逐个看
+        return reply["results"][0]
+
+    def _still_editing(self) -> bool:
+        """单已从账套里认出存成了，Express 的画面还没退出编辑（凭证、库存还在写）：窗口仍是自己的。"""
+        try:
+            return bool(self.in_edit())
+        except Exception:  # noqa: BLE001 — 读不到按还没完，收尾时再看
+            return True
+
+    def _look_front(self, why: str) -> Dict:
+        """退回只看前台工具栏，不能因为逐个读不了就整个录不了单。"""
+        if not self._front_only_said:
+            log.warning("operator · open forms cannot be read one by one, only the front one is watched: %s", why[:200])
+        self.front_only = self._front_only_said = True
+        lit = self.recipe.commands["save"] in self.toolbar_on()
+        return {"forms": [{"hwnd": 1, "active": True}] if lit else [], "front": 1}
+
+    @property
+    def mine(self) -> bool:
+        return self._mine
+
+    @mine.setter
+    def mine(self, value: bool) -> None:
+        """不再有自己的单开着，记着的窗口、内容一起作废：旧句柄留着会把后来的窗口认错。"""
+        self._mine = bool(value)
+        if not self._mine:
+            self.my_form, self.my_shown, self.my_number, self.waited = 0, None, "", False
+
+    def _shown(self) -> tuple:
+        """认得出是哪一张的那几格：单号与表头。明细当前格、合计不算：人答掉挡着的框以后 Express 自己会移光标、补单价。"""
+        labels = {self.form.docnum_label, *self.form.values} if self.form else set()
+        return tuple(sorted((f["label"], _norm(f.get("text"))) for f in self.field_map().values() if f.get("label") in labels))
+
+    def _remember_mine(self) -> None:
+        """自己那张没收掉、要等人了：记下它此刻的单号与表头。对不上了的就是人的。不在前台、读不到的记不下来，等过人以后就不自己收，由人在
+        Express 里取消（:meth:`still_as_left`）。"""
+        if not self.mine or self._no_wait:   # 锁框 / 无响应还挡着：这会儿读不出，它自己放开后没人动过，照对方、票号、单号认
+            return
+        self.waited = True
+        try:
+            self.my_shown = self._shown() if self._front_is_mine() and (self._front_form() or self.in_edit()) else None   # 「保存」可能正灰着
+        except Exception as error:  # noqa: BLE001
+            log.info("operator · own document not remembered: %s", str(error)[:200])
+            self.my_shown = None
+
+    def still_as_left(self) -> str:
+        """前台这张是不是当时留下的那张：``same`` = 填过的几格都没变、单号还是那个号（原来空着的，Express 答完框会自己补）；``changed`` = 填过的
+        变了，是人的；``unsure`` = 当时还没占号，现在多填了格或占了号：可能是 Express 自己补的，也可能是人照同一张票录的，不收；
+        空串 = 当时没记下来。"""
+        if self.my_shown is None:
+            return ""
+        now, number = dict(self._shown()), self.form.docnum_label if self.form else ""
+        for label, was in self.my_shown:
+            if not was or now.get(label, "") == was:
+                continue
+            if label == number and "NEW" in was.upper() and now.get(label):
+                continue
+            return "changed"
+        was = dict(self.my_shown)
+        return "same" if now == was or was.get(number) and "NEW" not in was[number].upper() else "unsure"
+
+    def _bring_mine_forward(self) -> None:
+        """自己那张被一个只是在看的窗口盖着：换到前台来才收得掉。前台是停在编辑中的就不动。换不成照旧留给人。"""
+        look = self._look()
+        if not self.my_form or self.front_only or int(look.get("front") or 0) == self.my_form or any(f.get("active") for f in look.get("forms") or []):
+            return
+        try:
+            self.act([{"do": "activate_form", "hwnd": self.my_form}, {"do": "wait", "ms": 300}])
+        except Unexpected as error:
+            log.info("operator · own form not brought forward: %s", str(error)[:200])
+
+    def _editing(self) -> List[Dict]:
+        """停在编辑中的单据窗口，前台的（``active``）、压在后面的都算。"""
+        return self._look().get("forms") or []
+
+    def _front_editing(self) -> bool:
+        """前台的单据窗口停在编辑中。前台是没有「保存」的窗口（报表、查询）时，工具栏读到的是后面那张的，不算。"""
+        if self.recipe.commands["save"] not in self.toolbar_on():
+            return False
+        forms = self._editing()
+        return any(f.get("active") for f in forms) if forms else True
+
+    def _front_users(self) -> bool:
+        """前台停在编辑中、又不是工具栏慢一拍（自己上一张刚存完时「保存」过一会儿才灰）。"""
+        return self._front_editing() and not self._wait_for(lambda: not self._front_editing(), 3)
+
+    def _press_new(self, doc_type: str) -> None:
+        """按「新建」。等过人、真要按的那一刻再看一次：人可能正好在这时动手录自己的。从这一下起编辑中的才是 CC 自己的。"""
+        # 命令真的发出去了才算自己的：等人停手、Express 无响应、被人打断都还没发（无响应恢复后重发之前也会再看一次）；发出去之后才无响应、
+        # 才撞上锁的，已经是自己的了
+        def fresh() -> None:
+            try:
+                self.not_a_half_document(doc_type)
+                self._before_new = {int(f["hwnd"]) for f in self._editing()}   # 按之前就在编辑中的都是人的，压在后面的也登记上
+                if self._before_new - self.users and not self.front_only:
+                    self.users |= self._before_new
+                    self.user_form_kept = True
+                    self._tell()
+            finally:
+                self._first_sent = False   # 上面这几下读也会记它
+
+        self.my_form, self._first_sent, self._before_new = 0, False, set()
+        self._tell()
+        try:
+            self.act([{"do": "command", "cmd": self.recipe.commands["new"]}, {"do": "wait", "ms": 300}], guard=fresh)
+        finally:
+            self.mine = self._first_sent
+
+    def _tell(self) -> None:
+        """两边的窗口变了，告诉宿主落盘。写不进去只记日志，不打断录单。"""
+        try:
+            self.on_user_form()
+        except Exception as error:  # noqa: BLE001
+            log.warning("operator · forms not written down: %s", str(error)[:200])
+
+    def sync_forms(self) -> set:
+        """拿记着的窗口跟此刻真在编辑中的对一遍：不在编辑中了的（存好、取消、关了）划掉，落盘。回此刻在编辑中的句柄；读不到就抛。"""
+        now = {int(f["hwnd"]) for f in self._editing()}
+        if self.front_only:   # 看不见后面的，不拿它划掉谁
+            return now
+        if self.users and any(w.get("owned") for w in self._dialogs()):   # 他按了保存、弹出的框还没答：「保存」这会儿是灰的，不等于处理完了
+            return now | self.users
+        before = (set(self.users), self.my_form, self.mine, self.user_form_kept)
+        self.users &= now
+        if self.mine and self.my_form and self.my_form not in now:
+            self.mine, self.my_form = False, 0
+        self.user_form_kept = bool(self.users) or self.users_unseen
+        if before != (self.users, self.my_form, self.mine, self.user_form_kept):
+            self._tell()
+        return now
+
+    def _note_number(self) -> None:
+        """记下自己那张此刻的单号格。等锁、无响应停下的，那时读不出画面，靠它认：单号变了的不是这一张。"""
+        try:
+            self.my_number = self.docnum_text()
+        except Exception as error:  # noqa: BLE001
+            log.info("operator · own number not noted: %s", str(error)[:200])
+
+    def number_kept(self) -> str:
+        """前台这张的单号格跟自己那张最后记下的比：``same`` / ``changed`` / ``unsure``（当时还没占号，现在有号了）；没记过回空串。"""
+        if not self.my_number:
+            return ""
+        now, unnumbered = self.docnum_text(), not re.search(r"\d", self.my_number) or "NEW" in self.my_number.upper()
+        if now == self.my_number:
+            return "same"
+        return "unsure" if unnumbered else "changed"
+
+    def _front_form(self) -> int:
+        return next((int(f["hwnd"]) for f in self._editing() if f.get("active")), 0)
+
+    def _note_my_form(self) -> None:
+        """记下 CC 自己那张开在哪个窗口，当场告诉宿主落盘（CC 被结束后凭它认）。按「新建」之后新冒出来的那一个才是，不是此刻在前台的就算：等着
+        的那会儿人可能点回了自己的窗口。自己的不在前台就停下，不往人的单里打字。"""
+        try:
+            new = [f for f in self._editing() if int(f["hwnd"]) not in self._before_new]
+        except Crash:
+            raise
+        except Exception as error:  # noqa: BLE001 — 记不下来就按不知道处理
+            log.info("operator · own form not noted: %s", str(error)[:200])
+            return
+        if self.front_only or not new and not self._before_new:   # 逐个读不了；或「保存」这会儿读到是灰的
+            return
+        self.my_form = next((int(f["hwnd"]) for f in new if f.get("active")), int(new[0]["hwnd"]) if new else 0)
+        self.users.discard(self.my_form)   # 人以前在这个窗口录过、已经处理完的
+        self._tell()
+        if self._front_is_mine():
+            self._note_number()
+        else:
+            if not self._front_form():   # 前台是人在看的窗口、没在录：把自己的换回来；换不成就停这一张，自己那张照自己的收
+                self._bring_mine_forward()
+                if self._front_is_mine():
+                    return
+                raise NeedHuman(LEFT_OPEN, "another window is in front of the document just opened")
+            self._users_form()
+            self.waits_user, self.blocker = True, self._front_form()
+            raise NeedHuman(LEFT_OPEN, "the user went back to their own document in this Express: nothing was typed")
+
+    def mine_behind(self) -> bool:
+        """CC 自己那张还在编辑中、却不在前台（被别的窗口盖住）。不知道是哪个窗口的：前台不在编辑、后面有在编辑又没认出是人的，也当是它。
+        读不出来的当是，不冒险说收干净了。"""
+        if not self.mine:
+            return False
+        try:
+            forms = self._editing()
+        except Crash:
+            return False
+        except Exception as error:  # noqa: BLE001
+            return "no Express window" not in str(error)
+        if self.front_only:
+            return False
+        if self.my_form:
+            return any(int(f["hwnd"]) == self.my_form and not f.get("active") for f in forms)
+        return not any(f.get("active") for f in forms) and any(int(f["hwnd"]) not in self.users for f in forms)
+
+    def _front_is_mine(self) -> bool:
+        """前台编辑中的是 CC 自己那个窗口。不知道是哪个窗口的当是（由调用方先认过）。"""
+        look = self._look()
+        if self.front_only:
+            return True
+        front = int(look.get("front") or 0) or next((int(f["hwnd"]) for f in look.get("forms") or [] if f.get("active")), 0)
+        return front not in self.users and (not self.my_form or front == self.my_form)
+
+    def _users_form(self) -> None:
+        """前台编辑中的是人录到一半的单：记住这个 Express 不能退出，当场告诉宿主落盘。"""
+        self.user_form_kept = True
+        try:
+            front = self._front_form()
+            if front and not self.front_only:
+                self.users.add(front)
+            elif self.front_only:
+                self.users_unseen = True
+        except Exception as error:  # noqa: BLE001 — 句柄记不下来，至少记着有
+            log.info("operator · the user's form not noted: %s", str(error)[:200])
+        self._tell()
+        try:
+            title = self._fg_title()
+        except Exception as error:  # noqa: BLE001 — 只是记一笔
+            title = f"unread: {error}"
+        self._event("user_form_kept", title=title[:120])
+
+    def _front_numbered(self) -> bool:
+        """前台那张已经占了单号（单头落了账）吗。认不出是哪种窗口、读不到单号格的当是。"""
+        found = _FORM_TITLE.search(self._fg_title())
+        if not found or found.group(1) not in self.recipe.data["forms"]:
+            return True
+        label = self.recipe.form(found.group(1)).docnum_label
+        number = next((str(f.get("text") or "") for f in self.act([{"do": "fields"}], windows=False)["results"][0]["fields"] if f["label"] == label), None)
+        return number is None or bool(re.search(r"\d", number)) and "NEW" not in number.upper()
+
+    def users_form_open(self) -> Optional[bool]:
+        """这个 Express 里还有没有停在编辑中、又不是 CC 自己的单据窗口：有就是人的，不退出。读不出来回 ``None``：不退出，过后再看。"""
+        try:
+            found = {int(f["hwnd"]) for f in self._editing()} - ({self.my_form} if self.mine else set())
+            if (self.users or self.user_form_kept) and any(w.get("owned") for w in self._dialogs()):   # 他按了保存、弹出的框还没答：窗口读到的可能已不在编辑中
+                return True
+            for _again in range(2):   # 只看得到前台的多半是一时的：退出之前再逐个看看
+                if self.front_only:
+                    self.sleep(1)
+                    found = {int(f["hwnd"]) for f in self._editing()} - ({self.my_form} if self.mine else set())
+            if self.front_only:
+                return self.users_unseen or bool(self.users) or bool(found) and not self.mine
+            self.users |= found   # 调用时自己的已收干净，或认得是哪个窗口：剩下的都是人的
+            return bool(found) or self.users_unseen
+        except Crash:   # 没了的没有可留的；弹着读写错的框、窗口还在、又早记着里头有人的单：照旧留着
+            return bool(self.windows) and bool(self.users or self.user_form_kept)
+        except Exception as error:  # noqa: BLE001 — 读不到就不冒险退出；窗口已经没了的没有可留的
+            if "no Express window" in str(error):
+                return False
+            log.warning("operator · open forms could not be read: %s", str(error)[:200])
+            return None
+
     def _close_forms(self, fg: str) -> None:
-        """关掉开着的单据窗口（前台标题带「[单据名]」的，即子窗口最大化时），最多 6 个。关时弹 1312（未存）= 那是用户开着的半张单
-        （本批自己的单录完都已存好或收拾干净）：按「ยกเลิก」留着它、不再往下关，新单据窗口开在它上面——同子窗口没最大化时（标题
-        不带「[」，本来就不关）一样，用户没存的内容不丢（12-20；以前最大化时按「ตกลง」丢掉了）。"""
+        """关掉开着的单据窗口（前台标题带「[单据名]」的，即子窗口最大化时），最多 6 个。停在编辑中的不关、也不再往下关：那是人录到一半的
+        （本批自己的都已存好或收拾干净）。以前靠关的时候弹不弹 1312（未存）来认，单头已落账的 Express 不弹：第一行没录完的内容丢、留一张
+        空单头；录完一行的直接存成真单，凭证、库存、客户余额都动（D-283，12-31 原生对照）。
+
+        只填了单头的（还没占单号）：新单据窗口开在它上面（12-20）。单头已落账的：它锁着自己的记录，不在这个 Express 里接着录，停下请人先处理。"""
         for _ in range(6):
             if "[" not in fg:
                 break
+            if self._front_users():
+                numbered = self._front_numbered()
+                self._users_form()
+                if numbered:
+                    self._hands_off = self.waits_user = True
+                    self.blocker = self._front_form()
+                    raise NeedHuman(LEFT_OPEN, "an unsaved document of the user is open in this Express: left as it is")
+                break
             self.act([{"do": "close_form"}, {"do": "wait", "ms": 1200}])
-            if any("1312" in w.get("title", "") for w in self.windows):
-                self.user_form_kept = True
-                self.on_user_form()
+            if any("1312" in w.get("title", "") for w in self.windows):   # 看的时候没在编辑、关的时候却问要不要丢：照样留着
                 self.act([{"do": "dialog_button", "text": "ยกเลิก"}, {"do": "wait", "ms": 1000}])
-                self._event("user_form_kept", title=self._fg_title()[:120])
+                self.users_unseen = True   # 逐个窗口也读不出它在编辑中
+                self._users_form()
                 break
             fg = (self.act([{"do": "wait", "ms": 100}]).get("fg") or {}).get("title", "")
 
@@ -1148,8 +1461,10 @@ class Engine:
     def _close_wrong(self) -> None:
         """只关本批刚按菜单开出的那一个窗口（前台的子窗口：刚开、浏览态、没有未存内容），一次 Ctrl+F4。关时弹 1312（未存）：前台不是
         我们以为的那个窗口，什么都不点（不丢谁的内容），这张停下、放弃收尾也不碰 Express，原样交人。"""
-        self.act([{"do": "close_form"}, {"do": "wait", "ms": 1200}])
-        if any("1312" in w.get("title", "") for w in self.windows):
+        editing = self._front_users()
+        if not editing:
+            self.act([{"do": "close_form"}, {"do": "wait", "ms": 1200}])
+        if editing or any("1312" in w.get("title", "") for w in self.windows):
             self._hands_off = True
             self._event("menu_wrong_form_unsaved", title=self._fg_title()[:120])
             raise NeedHuman(LEFT_OPEN, "closing the form a submenu choice opened asked to discard unsaved work: left as it is")
@@ -1190,6 +1505,8 @@ class Engine:
         """菜单对不上：交 AI 接手（它用 ``express_menu`` 读菜单、按文字选）。开对了窗口就把 AI 用的路径记进本机（同一本账套
         这种单下次直接用，不再调 AI）；AI 走到多命令子菜单时同固定流程按选择定；AI 也定不了照 ``_recover`` 转人工。"""
         self._ai_menu_path = None
+        if self.user_form_kept and self._front_editing():   # 前台是人录到一半的单：不把键盘交出去
+            raise NeedHuman("unknown_screen", f"menu: {error}")
         tree = self.menu_summary()
         problem = (f"menu: {error}\n这家公司的 Express 菜单（▸ 是子菜单）：\n{tree or '(读不到)'}\n"
                    f"用 express_menu 工具按菜单文字或编号打开「{form.title}」这种单据的窗口（名字可能不同，按意思找）；"
@@ -1661,6 +1978,8 @@ class Engine:
                 self._lines_done = index
                 continue
             self._onto_item_column(where, text, item_x)
+            if index == 1:
+                self._note_number()   # 点进明细时单头已落账，单号格换成了正式号
             start = self._cell().get("rect") or [0, 0, 0, 0]
             if index == 1:
                 item_left = start[0]
@@ -1763,7 +2082,7 @@ class Engine:
         header_text = (f"正在新建一张 {T} 单（单号显示 {T}**NEW**），表头对方码 {d.party_code}、日期 {d.date_be}"
                        + (f"、对方单号 {d.ref_no}" if d.ref_no else "") + "，没有弹窗。")
         self.not_a_half_document(T)
-        self.command("new")
+        self._press_new(T)
         self.act([{"do": "wait", "ms": 1200}])
         self._dialogs_after("new", header_text, {"stage": "header"})  # 新建之后当场查弹框（B1 E4：-330 授权等）
         # Express 慢、或人刚好在这时点了 Express（11-01 录制机：「新建」晚了一会儿才生效，只读一次就判成画面不对）：限时再读
@@ -1771,6 +2090,7 @@ class Engine:
             self._layer("win32")
         else:
             self._recover("new", "not in new-document state", header_text, {"stage": "header"})
+        self._note_my_form()
         self.walk_header(header_text)
         self.enter_lines()
         self._stage = "save"
@@ -1826,10 +2146,11 @@ class Engine:
     def not_a_half_document(self, T: str) -> None:
         """按「新建」之前：前台这个窗口的单号格已是新单（「IV**NEW**」，或赊销 / 现销刚新建的「IV」）——是用户录到一半的同一种单，
         不在它上面录、不取消，原样交人。"""
-        number = self.docnum_text().upper()
-        # 只显示前缀（没有任何单的空单据簿也可能这样）：还要「保存」亮着才算在录
-        if "NEW" in number or (number == T and self.recipe.commands["save"] in self.toolbar_on()):
-            self._hands_off = True
+        # 单头已落账的（单号格是正式号）也算，只要还在编辑中（D-283）。自己上一张刚存完时工具栏会慢一拍，等一下再认
+        if self.in_edit() and not self._wait_for(lambda: not self.in_edit(), 3):
+            self._users_form()
+            self._hands_off = self.waits_user = True
+            self.blocker = self._front_form()
             raise NeedHuman(LEFT_OPEN, "an unsaved document of the same type was already open: left as it is")
 
     def abandon(self) -> List[str]:
@@ -1866,8 +2187,24 @@ class Engine:
             kept = self._already_saved()
             if kept:
                 payment_page.close_boxes(self)
+            if not self._dialogs():
+                if self.mine:
+                    self._bring_mine_forward()
+            elif self.mine and self.my_form and not self._front_is_mine() or not self.mine and self._front_editing():
+                raise Unexpected("a box is open over the user's document")   # 他自己单上弹的框，不替他答
             self._close_dialogs()
+            if self.mine and self.my_form and not self._front_is_mine() or self.mine_behind():
+                # 前台不是自己那张：不按取消，也不读单号去作废（人可能刚在上面存好一张同种的单），留给人
+                raise Unexpected("another document is open in front of this one")
+            if not self.mine and self.in_edit():   # CC 自己的还没开、或已收干净：前台编辑中的是人的，不按取消（D-283）
+                self._users_form()
+                self._event("abandon", ok=True, kept="user form")
+                return voided
             if self.in_edit():
+                if not self.my_form and self._front_is_mine():
+                    self._note_my_form()   # 重启后接管来的：先记下是哪个窗口，取消以后才说得准收没收干净
+                if not self._front_is_mine():   # 别在人的单上按取消
+                    raise Unexpected("another document is open in front of this one")
                 self.command("cancel")
                 self.act([{"do": "wait", "ms": 900}])
                 if any("1312" in w.get("title", "") for w in self.windows):
@@ -1906,11 +2243,14 @@ class Engine:
                     self.act([{"do": "dialog_button", "text": "ตกลง"}, {"do": "wait", "ms": 1500}], guard=same)
                 voided.append(docnum)
                 self._report("voided", docnum=docnum)
-            if self.in_edit():
+            if self.in_edit() or self.mine_behind():
                 raise Unexpected("document still in edit after cancel")
+            self.mine = False
+            self.my_form = 0
             self._event("abandon", ok=True)
         except Exception as e:  # noqa: BLE001 — 收尾失败不掩盖原来的原因；画面状态不明，下一张从菜单重开
             self._event("abandon", ok=False, error=str(e)[:200])
+            self._remember_mine()
             self.form_open = None
             # 认不出的框留在一张编辑中的单上：Express 原样留给人（退出就把单断在半截），再交来先读账套
             self.rec.update(held=True, recheck=True)
@@ -2159,6 +2499,7 @@ class Engine:
         self.rec.pop("void_refused", None)
         # 上一张等满停下时记的「不再等」照旧带着：Express 还挡着（锁框还在 / 无响应）就原样留给人、不再等一轮（12-05 真机：
         # 原来这里清掉，空闲检查放手后关 Express 前的收尾又等锁 120 秒）；已经不挡着了由 ``abandon`` 清掉、照常收尾
+        self.mine = not self._hands_off   # 调用方（``Runner._leave_clean``）已认定编辑中的是 CC 自己的；放手的由 ``abandon`` 自己不碰
         if not self.baseline:
             self.take_over()
         return self.abandon()
@@ -2233,7 +2574,8 @@ class Engine:
         self.paying = ""   # 在付款页改付款方式（``payment_page``）：``open`` 还没存第二次、``saving`` 存第二次之后
         self._touched = False
         self._no_wait = self._keep_reason = False
-        self._hands_off = False
+        self._hands_off = self.waits_user = False
+        self.blocker = 0
         self._waited_total = 0.0
         self._shot_s = None
         doc_type = draft.doc_type if draft else doc_type
@@ -2259,6 +2601,9 @@ class Engine:
         Express 没了 / 服务器读写错（``Crash``）不走这里：那时什么都不能点，交给批次等服务器恢复（恢复后关 Express 前照样先收）。"""
         if self._save_pressed:
             docnum = self._after_save_trouble(draft, e)
+            if self.rec.get("held"):
+                self._remember_mine()
+            # 存成了、框还弹着的：窗口仍是自己的（``mine`` 不清），收尾照旧留着等人答完再退出
             if isinstance(e, BudgetStop) and not docnum:
                 # 预算用完：账套里没存完的照旧 held / partial 交人；原因仍记 budget、整批停（不让后面的单一张张再撞预算）
                 if self.rec.get("reason") not in (PARTIAL, payment.LEFT):
@@ -2273,7 +2618,7 @@ class Engine:
         self.rec["voided"] = self.abandon()
         # 等满停下的（锁框 / Express 无响应）原因照旧（record_locked / unknown_screen），不改写成 left_open，也不再去读还挡着的
         # Express（12-04 706：存单前锁超时原来再等 120 秒、原因变成 left_open）
-        if self.rec.get("held") and not isinstance(e, DialogHeld) and not self._keep_reason and self.unsaved_open():
+        if self.rec.get("held") and not isinstance(e, DialogHeld) and not self._keep_reason and (self.mine or self._hands_off) and self.unsaved_open():
             # 收不干净：如实说 Express 里有一张没保存的单开着（原来的原因留在说明里）
             first = self.rec["reason"]
             self.rec.update(outcome="need_human", reason=LEFT_OPEN,
@@ -2365,6 +2710,8 @@ class Engine:
                 self.paying = "open"
                 docnum = payment_page.resume(self, unpaid) if unpaid else payment_page.finish(self) if docnum else ""
             self.rec["outcome"] = "saved" if docnum else "need_human"
+            self.mine = self.mine and (not docnum or self._still_editing())
+            self.my_form = self.my_form if self.mine else 0
             if not docnum and not self.rec["reason"]:
                 self.rec["reason"] = "unknown_screen"
             if docnum == SAVED_UNREAD:

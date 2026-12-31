@@ -64,8 +64,9 @@ def probe_form(engine: Engine, doc_type: str) -> Dict:
     form = engine.form
     engine.ensure_form(doc_type)
     engine.not_a_half_document(doc_type)  # 前台是用户录到一半的同一种单：不新建、更不取消，停下交人
-    engine.command("new")
+    engine._press_new(doc_type)
     engine.act([{"do": "wait", "ms": 1200}])
+    engine._note_my_form()
     try:
         fields = sorted(engine.field_map().values(), key=lambda f: (f["rect"][1], f["rect"][0]))
         labels: List[str] = list(dict.fromkeys(f["label"] for f in fields if f["label"]))
@@ -74,5 +75,6 @@ def probe_form(engine: Engine, doc_type: str) -> Dict:
         engine.act([{"do": "wait", "ms": 900}])
         if any("1312" in w.get("title", "") for w in engine.windows):
             engine.act([{"do": "dialog_button", "text": "ตกลง"}, {"do": "wait", "ms": 900}])
+        engine.mine = engine.in_edit()
     missing = [label for label in form.required_labels() if label not in labels]
     return {"ok": not missing, "labels": labels, "missing": missing}

@@ -166,6 +166,7 @@ EXTENDED = {0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E}
 US_LAYOUT, TH_LAYOUT = "00000409", "0000041E"
 WM_GETTEXT, WM_COMMAND, WM_CLOSE, WM_INPUTLANGCHANGEREQUEST = 0x000D, 0x0111, 0x0010, 0x0050
 BM_CLICK, WM_MDIGETACTIVE = 0x00F5, 0x0229
+WM_MDIACTIVATE = 0x0222
 TB_ISBUTTONENABLED, TB_BUTTONCOUNT, TB_COMMANDTOINDEX = 0x0409, 0x0418, 0x0419
 SB_GETTEXTA, SB_GETTEXTLENGTHW = 0x0402, 0x040C
 SHOT_SIZE = (1280, 720)
@@ -724,6 +725,33 @@ class WindowsDesk:
             out.append({"cmd": int(cmd), "enabled": bool(bar and self._send_message(bar, TB_ISBUTTONENABLED, int(cmd)))})
         return {"buttons": out}
 
+    def activate_form(self, hwnd: int) -> Dict:
+        """把开着的那个单据窗口换到前台（不点、不打字）。不是 Express 单据窗口的句柄不动。"""
+        main = self.main_window()
+        for area in [ch for ch in self._children(HWND(main["hwnd"])) if self._cls(ch) == "MDIClient"] if main else []:
+            if any(self._hid(ch) == hwnd and self._hid(user32.GetParent(ch)) == self._hid(area) for ch in self._children(area)):
+                self._send_message(area, WM_MDIACTIVATE, hwnd, 0, 500)
+                return {"active": self._hid(self.active_form()) == hwnd}
+        raise Refused(f"no open form {hwnd}")
+
+    def editing_forms(self, cmd: int) -> Dict:
+        """开着的单据窗口里，自己那条工具栏上 ``cmd``（保存）亮着、或单号格还写着 NEW 的 = 停在编辑中的（只读）。前后都看：压在后面的
+        半张单，关 Express 时一样会丢。``front``：此刻激活的单据窗口，在不在编辑中都给。"""
+        main = self.main_window()
+        if not main:
+            return {"forms": [], "front": 0}
+        found, front = [], self._hid(self.active_form())
+        for area in [ch for ch in self._children(HWND(main["hwnd"])) if self._cls(ch) == "MDIClient"]:
+            for form in self._children(area):
+                if self._hid(user32.GetParent(form)) != self._hid(area):
+                    continue
+                bars = [ch for ch in self._children(form) if self._cls(ch) == "ToolbarWindow32" and user32.IsWindowVisible(ch)]
+                bar = self._pick_bar(bars, set(), cmd) if bars else None
+                lit = bool(bar and self._send_message(bar, TB_ISBUTTONENABLED, int(cmd)))
+                if lit or bars and any("**NEW**" in self._gettext(ch).upper() for ch in self._children(form) if self._cls(ch) == "Edit" and user32.IsWindowVisible(ch)):
+                    found.append({"hwnd": self._hid(form), "title": self._gettext(form)[:120], "active": self._hid(form) == front})
+        return {"forms": found, "front": front}
+
     def command(self, cmd: int) -> Dict:
         """给 Express 主窗口发 WM_COMMAND（等同点那个按钮）。先核前台是 Express、这个命令现在亮着（灰的、
         工具栏上没有的不发）。"""
@@ -1117,7 +1145,7 @@ class WindowsDesk:
             raise Hung(f"express not responding ({state.get('why', '')})")
 
     GATED = frozenset({"keys", "key", "type", "paste", "command", "dialog_button", "menu", "close_form", "grid_click",
-                       "box_active", "click", "drag", "scroll", "mouse", "find_document", "field_click", "press"})
+                       "box_active", "click", "drag", "scroll", "mouse", "find_document", "field_click", "press", "activate_form"})
 
     # ── 动作分发 ────────────────────────────────────────────────────────────
     def do(self, a: Dict) -> Dict:
@@ -1167,6 +1195,10 @@ class WindowsDesk:
                 self.sendkeys(k)
                 time.sleep(0.4)
             return {}
+        if op == "activate_form":
+            return self.activate_form(int(a["hwnd"]))
+        if op == "editing_forms":
+            return self.editing_forms(int(a["cmd"]))
         if op == "close_form":
             self.guard()
             self.key_combo("ctrl+F4")

@@ -153,6 +153,8 @@ class FakeExpress:
         self.maximized = True
         # 批次前就开着的别的子窗口（用户自己开的），压在当前单据窗口下面：[{"name": 标题, "editing": 有没有没存的内容}]（12-20）
         self.under: List[Dict] = []
+        self.can_activate = False
+        self.covered = False   # 当前单据窗口被人另开的、只是在看的窗口盖住了
         self.form: Optional[str] = None
         self.editing = False
         self.head: Dict[str, str] = {}
@@ -262,9 +264,16 @@ class FakeExpress:
 
     def fields(self) -> List[Dict]:
         out = []
+        if self.covered:
+            return out
         for i, label in enumerate(self.labels()):
             out.append({"hwnd": 1000 + i, "cls": "ComboBox" if label == PRICE else "Edit",
                         "rect": [200, 100 + i * 30, 360, 128 + i * 30], "text": self.head.get(label, ""), "label": label})
+        if self.form is None and self.under:   # 前台是人开着的窗口
+            name = self.under[-1]["name"][:2]
+            if name in self.data["forms"]:
+                out.append({"hwnd": 1500, "cls": "Edit", "rect": [200, 100, 360, 128], "label": self.data["forms"][name]["docnum_label"],
+                            "text": self.under[-1].get("docnum") or (f"{name}**NEW**" if self.under[-1]["editing"] else "")})
         if self.form:
             t = self.totals()
             for j, (label, key) in enumerate((("จำนวนเงิน", "shown"), ("%", "vat"), ("จำนวนเงินรวมทั้งสิ้น", "total"))):
@@ -883,7 +892,9 @@ class FakeExpress:
                     self.menu_active, self.menu = True, []
                 elif text == "ctrl+f4" and self.form is None and self.under:
                     # 前台是批次前就开着的子窗口：有没存的内容先问 1312（按「ตกลง」才丢掉、关掉）
-                    if self.under[-1]["editing"]:
+                    if self.under[-1].get("docnum"):   # 单头已落账：不问，直接关（D-283 原生对照：没录完的行丢，录完一行的存成真单）
+                        self.lost = getattr(self, "lost", []) + [self.under.pop()]
+                    elif self.under[-1]["editing"]:
                         self.dialog("1312", "Message#. 1312", "กรุณายืนยัน", buttons=("ตกลง", "ยกเลิก"))
                         self.under[-1]["asked"] = True
                     else:
@@ -914,7 +925,8 @@ class FakeExpress:
             self._command(a["cmd"])
             return {"cmd": a["cmd"]}
         if op == "toolbar":
-            on = {NEW, CANCEL} | ({SAVE} if self.editing else {VOID})
+            editing = self.under[-1]["editing"] if self.form is None and self.under else self.editing and not self.covered
+            on = {NEW, CANCEL} | ({SAVE} if editing else {VOID})
             return {"buttons": [{"cmd": int(c), "enabled": int(c) in on} for c in a.get("cmds", [])]}
         if op == "fields":
             out = self.fields()
@@ -963,7 +975,18 @@ class FakeExpress:
             return {"pos": self.cursor}
         if op in ("screenshot", "zoom"):
             return {"png": tiny_png(), "screen": [1920, 1080]}
+        if op == "activate_form":
+            if not self.can_activate or a["hwnd"] != 800:
+                raise Refused(f"no open form {a['hwnd']}")
+            self.covered = False
+            return {"active": True}
+        if op == "editing_forms":
+            forms = [{"hwnd": 900 + i, "title": w["name"], "active": self.form is None and w is self.under[-1]}
+                     for i, w in enumerate(self.under) if w["editing"]]
+            front = 700 if self.covered else 800 if self.form else 900 + len(self.under) - 1 if self.under else 0
+            return {"front": front, "forms": forms + ([{"hwnd": 800, "title": self.form, "active": not self.covered}] if self.form and self.editing else [])}
         if op == "close_express":
+            self.lost = getattr(self, "lost", []) + [w for w in self.under if w["editing"]]
             self.alive, self.form, self.editing, self.dialogs = False, None, False, []
             return {"sent": "WM_CLOSE"}
         if op == "find_document":

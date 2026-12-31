@@ -564,7 +564,7 @@ def test_a_half_done_form_the_user_left_open_maximized_is_kept_too(tmp_path):
         rec = engine.run(iv(form_choice=CP_IV))
         assert rec["outcome"] == "saved", (rec["reason"], rec["detail"])
         assert [w["name"] for w in sim.under] == [USER_HALF] and not getattr(sim, "discarded", [])
-        assert engine.user_form_kept is True and told == [True]   # 当场告诉宿主落盘：之后 CC 被结束，重启收拾时也不关
+        assert engine.user_form_kept is True and told   # 当场告诉宿主落盘：之后 CC 被结束，重启收拾时也不关
     finally:
         for cmd in (60011, 60012):
             FORMS.pop(cmd, None)
@@ -633,7 +633,7 @@ def test_closing_a_wrong_form_that_asks_to_discard_unsaved_work_touches_nothing(
         sim.do = do
         rec = engine.run(iv(form_choice=OTHER_IO))
         assert rec["outcome"] == "need_human" and rec["reason"] == "left_open" and rec.get("held") is True
-        assert any(d["name"] == "1312" for d in sim.dialogs)  # 框原样留着，没点
+        assert not sim.dialogs  # 看见在编辑中就不去关，连 1312 都不弹（D-283）
         assert sim.form == "IV" and sim.editing  # 窗口与内容都在
     finally:
         for cmd in (60011, 60012):

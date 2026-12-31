@@ -102,6 +102,7 @@ def test_closing_express_with_a_document_still_in_edit_abandons_it_first(tmp_pat
     r.engine.begin(draft)
     r.engine._before = r.engine.book.counts()
     r.engine.ensure_form(draft.doc_type)
+    r.engine.mine = True
     r.engine.command("new")
     r.engine.walk_header("h")
     r.engine.enter_lines()  # 录到一半（Express 已写下金额 0 的单头）
@@ -117,6 +118,7 @@ def test_a_document_that_cannot_be_cancelled_keeps_express_open_and_says_so(tmp_
     r.engine.begin(draft)
     r.engine._before = r.engine.book.counts()
     r.engine.ensure_form(draft.doc_type)
+    r.engine.mine = True
     r.engine.command("new")
     r.engine.walk_header("h")
     r.engine.enter_lines()
