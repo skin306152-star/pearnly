@@ -150,6 +150,14 @@ def unit_of_code(code, company, listed=()):
     return units[0] if units else None
 
 
+def _unit_product(unit, listed) -> dict:
+    """这一台算哪件物料：上传的表里写到的，以它所在那一行为准（作废后换了物料重登也还是那一行的）；其余按台自己的。"""
+    row = listed.get(unit.name) if listed else None
+    if row:
+        return frappe.db.get_value(PRODUCT, frappe.db.get_value(ITEM, row, "product"), "*", as_dict=True)
+    return frappe.db.get_value(PRODUCT, {"name": unit.product, "is_active": 1}, "*", as_dict=True)
+
+
 def _scanned(code, product, serial, company, listed=()):
     """录一条盘点之前认出 (商品, 台)：编码 / 条码认商品；认不到再按号认台。按台管理的商品必须认到台。"""
     from pearnly_erp_portal.inventory import serials
@@ -166,7 +174,7 @@ def _scanned(code, product, serial, company, listed=()):
         if not found:
             unit = unit_of_code(code, company, listed)
     if unit:
-        found = frappe.db.get_value(PRODUCT, {"name": unit.product, "is_active": 1}, "*", as_dict=True)
+        found = _unit_product(unit, listed)
     elif not found and product:
         found = frappe.db.get_value(PRODUCT, {"name": product}, "*", as_dict=True)
     if not found:
@@ -1495,7 +1503,7 @@ def lookup_count(*, count, code=None, product=None):
     unit = None
     if product and not code:
         unit = _picked_unit(product, company, listed)
-        product = unit.product if unit else product
+        product = (_unit_product(unit, listed) or {"name": unit.product})["name"] if unit else product
     if code and not product and scan_codes.web_address(code):
         # 扫到的是网址（TIS 认证码等）：不查、不出「新建物料」，录入弹窗提示一句、相机接着扫（不弹提示框，同查不到；Cowork 同形状）
         return {"not_product_code": _(scan_codes.NOT_PRODUCT_CODE)}
@@ -1516,7 +1524,7 @@ def lookup_count(*, count, code=None, product=None):
         PRODUCT, {"name": product}, "*", as_dict=True)
     if not found and code:
         unit = unit_of_code(code, company, listed)  # 按台管理：扫到的是车架号
-        found = frappe.db.get_value(PRODUCT, {"name": unit.product, "is_active": 1}, "*", as_dict=True) if unit else None
+        found = _unit_product(unit, listed) if unit else None
     if not found and code and not product:
         # 扫到系统没有的码是盘点里的正常一步（下一步当场新建物料），照官方 POS 扫不到码的做法不弹提示框：
         # 回一个结果，录入弹窗停相机、把「新建物料」摆在眼前（岳父 11-01 手机上被提示框挡住、按钮在画面下面）
