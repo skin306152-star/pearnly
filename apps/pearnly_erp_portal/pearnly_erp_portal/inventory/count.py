@@ -416,12 +416,13 @@ def sheet_units(count, product=None) -> list:
     return out
 
 
-def _number(unit) -> tuple:
-    return unit.product, text_search.spelled(unit.serial_no)
+def _number(unit) -> str:
+    """一家公司一个号只有一条有效登记；重登时换了物料也还是这一台，所以不比物料。"""
+    return text_search.spelled(unit.serial_no)
 
 
 def _records_of(units) -> dict:
-    """这几台各自的全部登记记录（作废的也在）：``{(物料, 号): [记录]}``。一台按车架号算，不按记录号。"""
+    """这几台各自的全部登记记录（作废的也在）：``{号: [记录]}``。一台按车架号算，不按记录号。"""
     from pearnly_erp_portal.inventory import serials
 
     units, out = list(units), {}
@@ -440,13 +441,14 @@ def listed_units(count) -> dict:
     return {name: unit["item"] for unit in sheet_units(count) for name in unit["names"]}
 
 
-def counted_already(count, serial) -> bool:
-    """这一台在这份盘点里记过没有。上传来的按车架号（同一台作废重登的不能记两次）；在线盘点按登记记录，过账要按它移台。"""
+def counted_already(count, serial, *, restoring=False) -> bool:
+    """这一台在这份盘点里记过没有。上传来的按车架号（同一台作废重登的不能记两次）；在线盘点按登记记录，过账要按它移台；
+    恢复一条作废的记录（``restoring``）两种都按车架号。"""
     from pearnly_erp_portal.inventory import serials
 
     names = [serial]
-    if is_sheet(count):
-        unit = frappe.db.get_value(serials.DOCTYPE, serial, ["product", "company", "serial_no"], as_dict=True)
+    if restoring or is_sheet(count):
+        unit = frappe.db.get_value(serials.DOCTYPE, serial, ["company", "serial_no"], as_dict=True)
         names += [row.name for rows in _records_of([unit] if unit else []).values() for row in rows if _number(row) == _number(unit)]
     return bool(frappe.db.exists(ENTRY, {"count": count, "serial": ["in", names], "voided": 0}))
 
@@ -1687,7 +1689,7 @@ def edit_entry(*, entry, qty=None, voided=None, version=None, photos=None, locat
         doc.qty = flt(quantity, 3)
     if voided is not None:
         restoring = doc.voided and voided not in (True, 1, "1", "true")
-        if restoring and doc.get("serial") and counted_already(parent, doc.serial):
+        if restoring and doc.get("serial") and counted_already(parent, doc.serial, restoring=True):
             frappe.throw(_(UNIT_COUNTED))  # 恢复作废的那条之前，这一台已经另记过了
         doc.voided = 1 if voided in (True, 1, "1", "true") else 0
     if is_sheet(parent):  # 上传来的不挂系统的仓，仓位是自由文字
