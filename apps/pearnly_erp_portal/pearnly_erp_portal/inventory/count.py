@@ -1550,8 +1550,8 @@ def lookup_count(*, count, code=None, product=None):
             "recorded": recorded_entries(count, [r["name"] for r in rows]),
             "stock_token": "" if own else count_state.stock_token(found['name']),
             "warehouse": task.warehouse, "warehouse_name": _warehouse_label(task.warehouse),
-            "track_serial": per_unit(found, company), "unit": dict(unit) if unit else None,
-            "units": units_here(count, found["name"]) if per_unit(found, company) else []}
+            "track_serial": bool(unit) or per_unit(found, company), "unit": dict(unit) if unit else None,
+            "units": units_here(count, found["name"]) if unit or per_unit(found, company) else []}
 
 
 def units_here(count, product) -> list:
@@ -1655,6 +1655,8 @@ def add_entry(*, count, qty, item=None, code=None, product=None, warehouse=None,
                     count, item, actual_warehouse, actual_location, flt(quantity, 3), note or ''):
                 frappe.throw(_(REQUEST_CONFLICT))
             return {"entry": seen['name'], "item": item, "qty": seen['qty'], "deduped": True}
+    if not unit and row.get("sheet_units"):
+        frappe.throw(_(UNIT_BY_UNIT))  # 表里这一行写的是一台一台的车，不收没带台的数
     if unit:
         # 按台：一台记一条、数量就是 1；同一份盘点里同一台不重复记。别的仓的车也能记在实际盘到的地方：
         # 过账时原处减 1、实际处加 1，台跟着走（`_unit_sources`，主会话 10-26）
