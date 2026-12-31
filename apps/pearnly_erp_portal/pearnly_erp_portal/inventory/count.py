@@ -309,11 +309,9 @@ def sheet_row(task, product, row, unit="") -> str:
         count_state.write_document(doc, "insert")
         return doc.name
     if unit:
-        # overwrite-ok: 盘点单行锁内接在后面的相对更新，读出来的只是行号
         frappe.db.sql("update `tabERP Stock Count Item` set sheet_units = concat_ws('\n', sheet_units, %s) where name = %s", (unit, found))
     book = flt(row.get("book_qty") or 0, 3)
     if book:
-        # overwrite-ok: 盘点单行锁内的相对更新（加上这一行的账面），读出来的只是行号
         frappe.db.sql("update `tabERP Stock Count Item` set book_qty = book_qty + %(book)s, "
                       "basis_qty = if(basis_set = 1, basis_qty + %(book)s, basis_qty) where name = %(name)s", {"book": book, "name": found})
     return found
