@@ -176,6 +176,13 @@ class CountImport(unittest.TestCase):
         self.assertEqual(refuse(1, deleting=True, alive=False), "")
         self.assertEqual(refuse(0), "")
 
+    def test_a_small_sheet_going_in_is_told_as_going_in(self):
+        for since, said in ((self.module.time.time(), self.module.IMPORTING), (self.module.time.time() - 900, "Import failed"), (None, "Import failed")):
+            cache = types.SimpleNamespace(get_value=lambda key, _since=since, **_: _since if key == "erp-count-import:STC-9:since" else None)
+            with mock.patch.object(self.module.frappe, "db", types.SimpleNamespace(get_value=lambda *_args: 1)), \
+                    self.assertRaisesRegex(self.frappe.ValidationError, said):
+                self._ask(self.module.refuse_while_importing, "STC-9", cache=cache)
+
 
 if __name__ == "__main__":
     unittest.main()

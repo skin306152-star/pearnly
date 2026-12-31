@@ -138,9 +138,10 @@ def unit_of_code(code, company, listed=()):
     if not companies.unit_tracking(company):
         return None
     # 上传的表里写到的台（``listed``）：表是账本，盘的过程中卖掉、出库了也照样认；末 8 位和表外在库的撞了照旧让人挑
-    units = {unit.name: unit for unit in [*(unit for unit in (serials.lookup(code, company) if listed else []) if unit.name in listed),
-                                          *serials.lookup(code, company, statuses=(serials.IN_STOCK,))]}
-    units = list(units.values())
+    mine = [unit for unit in serials.lookup(code, company) if unit.name in listed] if listed else []
+    whole = [unit for unit in mine if any(text_search.same(number, code) for number in (unit.serial_no, unit.secondary_no) if number)]
+    # 号码完全对上表里那台的就是它，不和只对上末 8 位的一起算撞号
+    units = whole or list({unit.name: unit for unit in [*mine, *serials.lookup(code, company, statuses=(serials.IN_STOCK,))]}.values())
     if len(units) > 1:
         frappe.throw(_("Several matches found for {0}. Please select a record.").format(code))
     return units[0] if units else None
@@ -401,9 +402,11 @@ def sheet_units(count, product=None) -> list:
                                                        fields=["name", "product", "company", "serial_no", "secondary_no", "color", "status"],
                                                        limit_page_length=0)}
     out = []
+    recorded = set(frappe.get_all(ENTRY, filters={"count": count, "voided": 0, "serial": ["in", list(owner) or [""]]}, pluck="serial",  # bounded: 表里写到的台
+                                  limit_page_length=0))
     for unit, item in owner.items():
         found = info.get(unit)
-        if found and found.status == serials.VOID:
+        if found and found.status == serials.VOID and unit not in recorded:  # 已经按旧记录盘过的不换，免得又变成没盘到
             # 上传之后进货单作废、同一个号重新登记过：认现在有效的那条，还是表里这一台
             again = [row for row in serials.lookup(found.serial_no, found.company, product=found.product)  # loop-query: 只有作废了的那几台
                      if text_search.same(row.serial_no, found.serial_no)]

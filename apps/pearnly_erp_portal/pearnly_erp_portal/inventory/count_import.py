@@ -188,7 +188,8 @@ def refuse_while_importing(count, *, deleting=False) -> None:
     if not frappe.db.get_value("ERP Stock Count", count, "sheet_loading"):
         return
     job = _read(count)
-    if job and _live(job, _read(job) or {}):
+    # 小表当场进、没有后台任务：看它是不是刚开始进
+    if _live(job, _read(job) or {}) if job else time.time() - (_read(f"{count}:since") or 0) < QUIET_SECONDS:
         frappe.throw(_(IMPORTING))
     if not deleting:
         frappe.throw(_("Import failed"))
@@ -197,6 +198,7 @@ def refuse_while_importing(count, *, deleting=False) -> None:
 def loading(count, going) -> None:
     """单上记着「表还没进完」：进完才去掉，进程被掐断的就一直留着。"""
     frappe.db.set_value("ERP Stock Count", count, "sheet_loading", int(going), update_modified=False)
+    frappe.cache.set_value(_key(f"{count}:since"), time.time() if going else 0, expires_in_sec=KEEP_SECONDS)
 
 
 def discard(count) -> None:
@@ -204,6 +206,7 @@ def discard(count) -> None:
     from pearnly_erp_portal.inventory import count as counts
 
     frappe.db.rollback()
+    frappe.cache.delete_value(_key(f"{count}:since"))
     if frappe.db.exists(counts.COUNT, count):
         counts.delete_count(count)
     frappe.db.commit()
