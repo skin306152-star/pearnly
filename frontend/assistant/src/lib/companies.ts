@@ -584,7 +584,7 @@ export function folderIsMine(folder: Pick<CompanyFolder, "mine" | "reader" | "de
 }
 
 /** 预填用哪份：服务端标了覆盖详情那个月的（covers）取它，都不覆盖取最新可写的（服务端给的账套新年度在前）。 */
-const seedSet = (sets: readonly AccountSet[]) => sets.find((s) => s.covers) ?? sets.find((s) => s.writable !== false) ?? sets[0];
+const seedSet = (sets: readonly AccountSet[]) => sets.find((s) => s.covers && !s.left_over) ?? sets.find((s) => s.covers) ?? sets.find((s) => s.writable !== false) ?? sets[0];
 
 /** 预填的那本；它是「剩下的那本」时不预填，给同一条连接上这一期的几本（带位置）请人选。 */
 function picked(set: AccountSet, sets: readonly AccountSet[]) {

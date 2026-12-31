@@ -730,7 +730,7 @@ def detail(company, period=None) -> dict:
     marked = {id(item) for item in covering}
     left = {connection: connections.left_over_keys(connection) for connection in {item["connection"] for item in sets}}  # loop-query: 这家的几条连接
     # ``left_over``：这家用的是另一本、那本不见了（D-222）：按公司建定时任务时不替人预填，带位置请人选
-    sets = [{**item, "covers": id(item) in marked, **({"left_over": True} if item["key"] in left[item["connection"]] else {})} for item in sets]
+    sets = [{**item, "covers": id(item) in marked, **({"left_over": True} if normalize_express_account_key(item["key"]) in left[item["connection"]] else {})} for item in sets]
     placed = listed_books(row, each_place=True)  # 记住的选择、定时任务按连接找：每条连接各一行
     found = {
         "company": {**_view_row(row), "created_by": row.created_by or "", "created_at": str(row.creation or "")},

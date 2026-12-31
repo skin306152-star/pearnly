@@ -13,6 +13,7 @@
 - `API` / `SECTIONS`：给页面的声明（共用层 `projects.listing` 原样转交）：公司接口的方法前缀，与 Cowork 有的全部分区
   （页面只出声明了的；`sections()` 按本人收窄：改名、删除只给管理员；ERP 声明自己的一份，见 `pearnly_erp_portal.masters.cc_projects`）。
 """
+from datetime import date, timedelta
 from itertools import islice
 
 import frappe
@@ -138,15 +139,31 @@ def ledgers(ref, period, work_scope, user, mode="") -> dict:
 
 
 def remember_picked(company, connection, key) -> None:
-    """建定时任务（或换了任务的账套）时人选的那本：同对话里选的（:func:`remember_ledger`），选的是剩下的那本就记住，到点不再停。"""
-    from pearnly_cowork.companies import service
+    """人在任务表单里给任务选了这本：是「剩下的那本」就记成它管的那一年（与次年段）的选择，到点不再停；不是的不记（D-222）。按这本自己的
+    分店与期间看，不看今天是哪个月。"""
+    from pearnly_cowork.companies import current_book, left_over, service
 
-    if not service.exists(company):
+    if not service.exists(company) or not scope.allowed("intake", frappe.session.user):
         return
-    book = next((item for item in service.listed_books(service.get(company), None)
-                 if any(place[0] == connection and _same_key(place[1], key) for place in item.get("places") or [(item["connection"], item["key"])])), None)
-    if book:
-        remember_ledger(company, None, book["identity"])
+    row, workspace = service.get(company), frappe.db.get_value(COMPANY, company, "workspace")
+    every = [item for item in service.listed_books(row, None, each_place=True) if item["connection"] == connection]
+    book = next((item for item in every if _same_key(item["key"], key)), None)
+    if book is None or not book.get("period_start"):
+        return
+    listed, mine = current_book.listed_of(every), identity.for_branch(every, book.get("branch"))
+    days = [book["period_start"], *([(date.fromisoformat(book["period_end"]) + timedelta(days=1)).isoformat()] if book.get("next_end") else [])]
+    for day in days:
+        found = identity.for_day(mine, day)
+        if len(found) != 1 or found[0] is not book:
+            continue
+        picked = left_over.checked(current_book.pick(workspace, row.get("identity"), day, found, listed), row.get("identity"), day, every)  # loop-query: 至多两段
+        if picked and picked[0].get("away"):
+            _record(current_book.answer(workspace, row.get("identity"), day, found, next(iter(current_book.keys_of(found))), listed, asked=True))  # loop-query: 同上
+
+
+def _record(found) -> None:
+    for path in (frappe.get_hooks("cowork_remember_policy") or ()) if found else ():
+        frappe.get_attr(path)(found["workspace"], found["key"], found["stored"], drop=found["drop"])
 
 
 def _elsewhere(ref, month, book, mode) -> bool:
@@ -193,8 +210,7 @@ def remember_ledger(ref, period, ledger_id, user=None) -> None:
                                        current_book.listed_of(item for item in every if item["connection"] == connection), asked=True)
                    for connection, key in book.get("places") or [(book.get("connection"), book.get("key"))]]
     for found in filter(None, answers):
-        for path in frappe.get_hooks("cowork_remember_policy") or ():
-            frappe.get_attr(path)(found["workspace"], found["key"], found["stored"], drop=found["drop"])
+        _record(found)
 
 
 def _current(workspace, company, day, covering) -> dict | None:

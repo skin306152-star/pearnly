@@ -1140,17 +1140,41 @@ class ChosenBookAwayTests(Base):
         found = tasks.books_of(self.company, "C1", "2025-06-30", "00000")
         self.assertFalse(any(item.get("away") for item in found), found)
 
-    def test_picking_the_book_left_for_a_task_or_a_conversation_is_remembered(self):
+    def test_picking_the_book_left_for_a_task_is_remembered_for_the_years_it_covers(self):
+        """任务表单里人选了剩下的 T9：记成它管的那一年与次年段（不看今天是哪个月，几个分店各管各的），到点不再停；还没不见的不记。"""
+        provider = importlib.import_module("pearnly_cowork.companies.provider")
+        frappe.db.tables["Cowork Workspace"]["WS1"]["document_policy"] = "{}"
+        self.wrote(T8)
+        hooked = lambda: mock.patch.multiple(frappe, get_hooks=lambda name=None: ["x"] if name == "cowork_remember_policy" else [],
+                                             get_attr=lambda path: lambda workspace, key, value, drop=(): self.store().record(workspace, key, value, drop=drop))
+        self.catalog(T8, T9)
+        with hooked():
+            provider.remember_picked(self.company, "C1", T9)
+        self.assertEqual(self.years(), {})
+        self.catalog(T9)
+        connections.catalogs["C1"].append(row("S:\\70EXP\\B2", "SINCER 2 2568", "2025-01-01", "2025-12-31", branch="00001"))
+        service.forget_cache()
+        with hooked():
+            provider.remember_picked(self.company, "C1", T9)
+        self.assertEqual(self.years(), {f"current_book_year|tax:{TAX}|00000|C1|2025-01-01": "|" + _key(T9)})   # 次年段跟着它，不必另记
+        for day in (date(2025, 6, 30), date(2026, 2, 1)):
+            self.assertEqual(self.send(self.rule(), self.ticket(f"H{day.year}", day))["account_set"], _key(T9))
+
+    def test_a_conversation_pick_of_the_book_left_is_remembered_too(self):
         provider = importlib.import_module("pearnly_cowork.companies.provider")
         frappe.db.tables["Cowork Workspace"]["WS1"]["document_policy"] = "{}"
         self.wrote(T8)
         self.catalog(T9)
-        saved = []
-        with mock.patch.object(frappe, "hooks", {"cowork_remember_policy": ["x"]}), \
-                mock.patch.object(frappe, "get_attr", lambda path: lambda *args, **more: saved.append(args)), \
-                mock.patch.object(provider, "_month", lambda period: "2025-06"):
-            provider.remember_picked(self.company, "C1", T9)
+        saved, book = [], service.listed_books(service.get(self.company), None)[0]
+        with mock.patch.multiple(frappe, get_hooks=lambda name=None: ["x"], get_attr=lambda path: lambda *args, **more: saved.append(args)):
+            provider.remember_ledger(self.company, "2025-06", book["identity"])
         self.assertEqual(saved, [("WS1", f"current_book_year|tax:{TAX}|00000|C1|2025-01-01", "|" + _key(T9))])
+
+    def test_cc_details_offer_the_choice_when_nothing_was_ever_chosen(self):
+        frappe.db.tables["Cowork Workspace"]["WS1"]["document_policy"] = "{}"
+        self.catalog(T9)
+        with mock.patch.object(pending, "_task_company", lambda row: (self.company, "00000")):
+            self.assertEqual([item["key"] for item in pending.current_book_options(self.stopped())], [_key(T9)])
 
     def test_a_task_of_a_company_with_one_book_is_not_stopped(self):
         frappe.db.tables["Cowork Workspace"]["WS1"]["document_policy"] = "{}"

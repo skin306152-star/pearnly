@@ -274,6 +274,13 @@ def _everywhere(found) -> list:
     return service.listed_books(service.get(name), None, each_place=True) if name else []
 
 
+def _asked(row) -> bool:
+    """这张单是因为「用的那本不见了、只剩另一本」停下问人的（定时任务的原因码，或自动推判出的多份账套）：没选过的也记下答案。"""
+    from pearnly_cowork.folder_intake.contracts import ACCOUNT_SET_AWAY
+
+    return row.get("last_push_reason") == ACCOUNT_SET_AWAY or bool(book_many(row))
+
+
 def current_book_choice(row, key) -> dict | None:
     """会计员在停在「待选账套」的单上选了 ``key``：这组候选是多份同期（用户 2026-10-17「按公司问一次哪份是现用的」）→
     ``{"workspace", "key": 口径键, "value": 规范账套键, "seen": 这组候选此刻的最新录入}``，调用方经
@@ -281,7 +288,6 @@ def current_book_choice(row, key) -> dict | None:
     只剩一份、选过的那份不见了的同样记下（只记年度那一项，
     D-222）。本来就只有一份、选的不在候选里、认不出公司回 None（只换这一张，不记）。"""
     from pearnly_cowork.companies import current_book
-    from pearnly_cowork.folder_intake.contracts import ACCOUNT_SET_AWAY
 
     if not account_set_stop(row):
         return None
@@ -292,7 +298,7 @@ def current_book_choice(row, key) -> dict | None:
         return None
     return current_book.answer(found.get("workspace"), found.get("identity"), str(row.get("invoice_date") or "")[:10], books,
                                wanted, found.get("listed"), _everywhere(found) if len(books) > 1 else (),
-                               asked=row.get("last_push_reason") == ACCOUNT_SET_AWAY or bool(book_many(row)))
+                               asked=_asked(row))
 
 
 def current_book_options(row) -> list:
@@ -305,7 +311,7 @@ def current_book_options(row) -> list:
     found = _stop_scope(row) or {}
     books = found.get("books") or []
     if not books or not current_book.answer(found.get("workspace"), found.get("identity"), str(row.get("invoice_date") or "")[:10], books,
-                                            normalize_express_account_key(books[0]["key"]), found.get("listed")):
+                                            normalize_express_account_key(books[0]["key"]), found.get("listed"), asked=_asked(row)):
         return []
     return [{"key": item["key"], "label": item.get("label") or item["key"]} for item in books]
 
