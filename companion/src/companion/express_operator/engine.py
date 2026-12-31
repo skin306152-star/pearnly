@@ -1171,6 +1171,14 @@ class Engine:
         except Exception:  # noqa: BLE001 — 读不到按还没完，收尾时再看
             return True
 
+    def wait_stored(self) -> None:
+        """自己那张已经进账（读回对不上的也是），画面还没退出编辑：等它自己退出来，不去按「取消」。弹着框的不等，照原来的路收。"""
+        if self.mine and (self.rec.get("outcome") == "saved" or self.rec.get("reason") == "readback_mismatch"):
+            try:
+                self._wait_for(lambda: self._dialogs() or not self._still_editing(), SLOW_SAVE_S)
+            except Exception as error:  # noqa: BLE001 — 等不了就照原来的路看
+                log.info("operator · the stored document was not waited for: %s", str(error)[:200])
+
     def _look_front(self, why: str) -> Dict:
         """退回只看前台工具栏，不能因为逐个读不了就整个录不了单。"""
         if not self._front_only_said:
@@ -1282,8 +1290,8 @@ class Engine:
         now = {int(f["hwnd"]) for f in self._editing()}
         if self.front_only:   # 看不见后面的，不拿它划掉谁
             return now
-        if self.users and any(w.get("owned") for w in self._dialogs()):   # 他按了保存、弹出的框还没答：「保存」这会儿是灰的，不等于处理完了
-            return now | self.users
+        if (self.users or self.mine and self.my_form) and any(w.get("owned") for w in self._dialogs()):   # 弹出的框还没答：「保存」这会儿是灰的，不等于处理完了，人的、自己的都一样
+            return now | self.users | ({self.my_form} if self.mine and self.my_form else set())
         before = (set(self.users), self.my_form, self.mine, self.user_form_kept)
         self.users &= now
         if self.mine and self.my_form and self.my_form not in now:
@@ -2220,7 +2228,7 @@ class Engine:
             # 两道硬保护（10-26 实机：取消后 Express 的单号格显示的是上一张已存的单，旧逻辑据此误作废了三张好单
             # HP0000026 / IV0000022 / HS0000007）：①账套里这一张开录后才新出现的单号；②本批次开录后新建、且不是本批次
             # 已存好的单（批次给的 may_void）。任何一道对不上都不作废，转「需要你」。
-            if docnum and docnum == kept:
+            if docnum and (docnum == kept or self.rec.get("reason") == "readback_mismatch"):   # 读回对不上的也已经进账：留给人核对
                 self._event("abandon_kept", docnum=docnum)   # 存过的单在改付款方式：只取消这次修改，不作废
                 docnum = ""
             if docnum and not (self._ours(docnum) and self.may_void(docnum)):

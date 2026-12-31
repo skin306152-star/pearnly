@@ -559,7 +559,7 @@ def test_the_batch_gives_the_first_unfinished_documents_date_before_opening():
     session = SimpleNamespace(work_day="", ensure_open=lambda: opened.append(session.work_day))
     docs = [SimpleNamespace(status=K.SAVED, draft={"date": "2021-06-01"}),
             SimpleNamespace(status=K.PENDING, draft={"date": "2021-06-15"})]
-    runner = SimpleNamespace(session=session, state=SimpleNamespace(docs=docs))
+    runner = SimpleNamespace(session=session, state=SimpleNamespace(docs=docs), _fresh=True, _left_pid=None, _pid=None, engine=SimpleNamespace())
     Bt.Runner._open(runner)
     assert opened == ["2021-06-15"]
 

@@ -1080,6 +1080,7 @@ class Runner:
         收干净了回真；收不干净记 ``held``（落盘，留给人），回假。"""
         unsaved = getattr(self.engine, "unsaved_open", None)
         behind = getattr(self.engine, "mine_behind", lambda: False)
+        getattr(self.engine, "wait_stored", lambda: None)()
         if unsaved is None or not unsaved() and not behind():
             self.engine.mine = False
             return True

@@ -1080,3 +1080,61 @@ def test_an_express_another_batch_took_over_is_not_claimed_back(tmp_path):
     finally:
         S._CLAIMED.discard(7)
     assert session.desk.pid is None and r._left_pid is None and not r.engine.users
+
+
+@pytest.mark.parametrize("leaves", [True, False], ids=["过一会儿退出编辑", "一直没退出"])
+def test_a_stored_document_that_does_not_match_is_never_voided_before_the_next_one(tmp_path, monkeypatch, leaves):
+    """单已进账、只是读回对不上，画面还没退出编辑：录下一张之前收画面，不能把这张作废，留给人核对。"""
+    from _fake_express import CANCEL, VOID
+    from companion.express_operator import engine as En
+
+    pressed, voids = [], []
+    r, sim, session, *_ = make(tmp_path, samples()[:2])
+    first, second = r.state.docs
+    real, compare, command = r.engine.run_fixed, En.B.compare, sim._command
+
+    def slow():
+        number = real()
+        sim.editing = True   # 账套里已完整，画面还没退出编辑
+        return number
+
+    def cancel(cmd):
+        if cmd == CANCEL and sim.editing:
+            pressed.append(cmd)
+            sim.editing = False   # 早存好了：取消只是退出编辑
+        elif cmd == VOID:
+            voids.append(cmd)
+        else:
+            command(cmd)
+    r.engine.run_fixed, sim._command = slow, cancel
+    monkeypatch.setattr(En.B, "compare", lambda *a, **k: {**compare(*a, **k), "ok": False})
+    assert (r.run_one(first.doc_id).reason, r.engine.mine) == ("readback_mismatch", True)
+    r.engine.run_fixed, sim._command = real, cancel
+    monkeypatch.setattr(En.B, "compare", compare)
+    r.engine.my_number = first.docnum   # 真机：点进明细时单号格已换成正式号，记下的就是它
+    if leaves:
+        real_act, looks = r.engine.act, []
+
+        def act(actions, *a, **k):
+            looks.append(1)
+            if len(looks) > 6:
+                sim.editing = False   # 等着的时候画面自己退出了编辑
+                r.engine.act = real_act
+            return real_act(actions, *a, **k)
+        r.engine.act = act
+    r.run_one(second.doc_id)
+    assert second.status == K.SAVED and (first.status, first.reason) == (K.WAITING, "readback_mismatch")
+    assert not first.voided and not first.placeholders and not voids and bool(pressed) is not leaves
+
+
+def test_our_half_document_under_an_unanswered_box_stays_ours(tmp_path):
+    """CC 自己的半截单上弹着认得的框，「保存」是灰的：不当成已经收了，Express 不退出；框答完照自己的收。"""
+    r, sim, session, *_ = make(tmp_path, samples()[:1])
+    r.engine.mine, r.engine.my_form = True, 800
+    sim.form, sim.editing = "RR", False
+    sim.dialog("4224", "Message#. 4224", "ติดลบ")
+    r.engine.sync_forms()
+    assert r.engine.mine and r.engine.my_form == 800
+    sim.dialogs.clear()
+    r.engine.sync_forms()
+    assert not r.engine.mine and not r.engine.my_form
