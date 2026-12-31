@@ -1138,3 +1138,41 @@ def test_our_half_document_under_an_unanswered_box_stays_ours(tmp_path):
     sim.dialogs.clear()
     r.engine.sync_forms()
     assert not r.engine.mine and not r.engine.my_form
+
+
+@pytest.mark.parametrize("state", STATES)
+def test_the_users_document_with_a_list_open_stops_before_anything_is_opened(tmp_path, state):
+    """人的单上开着选物料、选对方的列表：前台窗口是列表，标题里没有单据名（12-31 真机）。照样认出是人的单，不开自己的窗口、不关他的列表。"""
+    r, sim, session, *_ = make(tmp_path, samples()[:1])
+    half = _users(state)
+    sim.under = [half]
+    opening = session.ensure_open
+
+    def opened():
+        opening()   # 模拟的「打开 Express」会清掉弹着的框
+        if half in sim.under:
+            sim.dialog("picker", "", "รหัส รายละเอียด", buttons=("ตกลง", "ยกเลิก", "ค้นหา", "เรียงใหม่ <Tab>"))
+    session.ensure_open = opened
+    title = sim.title
+    sim.title = lambda: "" if sim.dialogs else title()
+    r.run()
+    doc = r.state.docs[0]
+    assert (doc.status, doc.reason, doc.held) == (K.WAITING, "left_open", True)
+    assert _untouched(sim, half) and sim.dialogs and sim.form is None and not any(sim.book.values())
+    sim.dialogs.clear()
+    sim.under = []
+    r.still_held()
+    r.add(samples()[0], "again")
+    assert r.run_one(doc.doc_id).status == K.SAVED
+
+
+def test_a_list_with_nothing_being_typed_is_left_as_before(tmp_path):
+    """开着的单据窗口没在编辑，只弹着个框：不当成人的单。"""
+    r, sim, session, *_ = make(tmp_path, samples()[:1])
+    sim.under = [{"name": "HP - ซื้อเงินสด", "editing": False}]
+    sim.dialog("picker", "", "รหัส รายละเอียด", buttons=("ตกลง", "ยกเลิก"))
+    title = sim.title
+    sim.title = lambda: "" if sim.dialogs else title()
+    r.engine.act([{"do": "wait", "ms": 0}])
+    r.engine._close_forms("")
+    assert not r.engine.user_form_kept and not r.engine.waits_user and sim.dialogs and sim.under

@@ -1428,7 +1428,8 @@ class Engine:
 
         只填了单头的（还没占单号）：新单据窗口开在它上面（12-20）。单头已落账的：它锁着自己的记录，不在这个 Express 里接着录，停下请人先处理。"""
         for _ in range(6):
-            if "[" not in fg:
+            over = "[" not in fg and any(w.get("owned") for w in self.windows)   # 单上开着选物料、选对方的列表：前台是列表，标题里没有单据名（12-31 真机）
+            if "[" not in fg and not over:
                 break
             if self._front_users():
                 numbered = self._front_numbered()
@@ -1437,6 +1438,8 @@ class Engine:
                     self._hands_off = self.waits_user = True
                     self.blocker = self._front_form()
                     raise NeedHuman(LEFT_OPEN, "an unsaved document of the user is open in this Express: left as it is")
+                break
+            if over:
                 break
             self.act([{"do": "close_form"}, {"do": "wait", "ms": 1200}])
             if any("1312" in w.get("title", "") for w in self.windows):   # 看的时候没在编辑、关的时候却问要不要丢：照样留着
