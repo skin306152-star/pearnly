@@ -605,7 +605,7 @@
 					try {
 						created = await p.call(api + "api_create_stock_count", {
 							title: values.title,
-							warehouse: importing ? undefined : values.warehouse || undefined,
+							warehouse: importing ? undefined : (values.warehouse || undefined),
 							notes: values.notes || undefined,
 							file_url: importing ? file_url : undefined,
 						}, "POST");
