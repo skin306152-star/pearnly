@@ -3422,6 +3422,27 @@ covers = [
 ]
 
 [[flow]]
+id = "cowork.book-left-over"
+title = "Cowork 公司用的账套不见了、只剩同名的另一本：LINE 打税号、网页新建录入、录入规则、CC 定时任务都不替人选，列出来带位置（D-222，12-31）"
+module = "scripts/flows/cowork_book_left_over.py"
+product = "cowork"
+start = "/desk/pearnly-intake"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/companies/left_over.py",
+  "apps/pearnly_cowork/pearnly_cowork/companies/current_book.py",
+  "apps/pearnly_cowork/pearnly_cowork/connections/left_over.py",
+  "apps/pearnly_cowork/pearnly_cowork/connections/account_search.py",
+  "apps/pearnly_cowork/pearnly_cowork/line/flow.py",
+  "apps/pearnly_cowork/pearnly_cowork/public/desk/intake-choices.js",
+  "apps/pearnly_cowork/pearnly_cowork/public/desk/intake-folders.js",
+  "apps/pearnly_cowork/pearnly_cowork/targets/catalog_groups.py",
+  "frontend/assistant/src/components/scheduled-tasks.tsx",
+]
+
+[[flow]]
 id = "cowork.intake.submit-stale-prepared"
 title = "Cowork 录入编辑页「提交」：确认失败留下的已准备隔天再点同一按钮能推出去，旧的撤成已被新准备替换、只有一条在排队、票面不变（12-15 b）"
 module = "scripts/flows/cowork_intake_submit_stale_prepared.py"
