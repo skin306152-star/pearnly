@@ -18,6 +18,7 @@ push_documents:params:connection  # 见 account_set_key
 push_documents:params:posting_kind  # Cowork 的服务 / 存货记法在推送时选；ERP 在单据上定。产品差异，段 3 复核
 push_results:params:kind  # 见 list_documents:params:kind
 resolve_push_result:params:company  # 见 push_documents:params:company
+stocktake_count:params:row  # 产品差异（12-31）：ERP 上传的盘点表里同一件货可以按仓名、单位各写一行，要问是哪一行；Cowork 同一编码重复的行不收，一件货只有一行
 stocktake_create:params:company  # ERP 盘点可指定别家公司；Cowork 盘点按工作区。段 3 统一
 stocktake_create:params:file  # Cowork 盘点从上传表建；ERP 按仓库现存快照建（上传表另有入口）。段 3 盘点模板补齐
 stocktake_create:params:warehouse  # ERP 盘点按仓库；Cowork 盘点不分仓。产品差异
