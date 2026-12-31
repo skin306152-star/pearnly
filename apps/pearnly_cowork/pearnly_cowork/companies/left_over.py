@@ -55,7 +55,7 @@ def keys(connection, adapter, rows, registered=()) -> dict:
             if not identity.usable(adapter, row):
                 continue
             other, mine = _chosen(workspace, subject, book, books) if subject in chosen else ("", False)  # loop-query: 只有选过账套的那几家
-            if other and used.now(other):   # 选的那本换了写法、还在目录里：就是这本，或另一本还在
+            if other and used.moved(other):   # 选的那本换了写法、还在目录里：就是这本，或另一本还在
                 other, mine = "", True
             other = other or ("" if mine else used.missing(subject, book))
             if other:
@@ -74,18 +74,21 @@ def settled(company, period, mode="") -> tuple | None:
     every = service.listed_books(row, None, each_place=True)
     if mode == "operator":
         every = service.operable_sets(every)
-    usable = {(item["connection"], item["key"]) for item in every if item.get("writable") is not False}
+    stored = current_book.policy(workspace)
     express = row.get("adapter") == "express"
     for connection in dict.fromkeys(item["connection"] for item in identity.covering(every, period)):
         books = [item for item in every if item["connection"] == connection]
         found = identity.covering(books, period)
-        registered = connections.registered_books(connection, [item["key"] for item in books]) if express else []  # loop-query: 这家的几条连接
+        registered = connections.registered_books(connection) if express else []  # loop-query: 这家的几条连接
         used = _Used(_Owners(connection, row.get("adapter"), [row]), registered, every)
         picked = current_book.pick(workspace, row.get("identity"), f"{period}-01", found, current_book.listed_of(books))  # loop-query: 同上
         if picked and picked[0].get("away"):
             away = picked[0]["away"]
-            # 选的那本在别的连接上、或换了写法还在：就是那一处；都不在才算不见了
-            return next((place for place in usable if place[1] == away), None) or used.now(away) or (connection, away)
+            # 选的那本换了写法、或在当初选它的那条连接上还在：就是那一处。别的连接上只是路径相同的不算（另一台电脑的 C 盘）；都不在才算不见了
+            chose = {name.split("|")[3] for name, value in stored.items() if name.startswith(f"{_YEAR}{row.get('identity')}|") and value.partition("|")[2] == away}
+            there = next(((item["connection"], item["key"]) for item in every if item["key"] == away and item["connection"] in chose
+                          and item["connection"] != connection and item.get("writable") is not False), None)
+            return used.moved(away) or there or (connection, away)
         if len(picked) == 1 and picked[0].get("recalled"):
             return connection, picked[0]["key"]
         others = {used.missing(row.get("identity"), item, period) for item in found if item.get("writable") is not False}
@@ -118,10 +121,11 @@ class _Owners:
 
 class _Used:
     """登记过的账套里各家最近写成的在前，对照此刻目录里的 ``books``（`identity.book` 的样子）。换了写法、文件号还是同一本的
-    （``identity`` 相同）算还在。"""
+    （``identity`` 相同）算还在；写不进的、会计期间没读到的（说不出管不管这一期，同 `account_match.listed_keys`）不算。"""
 
     def __init__(self, owners, registered, books):
-        self.places = {book["identity"]: (book["connection"], book["key"]) for book in reversed(books) if book.get("writable") is not False}
+        self.places = {book["identity"]: (book["connection"], book["key"]) for book in reversed(books)
+                       if book.get("writable") is not False and book.get("period_start") and book.get("period_end")}
         self.known, self.written = {}, {}
         for row in sorted(registered or (), key=lambda item: str(item.get("at") or ""), reverse=True):
             shaped = {"source_id": row["key"], "label": row.get("label"),
@@ -132,9 +136,10 @@ class _Used:
             if subject:
                 self.written.setdefault(subject, []).append(book)
 
-    def now(self, key):
-        """这个键登记的那本此刻在目录里的 ``(连接, 账套键)``（可能换了写法）；不在回 None。"""
-        return self.places.get(self.known.get(key))
+    def moved(self, key):
+        """这个键登记的那本（文件号同一本）此刻在目录里换成的写法 ``(连接, 账套键)``；没换、不在回 None。"""
+        place = self.places.get(self.known.get(key))
+        return place if place and place[1] != key else None
 
     def missing(self, subject, book, period="") -> str:
         """与 ``book`` 同一家、同一分店、期间有重叠的（给了 ``period`` 的，管得到这个月的）里最近写的那本用不了 → 它的键；就是 ``book``、

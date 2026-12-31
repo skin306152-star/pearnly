@@ -261,7 +261,7 @@
 		 *  公司用的是另一本）都不预选，请人选（D-222）。 */
 		const load_catalog = (reload = false) => {
 			const run = ++generation;
-			if (!reload) { catalog = null; lost = false; }
+			if (!reload) catalog = null;
 			else if (catalog) { catalog = {...catalog, loading: true, error_code: null}; paint_catalog(); }
 			const connection = snapshot?.connections?.[picked.target];
 			if (!gated() || !connection || recognize_only()) {
@@ -287,7 +287,7 @@
 					// 上次选的、或弹窗里刚选的（点了「重新读取」）不在了：之后一直不替人选，直到换目标
 					lost = lost || Boolean(next.groups.length && [last, picked.account_set_key].some(key => key && !locate(key)));
 					paint_catalog();  // 先把选项铺上，下面的预选才落得进下拉
-					if (picked.company) return;
+					if (picked.company || lost) return;
 					const found = locate(last || next.default_key);
 					if (found) {
 						set_value("company", found.group.value);
@@ -376,6 +376,7 @@
 					void frappe.set_route("pearnly-intake", "folders");
 					return;
 				}
+				lost = false;
 				picked.target = value;
 				picked.connection = snapshot?.connections?.[value]?.name || null;
 				for (const name of ["company", "year", "posting_kind", "payment"]) set_value(name, null);

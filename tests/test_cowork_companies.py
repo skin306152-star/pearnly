@@ -320,7 +320,7 @@ class Connections(types.ModuleType):
     def account_sources(self, connection):
         return dict(self.sources.get(connection, {}))
 
-    def registered_books(self, connection, listed):
+    def registered_books(self, connection):
         return list(self.wrote.get(connection, ()))
 
     def account_sets_written(self, connection, account_keys):

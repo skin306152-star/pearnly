@@ -348,9 +348,9 @@ def account_set_facts(name):
     return result
 
 
-def registered_books(connection, listed) -> list:
+def registered_books(connection) -> list:
     """这条连接登记过的账套，连同此刻不在目录里的（`pool.registered_books`）。只读、不核权限，给 `companies.left_over` 用。"""
-    return pool.registered_books(connection, listed)
+    return pool.registered_books(connection)
 
 
 def account_sets_written(connection, account_keys):

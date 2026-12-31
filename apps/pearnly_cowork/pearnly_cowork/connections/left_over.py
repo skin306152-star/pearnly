@@ -18,7 +18,7 @@ def keys(connection, adapter, rows) -> set:
     if not rows:
         return set()
     try:
-        registered = pool.registered_books(connection, [row["source_id"] for row in rows]) if adapter == "express" else []
+        registered = pool.registered_books(connection) if adapter == "express" else []
         return {key for path in frappe.get_hooks(HOOK) or () for key in frappe.get_attr(path)(connection, adapter, rows, registered)}
     except Exception:  # noqa: BLE001 — 选账套照常能用
         frappe.log_error(title="Cowork left-over account sets failed", message=frappe.get_traceback()[-1500:])

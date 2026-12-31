@@ -1066,7 +1066,7 @@ class ChosenBookAwayTests(Base):
         self.assertEqual(default()["default"], found["options"][0]["id"])
 
     def left(self):
-        return left_over.keys("C1", "express", connections.catalogs["C1"], connections.registered_books("C1", ()))
+        return left_over.keys("C1", "express", connections.catalogs["C1"], connections.registered_books("C1"))
 
     def wrote(self, *paths):
         """登记上写成过的账套，最近的在后；从目录消失后登记仍在。"""
@@ -1138,7 +1138,18 @@ class ChosenBookAwayTests(Base):
         self.addCleanup(connections.catalogs.pop, "C2", None)
         connections.adapters["C2"] = "express"
         self.catalog(T9)
+        # 只是路径相同（另一台电脑上的同一个盘符）：不是选过的那本
+        self.assertEqual(left_over.settled(self.company, "2025-06"), ("C1", _key(T8)))
+        table = frappe.db.tables["Cowork Workspace"]["WS1"]
+        table["document_policy"] = table["document_policy"].replace("|C1|", "|C2|")   # 当初就是在 C2 上选的
         self.assertEqual(left_over.settled(self.company, "2025-06"), ("C2", _key(T8)))
+
+    def test_the_chosen_book_without_its_period_still_marks_the_one_left(self):
+        self.wrote(T8)
+        for name in ("period_start", "period_end", "next_end"):
+            next(item for item in connections.catalogs["C1"] if item["source_id"] == T8)["attributes"].pop(name, None)
+        with mock.patch.object(frappe.utils, "nowdate", lambda: "2025-06-30", create=True):
+            self.assertEqual(self.left(), {T9: _key(T8)})
 
     def test_the_book_last_written_is_only_kept_for_months_it_covers_and_when_every_one_left_points_to_it(self):
         frappe.db.tables["Cowork Workspace"]["WS1"]["document_policy"] = "{}"
