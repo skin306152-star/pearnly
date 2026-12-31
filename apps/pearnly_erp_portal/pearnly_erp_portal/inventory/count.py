@@ -125,26 +125,28 @@ def per_unit(product, company) -> bool:
     return bool(product and product.get("track_serial")) and companies.unit_tracking(company)
 
 
-def unit_of_code(code, company):
+def unit_of_code(code, company, listed=()):
     """盘点扫到的号是不是一台在库的车（按台管理，`inventory.serials.lookup`）：认到唯一一台回它，认不到回 None，认出几台报错让人挑。
     普通公司不按号认台。"""
     from pearnly_erp_portal.inventory import serials
 
     if not companies.unit_tracking(company):
         return None
-    units = serials.lookup(code, company, statuses=(serials.IN_STOCK,))
+    # 上传的表里写到的台（``listed``）：表是账本，盘的过程中卖掉、出库了也照样认
+    units = [unit for unit in serials.lookup(code, company) if unit.name in listed] if listed else []
+    units = units or serials.lookup(code, company, statuses=(serials.IN_STOCK,))
     if len(units) > 1:
         frappe.throw(_("Several matches found for {0}. Please select a record.").format(code))
     return units[0] if units else None
 
 
-def _scanned(code, product, serial, company):
+def _scanned(code, product, serial, company, listed=()):
     """录一条盘点之前认出 (商品, 台)：编码 / 条码认商品；认不到再按号认台。按台管理的商品必须认到台。"""
     from pearnly_erp_portal.inventory import serials
 
     unit = None
     if serial and companies.unit_tracking(company):
-        unit = frappe.db.get_value(serials.DOCTYPE, {"name": serial, "company": company, "status": serials.IN_STOCK},
+        unit = frappe.db.get_value(serials.DOCTYPE, {"name": serial, "company": company, **({} if serial in listed else {"status": serials.IN_STOCK})},
                                    ["name", "product", "serial_no", "secondary_no", "color", "warehouse"], as_dict=True)
         if not unit:
             frappe.throw(_(CODE_NOT_FOUND))
@@ -152,7 +154,7 @@ def _scanned(code, product, serial, company):
     if not unit and code:
         found = product_of_code(code, company)
         if not found:
-            unit = unit_of_code(code, company)
+            unit = unit_of_code(code, company, listed)
     if unit:
         found = frappe.db.get_value(PRODUCT, {"name": unit.product, "is_active": 1}, "*", as_dict=True)
     elif not found and product:
@@ -392,6 +394,13 @@ def sheet_units(count, product=None) -> list:
     info = {unit.name: unit for unit in frappe.get_all(serials.DOCTYPE, filters={"name": ["in", list(owner) or [""]]},  # bounded: 表里写到的台
                                                        fields=["name", "product", "serial_no", "secondary_no", "color"], limit_page_length=0)}
     return [frappe._dict(info[unit], item=item) for unit, item in owner.items() if unit in info]
+
+
+def listed_units(count) -> dict:
+    """上传的表里写到的台 → 它所在的盘点行；不是上传来的、普通公司回空。"""
+    if not is_sheet(count) or not companies.unit_tracking(count_company(count)):
+        return {}
+    return {unit.name: unit["item"] for unit in sheet_units(count)}
 
 
 def is_sheet(count) -> bool:
@@ -1160,10 +1169,13 @@ def delete_count(name: str) -> dict:
     doc = _get(name)
     if doc.status != "Active":
         frappe.throw(_(CLOSED))
-    count_import.refuse_while_importing(name)
+    count_import.refuse_while_importing(name, deleting=True)
     photos = attached.of(ENTRY, "count", doc.name)
     frappe.db.delete(ENTRY, {"count": doc.name})
     frappe.db.delete(ITEM, {"count": doc.name})
+    # 这份盘点里当场建的物料留着（来由仍记「盘点新建」），只解开指着这份单的那一格：不然有新建物料的盘点一律删不掉
+    frappe.db.set_value(PRODUCT, {"origin_doctype": COUNT, "origin_name": doc.name}, {"origin_doctype": None, "origin_name": None},
+                        update_modified=False)
     count_state.write_document(doc, "delete")
     attached.hand_over(photos, COUNT, doc.name)
     return {"ok": True}
@@ -1377,9 +1389,9 @@ def by_place(count, options) -> list:
 
 
 def picked(count, code) -> tuple:
-    """:func:`by_place` 的一个值 → ``(物料, 盘点行或 None, 仓名)``。"""
-    row = frappe.db.get_value(ITEM, {"name": code, "count": count}, ["product", "name", "sheet_warehouse"], as_dict=True)
-    return (row.product, row.name, row.sheet_warehouse or "") if row else (code, None, "")
+    """:func:`by_place` 的一个值 → ``(物料, 盘点行或 None, 仓名 · 单位)``。"""
+    row = frappe.db.get_value(ITEM, {"name": code, "count": count}, ["product", "name", "sheet_warehouse", "unit"], as_dict=True)
+    return (row.product, row.name, " · ".join(filter(None, (row.sheet_warehouse, row.unit)))) if row else (code, None, "")
 
 
 UNIT_OPTIONS = 10
@@ -1395,23 +1407,26 @@ def search_count_units(*, count, txt="") -> list:
     company, typed = count_company(count), " ".join(str(txt or "").split())
     if not typed or not companies.unit_tracking(company):
         return []
-    filters, or_filters = document_search.documents(serials.DOCTYPE, {"company": company, "status": serials.IN_STOCK},
-                                                    typed[:serials.MAX_NO])
-    rows = frappe.get_all(serials.DOCTYPE, filters=filters, or_filters=or_filters, order_by="serial_no asc",
-                          fields=["name", "product", "serial_no", "secondary_no", "color"], limit_page_length=UNIT_OPTIONS)
+    rows, listed = [], list(listed_units(count))
+    for within in ([{"name": ["in", listed]}] if listed else []) + [{"status": serials.IN_STOCK}]:  # 表里写到的台在前，不论现在还在不在库
+        filters, or_filters = document_search.documents(serials.DOCTYPE, {"company": company, **within}, typed[:serials.MAX_NO])
+        rows += [row for row in frappe.get_all(serials.DOCTYPE, filters=filters, or_filters=or_filters, order_by="serial_no asc",  # loop-query: 最多两次
+                                               fields=["name", "product", "serial_no", "secondary_no", "color"], limit_page_length=UNIT_OPTIONS)
+                 if row.name not in {kept.name for kept in rows}]
+    rows = rows[:UNIT_OPTIONS]
     rows = rows or serials.lookup(typed, company, statuses=(serials.IN_STOCK,))[:UNIT_OPTIONS]  # GS1 码里的序列号
     names = dict(frappe.get_all(PRODUCT, filters={"name": ["in", [row.product for row in rows] or [""]]},
                                 fields=["name", "product_name"], as_list=True, limit_page_length=UNIT_OPTIONS))
     return [[row.name, row.serial_no, " · ".join(filter(None, (names.get(row.product), row.secondary_no, row.color)))] for row in rows]
 
 
-def _picked_unit(name, company):
+def _picked_unit(name, company, listed=()):
     """下拉里选中的那一台（:func:`search_count_units` 给的记录号）；不是台、不在库、不是这家的回 None。"""
     from pearnly_erp_portal.inventory import serials
 
     if not name or not companies.unit_tracking(company):
         return None
-    return frappe.db.get_value(serials.DOCTYPE, {"name": name, "company": company, "status": serials.IN_STOCK},
+    return frappe.db.get_value(serials.DOCTYPE, {"name": name, "company": company, **({} if name in listed else {"status": serials.IN_STOCK})},
                                ["name", "product", "serial_no", "secondary_no", "color", "warehouse"], as_dict=True)
 
 
@@ -1426,9 +1441,10 @@ def lookup_count(*, count, code=None, product=None):
     task = _get(count)
     own = bool(task.get("from_sheet"))
     company = count_company(count)
+    listed = listed_units(count)
     unit = None
     if product and not code:
-        unit = _picked_unit(product, company)
+        unit = _picked_unit(product, company, listed)
         product = unit.product if unit else product
     if code and not product and scan_codes.web_address(code):
         # 扫到的是网址（TIS 认证码等）：不查、不出「新建物料」，录入弹窗提示一句、相机接着扫（不弹提示框，同查不到；Cowork 同形状）
@@ -1449,7 +1465,7 @@ def lookup_count(*, count, code=None, product=None):
     found = product_of_code(code, company) if code and not product else frappe.db.get_value(
         PRODUCT, {"name": product}, "*", as_dict=True)
     if not found and code:
-        unit = unit_of_code(code, company)  # 按台管理：扫到的是车架号
+        unit = unit_of_code(code, company, listed)  # 按台管理：扫到的是车架号
         found = frappe.db.get_value(PRODUCT, {"name": unit.product, "is_active": 1}, "*", as_dict=True) if unit else None
     if not found and code and not product:
         # 扫到系统没有的码是盘点里的正常一步（下一步当场新建物料），照官方 POS 扫不到码的做法不弹提示框：
@@ -1471,7 +1487,7 @@ def lookup_count(*, count, code=None, product=None):
                         # 有物料修改权的人在录入屏多一个「编辑」，开物料页的编辑弹窗（主会话 11-01 批复 ④）
                         "can_edit": guard.has("products.manage")},
             "rows": rows,
-            "from_sheet": own,
+            "from_sheet": own, "unit_row": listed.get(unit.name) if unit else None,  # 表里写到的这一台在哪一行
             "elsewhere": [] if own else elsewhere_positions(found["name"], {r["warehouse"] for r in rows}),
             "recorded": recorded_entries(count, [r["name"] for r in rows]),
             "stock_token": "" if own else count_state.stock_token(found['name']),
@@ -1550,6 +1566,7 @@ def add_entry(*, count, qty, item=None, code=None, product=None, warehouse=None,
     if quantity < 0:
         frappe.throw(_(QUANTITY_REQUIRED))
     unit = None
+    listed = listed_units(count)
     if item:
         row = _item(item)
         if row['count'] != count:
@@ -1557,16 +1574,19 @@ def add_entry(*, count, qty, item=None, code=None, product=None, warehouse=None,
         product_id = row['product']
         if code or serial or per_unit(frappe.db.get_value(PRODUCT, product_id, ["track_serial"], as_dict=True),
                                       count_company(count)):
-            found, unit = _scanned(code, product_id, serial, count_company(count))
+            found, unit = _scanned(code, product_id, serial, count_company(count), listed)
             if found["name"] != product_id:
                 frappe.throw(_(CODE_NOT_FOUND))
+            if unit and listed.get(unit.name, item) != item:
+                item = listed[unit.name]  # 表里写到的台只记在它自己那一行
+                row = _item(item)
         # 取仓按这份盘点的公司：手机上员工的当前公司可能不是盘点那家（10-30）
         actual_warehouse, actual_location = _found_at(task, warehouse if warehouse is not None else row['warehouse'], location)
     else:
-        found, unit = _scanned(code, product, serial, count_company(count))
+        found, unit = _scanned(code, product, serial, count_company(count), listed)
         product_id = found['name']
         actual_warehouse, actual_location = _found_at(task, warehouse or task.warehouse, location)
-        item = _insert_item(count, found, actual_warehouse,
+        item = (listed.get(unit.name) if unit else None) or _insert_item(count, found, actual_warehouse,
                             stock_service.current_balance(product_id, actual_warehouse).qty)
         row = _item(item)
     if request_id:

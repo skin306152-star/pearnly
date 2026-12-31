@@ -160,13 +160,21 @@ class CountImport(unittest.TestCase):
         cache = types.SimpleNamespace(get_value=lambda _key, **_: answers.pop(0))
         self.assertEqual(self._ask(self.module.state, "job1", cache=cache, alive=False)["status"], "done")
 
-    def test_a_count_is_not_finished_or_deleted_while_its_sheet_goes_in(self):
-        refuse = self.module.refuse_while_importing
-        with self.assertRaises(self.frappe.ValidationError):
-            self._ask(refuse, "STC-1", cache=self._held())
-        self._ask(refuse, "STC-1", cache=self._held(status="done"))
-        self._ask(refuse, "STC-1", cache=self._held(), alive=False)
-        self._ask(refuse, "STC-2", cache=self._held())
+    def test_a_count_is_not_used_while_its_sheet_goes_in_nor_after_it_broke_off(self):
+        def refuse(loading, deleting=False, **held):
+            alive = held.pop("alive", True)
+            with mock.patch.object(self.module.frappe, "db", types.SimpleNamespace(get_value=lambda *_args: loading)):
+                try:
+                    self._ask(lambda: self.module.refuse_while_importing("STC-1", deleting=deleting), cache=self._held(**held), alive=alive)
+                except self.frappe.ValidationError as error:
+                    return str(error)
+            return ""
+
+        self.assertEqual(refuse(1), self.module.IMPORTING)
+        self.assertEqual(refuse(1, deleting=True), self.module.IMPORTING)
+        self.assertEqual(refuse(1, alive=False), "Import failed")  # 进程半路没了：半张表不能当账本接着盘
+        self.assertEqual(refuse(1, deleting=True, alive=False), "")
+        self.assertEqual(refuse(0), "")
 
 
 if __name__ == "__main__":

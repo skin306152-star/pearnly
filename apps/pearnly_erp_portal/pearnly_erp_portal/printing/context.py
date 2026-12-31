@@ -476,7 +476,8 @@ def _count(doc) -> dict:
                                    "counted_qty", "difference"], order_by="code asc, creation asc",
                            limit_page_length=0)
     specs = _products(item.product for item in items)
-    items = stock_contracts.count_rows(items, only=wanted.get("only") or "", warehouse=wanted.get("warehouse") or "")
+    items = stock_contracts.count_rows(items, only=wanted.get("only") or "", warehouse=wanted.get("warehouse") or "",
+                                       own=bool(doc.get("from_sheet")))
     # 「仓位」一栏是实际仓位（货在哪找到的，盘点记录上记的；账面只到仓库，11-19）
     found = {}
     for entry in frappe.get_all("ERP Stock Count Entry", filters={"count": doc.name, "voided": 0},  # bounded: 这一张盘点单的记录

@@ -619,7 +619,7 @@
 						report_problems(created.problems);
 					}
 					if (frappe.get_route()[0] === root && frappe.get_route().length === 1) await list.reload();
-					if (here) open_detail(created.name);
+					if (here && created.status !== "failed") open_detail(created.name);  // 没进完的那份服务端已删掉
 				},
 			);
 			dialog.$wrapper.find(".modal-dialog").addClass("modal-lg");

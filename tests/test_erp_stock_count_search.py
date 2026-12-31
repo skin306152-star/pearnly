@@ -111,6 +111,7 @@ class StockCountSearch(unittest.TestCase):
             with mock.patch.object(count.guard, "require"), mock.patch.object(count, "_get"), \
                     mock.patch.object(count, "count_company", return_value="CO-1"), \
                     mock.patch.object(count.companies, "unit_tracking", return_value=tracking), \
+                    mock.patch.object(count, "listed_units", return_value={}), \
                     mock.patch.object(count.document_search, "documents", lambda _doctype, filters, _text: (filters, None)), \
                     mock.patch.object(count.frappe, "get_all", get_all):
                 return count.search_count_units(count="STC-1", txt="P6000123")

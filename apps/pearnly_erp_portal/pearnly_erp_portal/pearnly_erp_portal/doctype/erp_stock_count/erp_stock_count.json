@@ -10,6 +10,7 @@
   "status",
   "warehouse",
   "from_sheet",
+  "sheet_loading",
   "column_break_top",
   "item_total",
   "counted_total",
@@ -59,6 +60,14 @@
   {
    "default": "0",
    "fieldname": "from_sheet",
+   "fieldtype": "Check",
+   "hidden": 1,
+   "label": "Upload a sheet",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "sheet_loading",
    "fieldtype": "Check",
    "hidden": 1,
    "label": "Upload a sheet",
@@ -230,5 +239,5 @@
    "export": 1
   }
  ],
- "modified": "2026-12-31 13:30:00.000000"
+ "modified": "2026-12-31 15:15:00.000000"
 }

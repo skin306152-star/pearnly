@@ -82,7 +82,8 @@ def _state(row) -> str:
 
 
 def _rows(name: str, only: str, warehouse="") -> list:
-    items = stock_contracts.count_rows(counts.list_items(count=name, limit=0), only=only, warehouse=warehouse)
+    items = stock_contracts.count_rows(counts.list_items(count=name, limit=0), only=only, warehouse=warehouse,
+                                       own=counts.is_sheet(name))
     from pearnly_erp_portal.inventory import warehouses as warehouse_service
 
     warehouses = {row["name"]: warehouse_service.label(row) for row in frappe.get_list(  # 「编号 · 名称」（用户 10-29）

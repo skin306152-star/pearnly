@@ -241,9 +241,9 @@ def movements_before(movements, date_from, *, after: bool = True):
 COUNT_ONLY = ("counted", "uncounted", "differences")
 
 
-def count_rows(items, *, only="", warehouse=""):
+def count_rows(items, *, only="", warehouse="", own=False):
     """盘点行按「只看 / 仓库」筛（差异报表、打印、导出同一口径，用户 10-29 批复）。空 = 不筛这一项。
-    上传来的盘点按表里写的仓名筛（``sheet_warehouse``）。差异按实盘后数量不等算（四舍到 3 位，与盘点合计同一判据）。"""
+    上传来的盘点（``own``）只按表里写的仓名筛（``sheet_warehouse``）。差异按实盘后数量不等算（四舍到 3 位，与盘点合计同一判据）。"""
     def differs(row):
         try:
             return bool(row.get("counted")) and round(float(row.get("difference") or 0), 3) != 0
@@ -253,7 +253,7 @@ def count_rows(items, *, only="", warehouse=""):
     keep = {"counted": lambda row: bool(row.get("counted")), "uncounted": lambda row: not row.get("counted"),
             "differences": differs}.get(str(only or "").strip(), lambda row: True)
     warehouse = str(warehouse or "").strip()
-    return [row for row in items if keep(row) and (not warehouse or warehouse in (row.get("warehouse"), row.get("sheet_warehouse")))]
+    return [row for row in items if keep(row) and (not warehouse or row.get("sheet_warehouse" if own else "warehouse") == warehouse)]
 
 
 # 库存一览的两种看法（多仓闭环 P4）：按位置（商品 × 仓）/ 按商品（公司里各仓合计）

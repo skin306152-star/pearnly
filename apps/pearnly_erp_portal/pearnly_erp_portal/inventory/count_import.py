@@ -182,17 +182,33 @@ def _live(job, held) -> bool:
         held["status"] == "queued" or time.time() - held["at"] < QUIET_SECONDS)
 
 
-def refuse_while_importing(count) -> None:
-    """表还在进时不许结束、删除这份盘点：会只锁住半张表。"""
+def refuse_while_importing(count, *, deleting=False) -> None:
+    """表还在进时不许记数、结束、删除：会只锁住半张表。后台进程半路没了、表没进完的（单上 ``sheet_loading`` 还记着）只许删掉重传，
+    不许拿半张表当账本接着盘。"""
+    if not frappe.db.get_value("ERP Stock Count", count, "sheet_loading"):
+        return
     job = _read(count)
     if job and _live(job, _read(job) or {}):
         frappe.throw(_(IMPORTING))
+    if not deleting:
+        frappe.throw(_("Import failed"))
+
+
+def discard(count) -> None:
+    """表没进完就出错：把这份半截的盘点删掉（已单独提交的几段一起），人改好表再传一次就是新的一份。"""
+    from pearnly_erp_portal.inventory import count as counts
+
+    frappe.db.rollback()
+    if frappe.db.exists(counts.COUNT, count):
+        counts.delete_count(count)
+    frappe.db.commit()
 
 
 def start(count, file_url, total) -> dict:
     job = frappe.generate_hash(length=32)
     _save(job, user=frappe.session.user, status="queued", done=0, total=total, name=count)
     frappe.cache.set_value(_key(count), job, expires_in_sec=KEEP_SECONDS)
+    frappe.db.set_value("ERP Stock Count", count, "sheet_loading", 1, update_modified=False)
     frappe.enqueue("pearnly_erp_portal.inventory.count_import.run", queue="default", timeout=TIMEOUT, enqueue_after_commit=True,
                    job_id=_key(job), job=job, count=count, file_url=file_url, lang=frappe.local.lang)
     return {"job": job, "total": total}
@@ -219,6 +235,7 @@ def run(job, count, file_url, lang=None) -> None:
         rows, problems = api._stock_rows(file_url)
         _save(job, status="running")
         done = counts.apply_import(count=count, rows=rows, progress=lambda at: _save(job, done=at))
+        frappe.db.set_value(counts.COUNT, count, "sheet_loading", 0, update_modified=False)
         frappe.db.commit()
     except Exception as error:  # noqa: BLE001 - 收尾：结果一定写给页面，不让进度条一直等
         frappe.db.rollback()
@@ -226,6 +243,8 @@ def run(job, count, file_url, lang=None) -> None:
         if not refused:
             frappe.log_error(title="Stock count import failed", reference_doctype=counts.COUNT, reference_name=count)
             frappe.db.commit()
-        _save(job, status="failed", error=str(error) if refused and str(error) else _("Import failed"))
+        text = str(error) if refused and str(error) else _("Import failed")
+        _save(job, status="failed", error=text)  # 先标失败：在跑的盘点不许删
+        discard(count)
         return
     _save(job, status="done", done=len(rows), rows=done["rows"], counted=done["counted"], problems=done["problems"] + problems)

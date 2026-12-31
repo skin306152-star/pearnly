@@ -685,7 +685,11 @@ def api_create_stock_count(**kwargs):
     if len(rows) > count_import.INLINE_ROWS:
         # 大表后台进（12-31：线上 883 行页面停了 68 秒）：先回盘点号，页面按 `api_stock_count_import_state` 显示真实进度
         return {**task, **count_import.start(task["name"], file_url, len(rows))}
-    imported = counts.apply_import(count=task["name"], rows=rows)
+    try:
+        imported = counts.apply_import(count=task["name"], rows=rows)
+    except Exception:  # noqa: BLE001 - 原样往外抛，只先收掉半截的盘点（成批写会先提交编号，请求回滚收不干净）
+        count_import.discard(task["name"])
+        raise
     return {**task, "rows": imported["rows"], "counted": imported["counted"],
             "problems": imported["problems"] + problems}
 
@@ -841,7 +845,8 @@ def _count_chosen(name, only, warehouse) -> tuple:
     """弹窗里选的「仅显示 / 仓库」留下的行与它们的逐笔记录。"""
     from pearnly_erp_portal.inventory import contracts as stock_contracts
 
-    items = stock_contracts.count_rows(counts.list_items(count=name, limit=0), only=only or "", warehouse=warehouse or "")
+    items = stock_contracts.count_rows(counts.list_items(count=name, limit=0), only=only or "", warehouse=warehouse or "",
+                                       own=counts.is_sheet(name))
     kept = {row["name"] for row in items}
     return items, [row for row in counts.list_entries(count=name, limit=0) if row.get("item") in kept]
 

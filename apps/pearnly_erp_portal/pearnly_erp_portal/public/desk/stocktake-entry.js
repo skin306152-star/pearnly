@@ -350,7 +350,7 @@
 				selected = lookup.product;
 				request_id = crypto.randomUUID();
 				// 上传的表里分几个仓名写的同一件货：没点名哪一行就空着让人选，不替人挑
-				const ask = Boolean(lookup.from_sheet) && lookup.rows.length > 1 && !row;
+				const ask = Boolean(lookup.from_sheet) && lookup.rows.length > 1 && !row && !lookup.unit_row;
 				d.set_df_property("source_row", "reqd", ask ? 1 : 0);
 				d.set_df_property("source_row", "options", [...(ask ? [{ value: "", label: "" }] : []), ...lookup.rows.map(r => ({
 					value: r.name, label: [r.warehouse_name, `${p.number(r.book_qty)} ${r.unit || ""}`.trim()].filter(Boolean).join(" · "),
@@ -358,7 +358,7 @@
 				d.set_df_property("source_row", "hidden", !lookup.rows.length);
 				// 上传来的盘点：放哪以表为准，不选系统的仓（用户 12-31）
 				d.set_df_property("warehouse", "hidden", lookup.from_sheet ? 1 : 0);
-				await d.set_value("source_row", row?.name || (ask ? "" : lookup.rows[0]?.name) || "");
+				await d.set_value("source_row", row?.name || lookup.unit_row || (ask ? "" : lookup.rows[0]?.name) || "");
 				await show_product(selected);
 				await d.set_value("unit", selected.base_unit || selected.unit || "");
 				await choose_source();
