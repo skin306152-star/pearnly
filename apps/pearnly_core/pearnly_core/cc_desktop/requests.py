@@ -148,8 +148,9 @@ def create(kind, request_key, params, *, book_key="", actor, target_device="", t
 
 def _add(name, values, taken) -> dict | None:
     """插入这一件，回 None。``taken``：别处同一刻先建成了同一个请求号（写账准备、主档同步、每分钟的检查都会请电脑读同一本，12-31 真机：
-    整批写入失败、卡片露出数据库原文）——它还没了结就用它（回 :func:`_view`），已了结的换掉。加锁读：普通读还看不到它；
-    用共享锁：撞键后各自已持共享锁，再抢排他锁会互锁（真库 8 条连接实测）。"""
+    整批写入失败、卡片露出数据库原文）——回那一件（:func:`_view`），不论此刻了没了结：
+    刚读失败的，调用方下一次 :func:`find` 不到，再建时换新。加锁读：普通读还看不到它；
+    用共享锁：撞键后各自已持共享锁，再抢排他锁（改它、删它）会互锁（真库 8 条连接实测）；所以 ``tried`` 也不并进去，至多让同一台多读一轮。"""
     if taken:
         rows = frappe.db.sql(f"""SELECT {', '.join(FIELDS)} FROM `tab{REQUEST}`
             WHERE request_key = %s LOCK IN SHARE MODE""", (values["request_key"],), as_dict=True)
@@ -157,11 +158,7 @@ def _add(name, values, taken) -> dict | None:
             row = rows[0]
             if row.kind != values["kind"] or values["target_device"] and (row.actor, row.target_device) != (values["actor"], values["target_device"]):
                 frappe.throw(_("cc_desktop.request_invalid"))  # 定向的（日志、远程）只认本人对这台电脑的那件
-            made = _view(row)
-            if made["status"] in ("requested", "leased", "done"):
-                return made
-            store.drop(row.name)
-            documents.remove(REQUEST, row.name)
+            return _view(row)
     documents.new(REQUEST, name, values)
     return None
 
