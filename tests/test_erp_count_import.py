@@ -79,6 +79,9 @@ class CountImport(unittest.TestCase):
             def add(self, product, warehouse, row):
                 self.waiting.append((product["name"], warehouse, row.get("counted_qty")))
 
+            def refusal(self, _warehouse, row):
+                return "no such location" if row.get("location") == "X9" else ""
+
             def write(self):
                 written.extend(self.waiting)
                 self.waiting = []
@@ -94,7 +97,7 @@ class CountImport(unittest.TestCase):
                 mock.patch.object(count.companies, "unit_tracking", return_value=False), \
                 mock.patch.object(count, "create_product_here", create), mock.patch.object(count, "_refresh_totals"), \
                 mock.patch.object(count.count_live, "changed"), mock.patch.object(count.frappe, "db", database), \
-                mock.patch.object(self.module, "Batch", Batch), \
+                mock.patch.object(count.count_import, "Batch", Batch), \
                 mock.patch.object(self.module, "Places", lambda *_args: types.SimpleNamespace(find=places.get)):
             return count.apply_import(count="STC-1", rows=rows), written, made
 
@@ -102,6 +105,13 @@ class CountImport(unittest.TestCase):
         result, written, made = self._apply([{"barcode": "NEW", "product_name": "new", "warehouse": "WH-001"}], {})
         self.assertEqual(result, {"rows": 0, "counted": 0, "problems": [{"row": 2, "reason": "warehouse_not_found"}]})
         self.assertEqual((written, made), ([], []))
+
+    def test_a_row_with_an_unlisted_location_is_reported_and_creates_no_item(self):
+        rows = [{"barcode": "NEW", "product_name": "new", "warehouse": "main", "counted_qty": Decimal(1), "location": "X9"},
+                {"product_code": "A-1", "warehouse": "main", "counted_qty": Decimal(2)}]
+        result, written, made = self._apply(rows, {"main": "WH-1"})
+        self.assertEqual(result, {"rows": 1, "counted": 1, "problems": [{"row": 2, "reason": "no such location"}]})
+        self.assertEqual((len(written), made), (1, []))
 
     def test_known_new_and_unknown_rows(self):
         rows = [{"product_code": "A-1", "warehouse": "main", "counted_qty": Decimal(0)},
@@ -111,23 +121,46 @@ class CountImport(unittest.TestCase):
         self.assertEqual(written, [("PRD-1", "WH-1", Decimal(0)), ("PRD-9", "WH-1", None)])
         self.assertEqual(len(made), 1)
 
+    def _held(self, **values):
+        held = {"user": "a@x", "status": "running", "done": 3, "total": 9, "at": self.module.time.time(), **values}
+        store = {"erp-count-import:job1": held, "erp-count-import:STC-1": "job1"}
+        return types.SimpleNamespace(get_value=lambda key, expires: store.get(key))
+
+    def _ask(self, function, *args, cache, user="a@x", alive=True):
+        def throw(message, error=self.frappe.ValidationError):
+            raise error(message)
+
+        with mock.patch.object(self.module.frappe, "cache", cache), mock.patch.object(self.module.frappe, "throw", throw), \
+                mock.patch.object(self.module, "_", str), mock.patch.object(self.module, "is_job_enqueued", return_value=alive), \
+                mock.patch.object(self.module.frappe, "session", types.SimpleNamespace(user=user)):
+            return function(*args)
+
     def test_only_the_person_who_started_it_sees_the_progress(self):
-        held = {"user": "a@x", "status": "running", "done": 3, "total": 9}
-        cache = types.SimpleNamespace(get_value=lambda key: held if key.endswith("job1") else None)
-
-        def throw(_message, error):
-            raise error
-
-        def ask(user, job):
-            with mock.patch.object(self.module.frappe, "cache", cache), mock.patch.object(self.module.frappe, "throw", throw), \
-                    mock.patch.object(self.module, "_", str), \
-                    mock.patch.object(self.module.frappe, "session", types.SimpleNamespace(user=user)):
-                return self.module.state(job)
-
-        self.assertEqual(ask("a@x", "job1"), {"status": "running", "done": 3, "total": 9})
+        self.assertEqual(self._ask(self.module.state, "job1", cache=self._held()), {"status": "running", "done": 3, "total": 9})
         for user, job in (("b@x", "job1"), ("a@x", "gone")):
             with self.assertRaises(self.frappe.PermissionError):
-                ask(user, job)
+                self._ask(self.module.state, job, cache=self._held(), user=user)
+
+    def test_an_import_whose_process_died_is_told_as_failed(self):
+        old = self.module.time.time() - 60
+        self.assertEqual(self._ask(self.module.state, "job1", cache=self._held(at=old))["status"], "running")
+        self.assertEqual(self._ask(self.module.state, "job1", cache=self._held(at=old), alive=False)["status"], "failed")
+        self.assertEqual(self._ask(self.module.state, "job1", cache=self._held(at=old - 600))["status"], "failed")
+        self.assertEqual(self._ask(self.module.state, "job1", cache=self._held(status="queued", at=old - 600))["status"], "queued")
+
+    def test_an_import_that_ends_while_being_asked_about_is_not_told_as_failed(self):
+        at = self.module.time.time() - 60
+        answers = [{"user": "a@x", "status": status, "done": 9, "total": 9, "at": at} for status in ("running", "done")]
+        cache = types.SimpleNamespace(get_value=lambda _key, expires: answers.pop(0))
+        self.assertEqual(self._ask(self.module.state, "job1", cache=cache, alive=False)["status"], "done")
+
+    def test_a_count_is_not_finished_or_deleted_while_its_sheet_goes_in(self):
+        refuse = self.module.refuse_while_importing
+        with self.assertRaises(self.frappe.ValidationError):
+            self._ask(refuse, "STC-1", cache=self._held())
+        self._ask(refuse, "STC-1", cache=self._held(status="done"))
+        self._ask(refuse, "STC-1", cache=self._held(), alive=False)
+        self._ask(refuse, "STC-2", cache=self._held())
 
 
 if __name__ == "__main__":

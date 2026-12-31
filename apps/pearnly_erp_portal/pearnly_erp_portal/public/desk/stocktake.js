@@ -610,12 +610,14 @@
 					} finally { frappe.dom.unfreeze(); }
 					d.hide();
 					if (created.job) created = { ...created, ...await import_progress(created) };
+					// 关了进度条或去了别的页的人，做完只告诉结果，不把人拉回来
+					const here = !created.away && frappe.get_route()[0] === root && frappe.get_route().length === 1;
 					if (created.status !== "failed") {
 						p.success(t("stock.count.created", created.rows), "click");
 						report_problems(created.problems);
 					}
-					await list.reload();
-					open_detail(created.name);
+					if (frappe.get_route()[0] === root && frappe.get_route().length === 1) await list.reload();
+					if (here) open_detail(created.name);
 				},
 			);
 			dialog.$wrapper.find(".modal-dialog").addClass("modal-lg");
@@ -658,7 +660,7 @@
 						continue;
 					}
 					if (state.status === "failed") frappe.msgprint({ title, indicator: "red", message: p.escape(state.error) });
-					if (state.status === "done" || state.status === "failed") return { rows: 0, ...state };
+					if (state.status === "done" || state.status === "failed") return { rows: 0, ...state, away: closed };
 					draw(state.done);
 				}
 			} finally {

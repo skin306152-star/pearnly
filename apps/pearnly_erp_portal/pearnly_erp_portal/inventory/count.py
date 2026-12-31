@@ -31,7 +31,7 @@ from pearnly_erp_portal.masters import document_search, link_search, search_rule
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.inventory import stock as stock_service
 from pearnly_erp_portal.express import bulk
-from pearnly_erp_portal.inventory import count_live, count_state, documents as stock_documents, positions, warehouses
+from pearnly_erp_portal.inventory import count_import, count_live, count_state, documents as stock_documents, positions, warehouses
 # 商品域只管纯规则的 contracts（不依赖框架、IO 或上层流程）：盘点要照它的口径
 # 决定"表上那一列显示条码还是二维码内容"。这是单向依赖，products 不认识 inventory。
 from pearnly_erp_portal.products import categories as product_categories
@@ -224,10 +224,9 @@ def apply_import(*, count, rows, progress=None) -> dict:
     当场新建物料仍逐行。分段提交（12-02 取号等锁，`pearnly_core.transaction.segments`）：几千行一个事务会让同站点别人建单等满
     50 秒。每段提交后重新锁住这份盘点；中途失败已进的行留着，再传一次照上面的幂等锚覆盖、补齐剩下的。
 
-    ``progress(做完几行)``：每进一段报一次（后台导入的进度）。
+    ``progress(做完几行)``：每过一段报一次处理到第几行（后台导入的进度）。
     """
     from pearnly_core.transaction.segments import Segments
-    from pearnly_erp_portal.inventory import count_import
 
     guard.require("count.write")
     count_state.lock_task(count)
@@ -244,7 +243,7 @@ def apply_import(*, count, rows, progress=None) -> dict:
     segment = Segments(after=lambda: count_state.lock_task(count))
     for number, row in enumerate(rows, start=2):
         if number > 2 and segment.advance() and progress:  # 上一行写完：到段头就提交
-            progress(number - 2 - len(batch.waiting))
+            progress(number - 2)
         if row.get("serial_no") and tracking:
             # 按台公司一台一行（岳父 10-25）：按车架号认台；表里没有的台 = 没盘到（同手机逐台扫）
             batch.write()
@@ -272,6 +271,10 @@ def apply_import(*, count, rows, progress=None) -> dict:
         warehouse = places.find(row.get("warehouse"))
         if not warehouse:
             problems.append({"row": number, "reason": "warehouse_not_found"})
+            continue
+        refused = batch.refusal(warehouse, row)  # 仓位也先认，同上
+        if refused:
+            problems.append({"row": number, "reason": refused})
             continue
         if create:
             # 内部编码一列有值就记成这件的内部编码（岳父 10-25），条码 / 编码那格照旧作扫码用的码
@@ -921,6 +924,7 @@ def close_count(name: str, review_token=None) -> dict:
         return {"name": name, "status": doc.status, "deduped": True}
     if doc.status != "Active":
         frappe.throw(_(CLOSED))
+    count_import.refuse_while_importing(name)
     rows = list_items(count=name, limit=0)
     stock_service.lock_products([r["product"] for r in rows])
     review = review_count(name, _locked=True)
@@ -1141,6 +1145,7 @@ def delete_count(name: str) -> dict:
     doc = _get(name)
     if doc.status != "Active":
         frappe.throw(_(CLOSED))
+    count_import.refuse_while_importing(name)
     photos = attached.of(ENTRY, "count", doc.name)
     frappe.db.delete(ENTRY, {"count": doc.name})
     frappe.db.delete(ITEM, {"count": doc.name})
