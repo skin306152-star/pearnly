@@ -33,6 +33,14 @@ class _Left(FakeExpress):
     def instances(self):
         return []
 
+    def windows(self):
+        """真机：开着单据窗口时主窗口标题带着它的名字（弹着框也一样）。"""
+        out = super().windows()
+        if out and self.form:
+            name = self.data["forms"][self.form]["title"]
+            out[0]["title"] = f"Express Accounting - {name} - [{name}]"
+        return out
+
     def act(self, *args, **kwargs):
         if self.kill and self.book.get("APTRN"):
             self.kill = False
@@ -450,3 +458,45 @@ def test_a_document_the_person_is_typing_is_left_alone_and_does_not_keep_the_boo
     assert rig.left.alive and rig.left.editing and rig.heads() == before
     assert all(rig.left.head[key] == value for key, value in head.items())
     assert out["reason"] != "account_busy" and not H.read_marks(rig.root)
+
+
+ITEM_LIST = ("ตกลง", "ยกเลิก", "ค้นหา", "เรียงใหม่ <Tab>", "เพิ่ม <Alt+A>", "แก้ไข <Alt+E>")
+
+
+@pytest.mark.parametrize("task", ["t1", "t2"], ids=["自动派回", "重试"])
+def test_a_list_of_items_left_open_is_not_the_list_of_companies(rig, task):
+    """留下的 Express 正开着选物料的列表（D-286）：钮跟公司列表一样，不能当成还没进公司、按取消就退出。关掉列表、取消、作废，不留半截单。"""
+    rig.cut()
+    rig.left.head["เลขที่ใบรับสินค้า"] = rig.heads()[0][0]   # 真机：点进明细以后单号格就是正式号
+    rig.left.dialog("picker", "", "รหัส รายละเอียด", buttons=ITEM_LIST)
+    _one_good(rig, rig.send(task))
+
+
+def test_another_box_over_the_half_document_never_leaves_it_half_done(rig):
+    """留下的半截单上压着认不出的框：收不干净就不退出，等人；不会退出 Express、只留下已扣的库存。"""
+    rig.cut()
+    rig.left.head["เลขที่ใบรับสินค้า"] = rig.heads()[0][0]
+    rig.left.dialog("other", "", "ข้อความที่ไม่รู้จัก", buttons=("ตกลง", "ยกเลิก"))
+    before = rig.heads()
+    rig.send("t1")
+    assert rig.left.alive and rig.left.editing and rig.left.dialogs and rig.heads() == before
+
+
+def test_the_persons_document_with_the_list_open_is_left_alone(rig):
+    rig.cut()
+    rig.left.head["ผู้จำหน่าย"] = "USER"
+    rig.left.dialog("picker", "", "รหัส รายละเอียด", buttons=ITEM_LIST)
+    before = rig.heads()
+    rig.send("t1")
+    assert rig.left.alive and rig.left.dialogs and rig.left.editing and rig.heads() == before
+
+
+def test_the_list_of_companies_is_known_while_the_status_bar_still_names_the_old_one():
+    lists = {"title": "", "owned": True, "texts": ["ค้นหา", "เรียงใหม่ <Tab>"]}
+    main = {"title": "Express Accounting", "owned": False, "texts": ["บริษัท (C:\\A) by X"]}
+    s = Session.__new__(Session)
+    s.recipe = RECIPE
+    s._windows = lambda: [main, lists]
+    assert s.stage() == "company"
+    s._windows = lambda: [dict(main, title="Express Accounting - IV - ขายเงินเชื่อ"), lists]
+    assert s.stage() == "main"

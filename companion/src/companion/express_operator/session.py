@@ -324,12 +324,19 @@ class Session:
         # 先认后面的步骤：登录窗正在关、公司列表已经弹出来的那一下两个都在（10-27 实机），这时已经登录过了
         if marks.get("work_date") and any(marks["work_date"] in text for text in texts):
             return "work_date"
-        if marks.get("company_list") and any(all(m in text for m in marks["company_list"]) for text in texts):
+        if marks.get("company_list") and any(all(m in text for m in marks["company_list"]) for text in texts) and not self._in_company(windows):
             return "company"
         login = self.recipe.login.get("title_contains")
         if login and any(login in w.get("title", "") for w in windows):
             return "login"
         return "main"
+
+    @staticmethod
+    def _in_company(windows) -> bool:
+        """已经进了公司、开着单据窗口：主窗口标题带着单据窗口名。录单时选物料、选客户的列表跟公司列表的钮一样（ค้นหา、เรียงใหม่ <Tab>），
+        只看钮会当成还停在选公司、什么都没录，按取消就退出 Express，留下半截单（D-286，12-31 真机）。
+        不看状态栏：录单时它写的是菜单名，换公司时又还写着原来那家。"""
+        return any(not w.get("owned") and "Express Accounting - " in w.get("title", "") for w in windows)
 
     def _bind_existing(self) -> None:
         """多个代录会话并行（§15.1）：还没绑定进程时，从 CC 自己启动过、还开着的 Express 里认出这本账套的那一个（状态栏写着
