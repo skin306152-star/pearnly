@@ -131,6 +131,7 @@ class Harness(unittest.TestCase):
         # 跟随公司当年账套（T1）：所选账套属于哪家公司主档（`follow.company_of` → hooks → `companies.tasks`）
         self.company_link = {"company": "", "branch": ""}
         self.company_asked = []
+        self.picked = []  # 人给任务选的账套，交公司域记（`follow.picked`，D-222）
         self.rules = self._rules()
 
     def _company_of(self, connection, account_set_key):
@@ -183,7 +184,7 @@ class Harness(unittest.TestCase):
                        agent=agent, readers=readers, ownership=stub(rule_filters=lambda user=None: {}, owner_after=lambda rule: rule.get("rule_owner")
                                       if rule.get("rule_owner") and rule["rule_owner"] not in self.gone else self.user.user),
                        contracts=contracts, destinations=stub(supported=lambda adapter: adapter in ("express", "mrerp")),
-                       inbox=stub(), follow=stub(company_of=self._company_of)),
+                       inbox=stub(), follow=stub(company_of=self._company_of, picked=lambda *picked: self.picked.append(picked))),
                    "pearnly_cowork.folder_intake.access": stub(FILE="F", RULE=RULE, RUN="U", read=self.store.read,
                                                                write=self.store.write),
                    "pearnly_core.express_rules.targets.identity": stub(normalize_express_account_key=lambda v: v)}
@@ -206,6 +207,16 @@ class FollowCompanyYear(Harness):
         saved = self.rules.save(self.values(company="FORGED", company_branch="99999"))
         self.assertEqual((saved["company"], saved["company_branch"], saved["account_set_key"]), ("CO-1", "00012", "Y1"))
         self.assertEqual(self.company_asked, [("C1", "Y1")])  # 按目录里的那份账套问，不按报文
+
+    def test_only_an_account_set_a_person_picked_is_told_to_the_company(self):
+        """D-222（12-31）：人新建、换了账套才算选；只改时间不算，CC 模型填的不算。"""
+        self.company_link = {"company": "CO-1", "branch": ""}
+        name = self.rules.save(self.values())["name"]
+        self.assertEqual(self.picked, [("CO-1", "C1", "Y1")])
+        self.rules.save(self.values(name=name, run_time="21:00"))
+        with mock.patch.object(self.rules.frappe.local, "pearnly_assistant", {"session_id": "s"}, create=True):
+            self.rules.save(self.values(title="From CC", folder="B"))
+        self.assertEqual(len(self.picked), 1)
 
     def test_an_account_set_of_no_single_company_keeps_the_task_fixed(self):
         saved = self.rules.save(self.values())

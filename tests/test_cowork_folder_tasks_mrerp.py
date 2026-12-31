@@ -97,7 +97,8 @@ class SaveMrerpTask(unittest.TestCase):
                    "pearnly_cowork.folder_intake": stub(
                        agent=agent, readers=readers, ownership=stub(rule_filters=lambda user=None: {}, owner_after=lambda rule: rule.get("rule_owner") or frappe.session.user),
                        contracts=contracts, destinations=stub(supported=lambda adapter: adapter in ("express", "mrerp")),
-                       inbox=stub(), follow=stub(company_of=lambda connection, key: {"company": "CO-1", "branch": ""})),
+                       inbox=stub(), follow=stub(company_of=lambda connection, key: {"company": "CO-1", "branch": ""},
+                                                       picked=lambda *picked: None)),
                    "pearnly_cowork.folder_intake.access": stub(FILE="F", RULE="Cowork Folder Intake Rule", RUN="U",
                                                                read=None, write=write),
                    "pearnly_core.express_rules.targets.identity": stub(normalize_express_account_key=lambda v: v)}
