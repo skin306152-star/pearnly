@@ -685,8 +685,10 @@ def api_create_stock_count(**kwargs):
     if len(rows) > count_import.INLINE_ROWS:
         # 大表后台进（12-31：线上 883 行页面停了 68 秒）：先回盘点号，页面按 `api_stock_count_import_state` 显示真实进度
         return {**task, **count_import.start(task["name"], file_url, len(rows))}
+    count_import.loading(task["name"], True)  # 请求半路被掐断时也看得出这份没进完
     try:
         imported = counts.apply_import(count=task["name"], rows=rows)
+        count_import.loading(task["name"], False)
     except Exception:  # noqa: BLE001 - 原样往外抛，只先收掉半截的盘点（成批写会先提交编号，请求回滚收不干净）
         count_import.discard(task["name"])
         raise

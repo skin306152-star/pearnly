@@ -194,6 +194,11 @@ def refuse_while_importing(count, *, deleting=False) -> None:
         frappe.throw(_("Import failed"))
 
 
+def loading(count, going) -> None:
+    """单上记着「表还没进完」：进完才去掉，进程被掐断的就一直留着。"""
+    frappe.db.set_value("ERP Stock Count", count, "sheet_loading", int(going), update_modified=False)
+
+
 def discard(count) -> None:
     """表没进完就出错：把这份半截的盘点删掉（已单独提交的几段一起），人改好表再传一次就是新的一份。"""
     from pearnly_erp_portal.inventory import count as counts
@@ -208,7 +213,7 @@ def start(count, file_url, total) -> dict:
     job = frappe.generate_hash(length=32)
     _save(job, user=frappe.session.user, status="queued", done=0, total=total, name=count)
     frappe.cache.set_value(_key(count), job, expires_in_sec=KEEP_SECONDS)
-    frappe.db.set_value("ERP Stock Count", count, "sheet_loading", 1, update_modified=False)
+    loading(count, True)
     frappe.enqueue("pearnly_erp_portal.inventory.count_import.run", queue="default", timeout=TIMEOUT, enqueue_after_commit=True,
                    job_id=_key(job), job=job, count=count, file_url=file_url, lang=frappe.local.lang)
     return {"job": job, "total": total}
@@ -235,7 +240,7 @@ def run(job, count, file_url, lang=None) -> None:
         rows, problems = api._stock_rows(file_url)
         _save(job, status="running")
         done = counts.apply_import(count=count, rows=rows, progress=lambda at: _save(job, done=at))
-        frappe.db.set_value(counts.COUNT, count, "sheet_loading", 0, update_modified=False)
+        loading(count, False)
         frappe.db.commit()
     except Exception as error:  # noqa: BLE001 - 收尾：结果一定写给页面，不让进度条一直等
         frappe.db.rollback()
