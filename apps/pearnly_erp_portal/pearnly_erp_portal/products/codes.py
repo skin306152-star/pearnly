@@ -145,6 +145,56 @@ def candidates(value, company=None, *, active_only=True, exclude=None, rows_of=N
     return list(found.values())
 
 
+CHUNK = 500
+
+
+def candidates_of(values, company=None, *, active_only=True) -> dict:
+    """一批码各自的 :func:`candidates`（同一口径、同样先后）：``{码: [行]}``，按列成批取，不逐个查。盘点表导入用：883 行逐行认码，
+    线上等了 68 秒（12-31）。"""
+    from pearnly_erp_portal.products import gs1
+
+    wanted = {}
+    for value in dict.fromkeys(str(value or "").strip() for value in values):
+        if value:
+            refuse_web_address(value)
+            wanted[value] = gs1.lookup(value)
+    fields = ["name", "product_name", "code", "internal_code", "express_code", "barcode", "express_company", "attribute"]
+    active = {"is_active": 1} if active_only else {}
+
+    def visible(row):
+        return (company and row.get("express_company") in (company, "", None)) or (not company and not row.get("express_company"))
+
+    def rows(doctype, field, codes, columns, filters):
+        """这一列等于其中任一个码的行，按写法（:func:`text_search.spelled`，同 ``same``）分好。"""
+        found, codes = {}, list(codes)
+        for start in range(0, len(codes), CHUNK):
+            for row in frappe.get_all(doctype, filters={**filters, field: ["in", codes[start:start + CHUNK]]},  # loop-query: 每 CHUNK 个码取一次  # bounded: 这一批码命中的行
+                                      fields=list(dict.fromkeys([*columns, field])), limit_page_length=0):
+                found.setdefault(text_search.spelled(row[field]), []).append(row)
+        return found
+
+    out = {value: {} for value in wanted}
+    exact = dict.fromkeys(code for item in wanted.values() for code in item["exact"])
+    every = dict.fromkeys([*exact, *(code for item in wanted.values() for code in item["gtin"])])
+    for field in FIELDS:
+        hits = rows(PRODUCT, field, every if field == "barcode" else exact, fields, active)
+        for value, item in wanted.items():
+            for key in dict.fromkeys(text_search.spelled(code) for code in item["exact"] + (item["gtin"] if field == "barcode" else [])):
+                for row in hits.get(key, ()):
+                    if visible(row) and row["name"] not in out[value]:
+                        out[value][row["name"]] = {**row, "matched_by": field}
+    units = rows(UNIT, "barcode", every, ["parent"], {"parenttype": PRODUCT})
+    parents = {row.name: row for found in rows(PRODUCT, "name", dict.fromkeys(row["parent"] for found in units.values() for row in found),
+                                               fields, active).values() for row in found}
+    for value, item in wanted.items():
+        for key in dict.fromkeys(text_search.spelled(code) for code in item["exact"] + item["gtin"]):
+            for unit in units.get(key, ()):
+                row = parents.get(unit["parent"])
+                if row and visible(row) and row["name"] not in out[value]:
+                    out[value][row["name"]] = {**row, "matched_by": UNIT_BARCODE}
+    return {value: list(found.values()) for value, found in out.items()}
+
+
 def clashes(company=None, limit=500) -> list:
     """存量里已经撞的码（只读，不改）：``[{value, products: [{product, product_name, kind}]}]``。``company`` 给了只看这家公司
     看得到的档（本公司 Express 的 + 本地的）；不给看全租户，两件都是别家公司各自 Express 的档不算撞。"""

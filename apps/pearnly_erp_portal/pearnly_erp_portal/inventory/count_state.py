@@ -1,4 +1,5 @@
 """Stock-count locking, inventory revisions and native-document write boundaries."""
+import contextlib
 import hashlib
 import json
 
@@ -86,6 +87,17 @@ def before_delete(doc):
     lock_task(doc.name if doc.doctype == "ERP Stock Count" else doc.get("count"))
     if not getattr(frappe.local, "stock_count_service_write", False):
         frappe.throw(_("Use the stock count workbench"))
+
+
+@contextlib.contextmanager
+def bulk_rows(count):
+    """成批新建这份盘点的行 / 记录（`express.bulk.prepare`）：调用方已锁住盘点单，逐行的写入守卫不再各锁一遍。"""
+    previous = getattr(frappe.local, "stock_count_service_write", False), getattr(frappe.local, "stock_count_locked", None)
+    frappe.local.stock_count_service_write, frappe.local.stock_count_locked = True, count
+    try:
+        yield
+    finally:
+        frappe.local.stock_count_service_write, frappe.local.stock_count_locked = previous
 
 
 def write_document(doc, method):

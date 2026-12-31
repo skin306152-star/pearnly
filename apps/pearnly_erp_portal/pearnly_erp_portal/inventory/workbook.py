@@ -244,7 +244,8 @@ def build_bytes(headers: list, rows: list | None = None, unit_kind=None) -> byte
     fields = field_labels(unit_kind)
     text_columns = [index for index, (field, _key) in enumerate(fields, start=1)
                     if field in ("product_code", "internal_code", "barcode", "serial_no", "secondary_no")]
-    for row in rows or []:
+    # 行号自己数：``sheet.max_row`` 每读一次都把整张表的格子数一遍，几千行就成平方级（4,800 件物料线上等了 68 秒，12-31）
+    for at, row in enumerate(rows or [], start=2):
         line = []
         for field, _key in fields:
             cell_value = row.get(field)
@@ -253,7 +254,7 @@ def build_bytes(headers: list, rows: list | None = None, unit_kind=None) -> byte
             line.append("" if cell_value is None else cell_value)
         sheet.append(line)
         for index in text_columns:
-            sheet.cell(sheet.max_row, index).number_format = "@"
+            sheet.cell(at, index).number_format = "@"
     if rows:
         sheet.freeze_panes = "A2"
         sheet.auto_filter.ref = sheet.dimensions

@@ -3,7 +3,7 @@
 
 **全部搜索框认哪些字段只在这里定义一次**（用户 12-10：「搜索框条件覆盖完整：所有产品所有功能」；12-12 S1 物料、S2 仓库，
 12-14 S3 客户、供应商，12-22 S4 单据、序列号）。闸门 `scripts/check-search-fields.py` 守着：各入口自己写搜索条件就不过。
-各入口不再自己写字段名，按查法取用：SQL 片段与 ``get_list`` 的 ``or_filters`` 由 `link_search.text_condition` /
+各入口不再自己写字段名，按查法取用：选择框一页与 ``get_list`` 的 ``or_filters`` 由 `link_search.listed` /
 `link_search.or_filters` 生成，已取回的有界小表（库存一览的结存行、一家公司的仓）用 :func:`row_matches`。
 
 ``COLUMNS`` 与各 DocType 的 ``search_fields`` 一致（名称列在前），由 `tests/test_master_search_rules.py` 对照 DocType 定义守住。

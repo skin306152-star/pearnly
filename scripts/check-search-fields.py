@@ -8,7 +8,7 @@
    Desk JS 里 ``…toLowerCase().includes(…)``——必须登记在 `scripts/search-entries.toml` 并写明为什么不走声明；没登记就不过；
 3. 登记了但代码里已经没有的，也不过（删掉那一行）。
 
-新页面要搜索：主档用 ``link_search.or_filters`` / ``text_condition``，单据用 ``search_rules.document_filters``，Cowork 用
+新页面要搜索：主档用 ``link_search.or_filters`` / ``listed``，单据用 ``search_rules.document_filters``，Cowork 用
 `access/search_rules.py`；新对象先在声明里加一份字段。登记表只给确实不是「搜这类对象」的写法用，不拿它绕过。
 
     python3 scripts/check-search-fields.py [--list]

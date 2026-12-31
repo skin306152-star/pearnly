@@ -57,7 +57,7 @@ THAI = {
 
 def _append(sheet, values):
     sheet.append(values)
-    for cell in sheet[sheet.max_row]:
+    for cell in sheet[sheet._current_row]:  # 刚 append 的那一行；``max_row`` 每读一次都数整张表，几千行就成平方级
         # Match the source: Excel cannot preserve more than 15 significant
         # digits in a numeric cell. Text remains text, including formula input.
         if isinstance(cell.value, Decimal) and len(cell.value.as_tuple().digits) > 15:
@@ -68,7 +68,7 @@ def _append(sheet, values):
 
 def _highlight(sheet, columns):
     for col in columns:
-        sheet.cell(sheet.max_row, col).fill = PatternFill("solid", fgColor="FFF2CC")
+        sheet.cell(sheet._current_row, col).fill = PatternFill("solid", fgColor="FFF2CC")
 
 
 def _utc_iso(value):

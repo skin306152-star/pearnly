@@ -19,7 +19,7 @@ from pearnly_core.originals import attached
 from pearnly_cowork.access import scope, search_rules
 from pearnly_cowork.stocktake import access, service, upload_sheet
 from pearnly_cowork.stocktake.contracts import MAX_BYTES, MAX_UNCOMPRESSED_BYTES
-from pearnly_cowork.stocktake.documents import persist
+from pearnly_cowork.stocktake.documents import persist, persist_new
 from pearnly_cowork.stocktake.native_contract import encode, identifier
 
 TASK, ITEM, ENTRY, OPERATION = access.TYPES
@@ -100,20 +100,21 @@ def create(title, request_id, content):
                              source_format="upload_xlsx_v1", count_mode="scan", status="active",
                              created_by=user, created_at=timestamp))
         task = frappe.get_doc(TASK, request_id)
+        docs = []
         for row in items:
             actual = row.pop("actual_qty")
             item = service._new(ITEM, str(uuid4()), workspace, task=request_id, **row, actual_qty=None, version=0)
-            persist(item)
+            docs.append(item)
             if actual is None:
                 continue
             # 导入的实盘就是这一行的唯一一笔记录；记录落在账面仓位（表里只有一套仓位）。
-            entry_id = str(uuid5(NAMESPACE_URL, f"cowork-stocktake-import:{request_id}:{item.name}"))
-            persist(service._new(ENTRY, entry_id, workspace, task=request_id, item=item.name,
+            entry_id = str(uuid5(NAMESPACE_URL, f"cowork-stocktake-import:{request_id}:{item.record_id}"))
+            docs.append(service._new(ENTRY, entry_id, workspace, task=request_id, item=item.record_id,
                 warehouse=row["warehouse"] or "-", location=row["location"], quantity=actual, voided=0,
                 version=0, counted_by=user, counted_at=timestamp, updated_by=user, updated_at=timestamp))
             item.actual_qty, item.version, item.counted_by, item.counted_at = actual, 1, user, timestamp
-            persist(item)
             counted += 1
+        persist_new(docs)
     return {"id": task.name, "replayed": False, "imported": len(items), "counted": counted,
             "problems": problems}
 

@@ -13,7 +13,7 @@ from uuid import NAMESPACE_URL, uuid5
 import frappe
 from frappe import _
 
-from pearnly_core.desk import scan_codes
+from pearnly_core.desk import scan_codes, text_search
 from pearnly_cowork.access import search_rules
 from pearnly_cowork.stocktake import access, service
 
@@ -34,12 +34,18 @@ def search(task_id, txt="", start=0, page_len=20):
     if not task:
         service.fail("stocktake.not_found")
     access.require(task.workspace)
+    start, page_len = max(0, int(start or 0)), min(max(1, int(page_len or 20)), 50)
     ordered, loose, values = search_rules.sql_conditions(SEARCH_FIELDS, txt)
     rows = frappe.db.sql(f"""select name, product_name, product_code, barcode from `tabCowork Stocktake Item`
         where task = %(task)s and workspace = %(workspace)s and ({ordered}{loose})
         order by ({ordered}) desc, product_name, name limit %(start)s, %(page_len)s""",
         {"task": task.name, "workspace": task.workspace, **values,
-         "start": max(0, int(start or 0)), "page_len": min(max(1, int(page_len or 20)), 50)}, as_dict=True)
+         "start": start, "page_len": page_len}, as_dict=True)
+    if not rows and not start and str(txt or "").strip():
+        # 照字面一条都没有：在这份任务的行里按全部搜索框同一套比法再找（标点、全半角、声调、错一两个字）
+        rows = text_search.pick(frappe.get_all(ITEM, filters={"task": task.name, "workspace": task.workspace},  # bounded: 一份上传的行
+                                               fields=["name", *SEARCH_FIELDS], order_by="product_name asc, name asc", limit_page_length=0),
+                                txt, lambda row: [row.get(field) for field in SEARCH_FIELDS])[:page_len]
     return [[row.name, row.product_name, " · ".join(filter(None, (row.product_code, row.barcode)))] for row in rows]
 
 

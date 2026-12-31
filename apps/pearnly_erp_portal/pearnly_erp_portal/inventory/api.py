@@ -8,6 +8,7 @@ from pearnly_core.transaction import conflicts
 from pearnly_erp_portal.inventory import (
     attachments,
     count as counts,
+    count_import,
     documents,
     openings,
     opening_batch,
@@ -595,7 +596,7 @@ def _count_workbook(task, items, entries, blind=False) -> bytes:
     summary.append([_label(key) for _field, key in columns])
     for cell in summary[1]:
         cell.font = Font(bold=True)
-    for row in items:
+    for at, row in enumerate(items, start=2):  # 行号自己数：``max_row`` 每读一次都数整张表
         line = []
         for field, _key in columns:
             if field == "status":
@@ -607,12 +608,12 @@ def _count_workbook(task, items, entries, blind=False) -> bytes:
                 line.append("" if value is None else value)
         summary.append(line)
         for field in _count_summary_marks(row, summary_columns):
-            summary.cell(summary.max_row, summary_columns[field]).font = danger
+            summary.cell(at, summary_columns[field]).font = danger
     detail = book.create_sheet("Entries")
     detail.append([_label(key) for _field, key in COUNT_DETAIL_COLUMNS])
     for cell in detail[1]:
         cell.font = Font(bold=True)
-    for row in entries:
+    for at, row in enumerate(entries, start=2):
         line = []
         for field, _key in COUNT_DETAIL_COLUMNS:
             if field == "state":
@@ -629,7 +630,7 @@ def _count_workbook(task, items, entries, blind=False) -> bytes:
                 line.append("" if value is None else value)
         detail.append(line)
         for field in _count_detail_marks(row, book_items.get(row.get("item")) or {}, detail_columns):
-            detail.cell(detail.max_row, detail_columns[field]).font = danger
+            detail.cell(at, detail_columns[field]).font = danger
     for sheet in (summary, detail):
         for index, _key in enumerate(sheet is summary and columns or COUNT_DETAIL_COLUMNS,
                                      start=1):
@@ -681,9 +682,18 @@ def api_create_stock_count(**kwargs):
     task = counts.create_count(**{**kwargs, "snapshot": not file_url})
     if not file_url:
         return task
+    if len(rows) > count_import.INLINE_ROWS:
+        # 大表后台进（12-31：线上 883 行页面停了 68 秒）：先回盘点号，页面按 `api_stock_count_import_state` 显示真实进度
+        return {**task, **count_import.start(task["name"], file_url, len(rows))}
     imported = counts.apply_import(count=task["name"], rows=rows)
     return {**task, "rows": imported["rows"], "counted": imported["counted"],
             "problems": imported["problems"] + problems}
+
+
+@frappe.whitelist()
+def api_stock_count_import_state(job):
+    """上传导入排到后台后的进度（只给发起的本人）：``{status, done, total}``，做完另带 ``rows / counted / problems``。"""
+    return count_import.state(job)
 
 
 @frappe.whitelist()

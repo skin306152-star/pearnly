@@ -13,6 +13,24 @@ def persist(doc):
     return doc.insert() if doc.is_new() else doc.save()
 
 
+def persist_new(docs):
+    """一份任务刚上传的明细与记录成批新建（几千行逐条写，页面要等一分钟，12-31）。只给服务自己造的新行用：调用方已在同一事务里核过归属、
+    建好任务，行都挂在它下面，所以逐行的归属核对不再重复；默认值、操作人与时间、必填与长度检查照原生 ``insert`` 走，落库字段相同。"""
+    tables = {}
+    for doc in docs:
+        doc.flags.stocktake_write = _WRITE_TOKEN
+        doc.set("__islocal", True)
+        doc.name = doc.record_id
+        doc._set_defaults()
+        doc.set_user_and_timestamp()
+        doc.set_docstatus()
+        doc._validate()
+        tables.setdefault(doc.doctype, []).append(doc.get_valid_dict(convert_dates_to_str=True, ignore_virtual=True))
+    for doctype, rows in tables.items():
+        columns = list(dict.fromkeys(column for row in rows for column in row))
+        frappe.db.bulk_insert(doctype, columns, [[row.get(column) for column in columns] for row in rows], chunk_size=500)
+
+
 class StocktakeDocument(Document):
     def autoname(self):
         # IDs are generated/validated by the dedicated service before insert.

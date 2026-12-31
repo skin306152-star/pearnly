@@ -138,7 +138,7 @@ def build_bytes(headers, rows, unit_kind=None):
     fields = field_labels(unit_kind)
     for row in rows:
         sheet.append([row.get(field) for field, _ in fields])
-        for field, cell in zip((field for field, _ in fields), sheet[sheet.max_row]):
+        for field, cell in zip((field for field, _ in fields), sheet[sheet._current_row]):  # 刚 append 的那一行；``max_row`` 每读一次都数整张表，几千行就成平方级
             if isinstance(cell.value, str):
                 cell.data_type = "s"
                 cell.number_format = "@"

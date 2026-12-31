@@ -27,51 +27,6 @@ def _company(wanted) -> str:
     return wanted if wanted in allowed else companies.active_company()
 
 
-def text_condition(doctype, text, values, *, prefix="") -> str:
-    """打的字 → SQL 条件片段（全部搜索框认的字段同一份，`search_rules`）；没打字回空串。``values`` 里补上 ``like`` / ``text``
-    （/ ``phone``）参数；``prefix`` 给列加表名（如 ``"`tabERP Product`."``，多表查询用）。
-
-    物料另认分类名（分类主档名称模糊）与售卖单位上的条码（完全相同），按子查询并进同一个「或」里，范围条件仍由调用方的 where 管。"""
-    text = " ".join(str(text or "").split())
-    if not text:
-        return ""
-    meta = frappe.get_meta(doctype)
-    values["text"] = text
-    ordered = _word_condition(doctype, meta, text, search_rules.pattern(text), "", values, prefix)
-    if doctype == search_rules.PRODUCT:
-        unit, barcode = search_rules.PRODUCT_UNIT_BARCODE
-        ordered.append(f"{prefix}`name` in (select `parent` from `tab{unit}` where `parenttype` = '{doctype}' and `{barcode}` = %(text)s)")
-    found = search_rules.words(text)
-    loose = [" or ".join(_word_condition(doctype, meta, word, f"%{search_rules.literal(word)}%", f"_{at}", values, prefix))
-             for at, word in enumerate(found)] if len(found) > 1 else []
-    return "(" + " or ".join([*ordered, *(["(" + " and ".join(f"({part})" for part in loose) + ")"] if loose else [])]) + ")"
-
-
-def _word_condition(doctype, meta, text, like, suffix, values, prefix) -> list:
-    """这一串字出现在哪几列（含电话去掉横线、物料的分类名）的条件；参数名带 ``suffix`` 写进 ``values``。"""
-    values["like" + suffix] = like
-    parts = [f"{prefix}`{column}` like %(like{suffix})s" for column in search_rules.fields(doctype)
-             if column == "name" or meta.has_field(column)]
-    phones = [column for column in search_rules.PHONES.get(doctype, ()) if meta.has_field(column)]
-    digits = search_rules.phone_digits(text) if phones else ""
-    if digits:
-        values["phone" + suffix] = f"%{digits}%"
-        parts += [f"{search_rules.phone_column(column)} like %(phone{suffix})s" for column in phones]
-    if doctype == search_rules.PRODUCT:
-        category, title = search_rules.PRODUCT_CATEGORY
-        parts.append(f"{prefix}`category` in (select `name` from `tab{category}` where `{title}` like %(like{suffix})s)")
-    return parts
-
-
-def in_order(doctype, text, *, prefix="") -> str:
-    """排序片段：几个词按先后出现在同一列的在前（``%(like)s`` 由 :func:`text_condition` 写好）；不到两个词没有，回空串。"""
-    if len(search_rules.words(text)) < 2:
-        return ""
-    meta = frappe.get_meta(doctype)
-    return "(" + " or ".join(f"ifnull({prefix}`{column}`, '') like %(like)s" for column in search_rules.fields(doctype)
-                             if column == "name" or meta.has_field(column)) + ") desc"
-
-
 def masters(doctype, filters, text, *, read=None) -> tuple:
     """主档列表按打的字找 → ``(filters, or_filters)``，字段与规则同 :func:`or_filters`。列表照人选的列排，这里只定出哪些。
     ``read``：调用方自己取数用的函数（按本人权限的 ``get_list`` 还会再过一遍权限）。"""
@@ -248,6 +203,24 @@ def _scope(doctype, company, filters=None, *, ledger_only=False) -> tuple:
 def _page(doctype, company, text, columns, *, start=0, limit=20, filters=None, ledger_only=False) -> tuple:
     """``(这一页的行, 总数, {档名: (放宽之前的写法也对得上, 靠容错字)})``。没打字照次序列；打了字按像不像排（`text_search`）。"""
     where, values, order = _scope(doctype, company, filters, ledger_only=ledger_only)
+    return _found(doctype, where, values, text, order, columns, start=start, limit=limit)
+
+
+def listed(doctype, where, values, text, order, columns, *, start=0, limit=20, otherwise=None) -> list:
+    """范围由调用方自己定的选择框（盘点录入框）按同一套规则找一页。``where`` / ``order`` 直接写列名（单表）。
+    ``otherwise()``：没有一条原字对得上（空的、或只靠容错字）时另认出的档名，认到就只列它们。"""
+    rows, total, plain = _found(doctype, where, values, text, order, columns, start=start, limit=limit)
+    # 总数在手、一条不靠容错的都没有才问；没打字（总数 None）不问
+    if otherwise and total is not None and all(similar for _plain, similar in plain.values()):
+        names = otherwise()
+        if names:
+            found = {row.name: row for row in frappe.get_all(doctype, filters={"name": ["in", names]}, fields=["name", *columns],
+                                                             limit_page_length=len(names))}
+            return [found[name] for name in names if name in found][start:start + limit]
+    return rows
+
+
+def _found(doctype, where, values, text, order, columns, *, start, limit) -> tuple:
     start, limit = max(0, int(start or 0)), max(1, int(limit or 20))
     listed = ", ".join(f"`{column}`" for column in dict.fromkeys(("name", *columns)))
     if not text_search.Query(text):

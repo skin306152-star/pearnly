@@ -2545,3 +2545,4 @@ Listed departments	列出了部门	แสดงรายการแผนก	�
 Create the department in MR.ERP, then use Sync MR.ERP on the company page	请在 MR.ERP 中建部门，再在公司页点「同步 MR.ERP」	สร้างแผนกใน MR.ERP แล้วกด「ซิงค์ MR.ERP」ที่หน้าบริษัท	MR.ERP で部門を作成し、会社ページで「MR.ERP と同期」を押してください
 Last read {0}	上次读取 {0}	อ่านล่าสุด {0}	最終読み取り {0}
 Could not read the account set	无法读取账套	ไม่สามารถอ่านข้อมูลจากชุดบัญชีได้	会計データを読み取れません
+Import failed	导入失败	นำเข้าไม่สำเร็จ	インポートに失敗しました

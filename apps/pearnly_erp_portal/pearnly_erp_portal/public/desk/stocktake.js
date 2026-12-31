@@ -597,15 +597,23 @@
 						});
 						return;
 					}
-					const created = await p.call(api + "api_create_stock_count", {
-						title: values.title,
-						warehouse: values.warehouse || undefined,
-						notes: values.notes || undefined,
-						file_url: importing ? file_url : undefined,
-					}, "POST");
+					// 等的时候用原生等待层，不让弹窗看着像没反应（12-31）
+					frappe.dom.freeze();
+					let created;
+					try {
+						created = await p.call(api + "api_create_stock_count", {
+							title: values.title,
+							warehouse: values.warehouse || undefined,
+							notes: values.notes || undefined,
+							file_url: importing ? file_url : undefined,
+						}, "POST");
+					} finally { frappe.dom.unfreeze(); }
 					d.hide();
-					p.success(t("stock.count.created", created.rows), "click");
-					report_problems(created.problems);
+					if (created.job) created = { ...created, ...await import_progress(created) };
+					if (created.status !== "failed") {
+						p.success(t("stock.count.created", created.rows), "click");
+						report_problems(created.problems);
+					}
 					await list.reload();
 					open_detail(created.name);
 				},
@@ -625,6 +633,37 @@
 				}
 			}
 			toggle_import();
+		}
+
+		// 大表在后台进：原生进度条，数字是真进了几行（服务端每写完一段记一次）。关掉进度条不影响导入。
+		async function import_progress({ job, total }) {
+			const title = t("stock.count.modeImport");
+			let shown, closed = false, missed = 0;
+			const draw = done => {
+				if (closed) return;
+				const bar = frappe.show_progress(title, done, total, `${p.number(done)} / ${p.number(total)}`);
+				if (bar !== shown) { shown = bar; bar.$wrapper.one("hide.bs.modal", () => { closed = true; }); }
+			};
+			draw(0);
+			try {
+				for (;;) {
+					await new Promise(resolve => setTimeout(resolve, 1000));
+					let state;
+					try {
+						state = await p.call(api + "api_stock_count_import_state", { job });
+						missed = 0;
+					} catch (error) {
+						// 断网一两下接着问；服务端明确拒绝、或一直连不上才停
+						if (error?.status && error.status < 500 || ++missed >= 10) throw error;
+						continue;
+					}
+					if (state.status === "failed") frappe.msgprint({ title, indicator: "red", message: p.escape(state.error) });
+					if (state.status === "done" || state.status === "failed") return { rows: 0, ...state };
+					draw(state.done);
+				}
+			} finally {
+				if (!closed) frappe.hide_progress();
+			}
 		}
 
 		// 表里认不出的行逐条列出来（坏行只跳过自己，别的照进）—— 不悄悄吞掉。

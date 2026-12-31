@@ -67,6 +67,7 @@ offline() {
   # The Desk reloads itself when a Frappe startup script is missing: the names it looks for exist in the pinned bundles.
   offline_py -v "$PWD:/candidate:ro" "$IMAGE" /candidate/tests/test_desk_startup_scripts.py
   offline_py -v "$PWD:/candidate:ro" "$IMAGE" /candidate/tests/test_erp_stock_count_search.py
+  offline_py -v "$PWD:/candidate:ro" "$IMAGE" /candidate/tests/test_erp_count_import.py
   offline_py -v "$PWD:/candidate:ro" "$IMAGE" /candidate/tests/test_erp_large_lists.py
   offline_py -v "$PWD:/candidate:ro" "$IMAGE" /candidate/tests/test_erp_party_search.py
   offline_py -v "$PWD:/candidate:ro" "$IMAGE" /candidate/tests/test_equal_rows.py

@@ -543,11 +543,16 @@
 						});
 						return;
 					}
-					const created = await p.call(api + "api_create_stock_count", {
-						title: values.title,
-						notes: values.notes || undefined,
-						file_url,
-					}, "POST");
+					// 等的时候用原生等待层，不让弹窗看着像没反应（12-31，同 ERP）
+					frappe.dom.freeze();
+					let created;
+					try {
+						created = await p.call(api + "api_create_stock_count", {
+							title: values.title,
+							notes: values.notes || undefined,
+							file_url,
+						}, "POST");
+					} finally { frappe.dom.unfreeze(); }
 					d.hide();
 					p.success(t("cowork.stock.count.created", created.rows), "click");
 					report_problems(created.problems);

@@ -29,7 +29,7 @@ BOLD = Font(bold=True)
 def _append(sheet, values) -> None:
     """写一行：文字去掉 Excel 不收的控制字符；以「=」开头的文字按文字存（openpyxl 会当成公式）。"""
     sheet.append([ILLEGAL_CHARACTERS_RE.sub("", value) if isinstance(value, str) else value for value in values])
-    for cell in sheet[sheet.max_row]:
+    for cell in sheet[sheet._current_row]:  # 刚 append 的那一行；``max_row`` 每读一次都数整张表，几千行就成平方级
         if isinstance(cell.value, str) and cell.value.startswith("="):
             cell.data_type = "s"
 
@@ -61,7 +61,7 @@ def general_ledger(company: str, period: str, accounts: List[Dict[str, Any]], pr
     _append(sheet, [layout.GL_ACCOUNTS, f"{codes[0]}         {layout.GL_TO}  {codes[-1]}" if codes else "",
                     None, None, None, None, None, layout.GL_DEPARTMENT])
     _append(sheet, list(layout.GL_HEADER))
-    for cell in sheet[sheet.max_row]:
+    for cell in sheet[sheet._current_row]:
         cell.font = BOLD
     for account in accounts:
         code = account["code"]
@@ -73,7 +73,7 @@ def general_ledger(company: str, period: str, accounts: List[Dict[str, Any]], pr
             _append(sheet, [day, layout.BOOKS.get(line["book"], line["book"]), line["voucher"], line["descrp"],
                             line["debit"], line["credit"], None, line["balance"], code])
             if day:
-                sheet.cell(sheet.max_row, 1).number_format = layout.DATE_FORMAT
+                sheet.cell(sheet._current_row, 1).number_format = layout.DATE_FORMAT
         _append(sheet, [None, None, None, layout.GL_TOTAL, account["debit"], account["credit"], None,
                         account["closing"]])
     for row in sheet.iter_rows(min_row=6):
@@ -99,13 +99,13 @@ def vat_report(side: str, company: Dict[str, str], period: str, rows: List[Dict[
                     layout.HEAD_OFFICE if branch in ("", "00000") else f"{layout.BRANCH} {branch}"])
     sheet.cell(4, 2).number_format = "@"
     _append(sheet, list(layout.VAT_HEADER[side]))
-    for cell in sheet[sheet.max_row]:
+    for cell in sheet[sheet._current_row]:
         cell.font = BOLD
     for number, row in enumerate(rows, 1):
         name = f"{row['name']} {layout.VOID}".strip() if row["void"] else row["name"]
         _append(sheet, [number, row["date"], row["invoice"], row["ref"], name, row["tax_id"], row["branch"] or "00000",
                         row["base"], row["vat"], row["total"]])
-        here = sheet.max_row
+        here = sheet._current_row
         sheet.cell(here, 2).number_format = layout.DATE_FORMAT
         for column in (3, 4, 6, 7):
             sheet.cell(here, column).number_format = "@"
@@ -115,7 +115,7 @@ def vat_report(side: str, company: Dict[str, str], period: str, rows: List[Dict[
     _append(sheet, [layout.VAT_TOTAL, None, None, None, None, None, None, contracts.amount(sums["before_vat"]),
                     contracts.amount(sums["vat"]), contracts.amount(sums["total"])])
     for column in (8, 9, 10):
-        sheet.cell(sheet.max_row, column).number_format = layout.MONEY_FORMAT
+        sheet.cell(sheet._current_row, column).number_format = layout.MONEY_FORMAT
     for column, width in zip("ABCDEFGHIJ", (7, 12, 18, 16, 40, 16, 8, 16, 16, 16)):
         sheet.column_dimensions[column].width = width
     return _save(workbook, 5)

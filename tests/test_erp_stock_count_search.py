@@ -1,7 +1,7 @@
 """盘点录入框、盘点明细认同一套物料字段（12-10 polymer：录入框按系统编码 P-… 搜得到、明细里搜不到；
 12-12 S1：全部物料搜索框的字段只在 `masters.search_rules` 定义一次）。
 
-录入框的服务端查询 `count_products` 用 `link_search.text_condition`（名称、全部码、特性、记录号、分类名、单位条码）；
+录入框的服务端查询 `count_products` 用 `link_search.listed`（同全部物料搜索框一套规则；打了字就在全公司的物料里找，12-31）；
 明细行带 `search_values`（物料现在的可搜字段）与 `unit_barcodes`，服务端 `list_items(q=…)`（`_row_found`）与网页明细搜索框
 （`stocktake.js` 的 `detail_found`）同一口径。
 
@@ -29,44 +29,61 @@ class Meta:
 
 
 class StockCountSearch(unittest.TestCase):
-    def _entry_query(self, txt):
+    def _entry_query(self, txt, answer=()):
+        """录入框一次查询：回 ``(交给共用搜索的参数, 回的行)``。"""
         from pearnly_erp_portal.inventory import count
-        from pearnly_erp_portal.masters import link_search
 
-        seen = []
+        seen = {}
 
-        def sql(query, params, as_dict=False):
-            seen.append((query, params))
-            return []
+        def listed(doctype, where, values, text, order, columns, **options):
+            seen.update(doctype=doctype, where=where, values=values, text=text, order=order, columns=columns, **options)
+            return list(answer)
 
         task = types.SimpleNamespace(name="STC-1", warehouse="WH-1")
         with mock.patch.object(count.guard, "require"), mock.patch.object(count, "_get", return_value=task), \
                 mock.patch.object(count, "count_company", return_value="CO-1"), \
-                mock.patch.object(link_search.frappe, "get_meta", return_value=Meta()), \
-                mock.patch.object(count.frappe, "db", types.SimpleNamespace(sql=sql)):
-            count.count_products(count="STC-1", txt=txt)
-        return seen[-1]
+                mock.patch.object(count.link_search, "listed", listed):
+            rows = count.search_count_products(count="STC-1", txt=txt)
+        return seen, rows
 
-    def test_entry_search_uses_the_one_product_definition(self):
-        from pearnly_erp_portal.masters import search_rules
+    def test_typing_searches_every_item_the_enter_key_would_find(self):
+        # 12-31 线上：表没导进去，按编码打字下拉一条不出，回车却认到
+        seen, _rows = self._entry_query(" 16-062-04 ")
+        self.assertEqual((seen["doctype"], seen["text"]), ("ERP Product", "16-062-04"))
+        self.assertIn("or is_active = 1)", seen["where"][1])
+        self.assertNotIn("qty_on_hand", " ".join(seen["where"]))
+        self.assertIn("express_company = %(company)s", seen["where"][0])
+        self.assertIn("tabERP Stock Count Item", seen["order"][0])  # 同样像的：这份盘点的、这个仓在库的先列
+        self.assertIn("qty_on_hand > 0", seen["order"][1])
 
-        query, params = self._entry_query("P-000226")
-        self.assertEqual(params["like"], "%P-000226%")
-        self.assertEqual(params["text"], "P-000226")
-        for field in search_rules.fields(search_rules.PRODUCT):
-            self.assertIn(f"`tabERP Product`.`{field}` like %(like)s", query)
-        self.assertIn("`tabERP Product`.`category` in (select `name` from `tabERP Product Category` where `category_name` like %(like)s)", query)
-        self.assertIn("`tabERP Product`.`name` in (select `parent` from `tabERP Product Unit` where `parenttype` = 'ERP Product' "
-                      "and `barcode` = %(text)s)", query)
+    def test_nothing_typed_lists_this_count_and_the_stock_here(self):
+        seen, _rows = self._entry_query("")
+        self.assertIn("qty_on_hand > 0", seen["where"][1])
+        self.assertIsNone(seen["otherwise"])
 
-    def test_entry_search_takes_percent_and_underscore_literally_and_words_in_order(self):
-        _query, params = self._entry_query(" oak   50%_x ")
-        self.assertEqual(params["like"], "%oak%50\\%\\_x%")
+    def test_a_code_no_text_matches_is_looked_up_the_way_enter_does(self):
+        from pearnly_erp_portal.inventory import count
 
-    def test_nothing_typed_lists_everything_in_scope(self):
-        query, params = self._entry_query("")
-        self.assertNotIn("like", params)
-        self.assertIn("and 1=1", query)
+        seen, _rows = self._entry_query("08850001000019")
+        with mock.patch.object(count, "products_of_code", return_value=[{"name": "PRD-9"}]) as by_code:
+            self.assertEqual(seen["otherwise"](), ["PRD-9"])
+        by_code.assert_called_once_with("08850001000019", "CO-1")
+
+    def test_the_second_line_shows_the_code_people_know(self):
+        _seen, rows = self._entry_query("seal", [frappe_dict(name="PRD-1", product_name="SEAL", code="P-000001", internal_code=None,
+                                                             express_code="16-062-04", barcode="885")])
+        self.assertEqual(rows, [["PRD-1", "SEAL", "16-062-04 · 885"]])
+
+    def test_listed_asks_for_the_code_only_when_no_plain_match(self):
+        from pearnly_erp_portal.masters import link_search
+
+        hit, coded = frappe_dict(name="PRD-1"), frappe_dict(name="PRD-9")
+        for found, total, plain, wanted in (([hit], 1, {"PRD-1": (True, False)}, ["PRD-1"]), ([hit], 1, {"PRD-1": (False, True)}, ["PRD-9"]),
+                                            ([], 0, {}, ["PRD-9"]), ([hit], None, {}, ["PRD-1"])):
+            with mock.patch.object(link_search, "_found", return_value=(found, total, plain)), \
+                    mock.patch.object(link_search.frappe, "get_all", return_value=[coded]):
+                rows = link_search.listed("ERP Product", [], {}, "x", [], [], otherwise=lambda: ["PRD-9"])
+            self.assertEqual([row.name for row in rows], wanted)
 
     def test_rows_carry_the_current_fields_and_unit_barcodes_for_the_detail_search(self):
         from pearnly_erp_portal.inventory import count
