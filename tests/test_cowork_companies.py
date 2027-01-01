@@ -1145,6 +1145,10 @@ def choice(kind, subject, value, account_set="S:\\69EXP\\ABC", day=1, label="", 
 
 class ChoiceTests(unittest.TestCase):
     def setUp(self):
+        # 账套都是 2026 年的，「这个月」跟着定在 2026 年：跨年后按真日期找不到覆盖这个月的账套（2027-01-01，D-298）
+        month = mock.patch.object(choices, "_this_month", return_value="2026-10")
+        month.start()
+        self.addCleanup(month.stop)
         reset(C1=[express_row("S:\\69EXP\\ABC", "ABC 69"),
                   express_row("S:\\68EXP\\ABC", "ABC 68", year="68EXP", start="2025-01-01", end="2025-12-31"),
                   express_row("S:\\69EXP\\XYZ", "XYZ", tax=OTHER_TAX)])
