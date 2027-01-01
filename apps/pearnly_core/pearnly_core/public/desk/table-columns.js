@@ -6,7 +6,7 @@
  *     left = 左边已冻结列的宽度和，不挪列；最后一列冻结列加 `pearnly-frozen-last`，样式见 product.css）。
  * 横向滚动由表格自己的容器负责（`overflow-x: auto`），这里不碰滚动。
  * 约定：第一列（subject）总显示；没显示的不冻结；冻结的只能是从第一列起连着的几列（12-01）；冻结的合计超过滚动区宽度的上限（`room`：手机 40%、电脑 60%）后其余冻结项置灰；
- * 新加的列默认显示（只记隐藏的）；
+ * 新加的列默认显示（只记隐藏的），列声明 `optional` 的默认不显示；
  * 没记过时手机冻结第一列、电脑不冻结；`scope` 为空（嵌在表单里的表格）不记、不出入口。ADR-007 登记见 docs/work/2026-11-30-mobile-list-scroll.md。
  */
 (() => {
@@ -21,10 +21,12 @@
 	const recent_key = (doctype, scope, phone = mobile()) => `${doctype}\u0000${key(scope, phone)}`;
 
 	// 记住的选择 → {hidden, frozen}（只留本表格还有的列；第一列不隐藏；隐藏的不冻结）
-	function load({doctype, scope, fields, subject}) {
+	// optional：默认不显示的列（物料图片，01-01），本人勾过的才显示（记在 `shown`）
+	function load({doctype, scope, fields, subject, optional = []}) {
 		const saved = scope ? (recent.get(recent_key(doctype, scope)) || frappe.get_user_settings?.(doctype, key(scope))) : null;
 		const known = new Set(fields.filter(name => name !== subject));
 		const hidden = Array.isArray(saved?.hidden) ? saved.hidden.filter(name => known.has(name)) : [];
+		for (const name of optional) if (known.has(name) && !saved?.shown?.includes(name) && !hidden.includes(name)) hidden.push(name);
 		const fallback = mobile() && subject ? [subject] : [];
 		const header = saved?.header === true;  // 冻结表头（12-01 用户：往下滚表头停在顶部；默认不勾）
 		if (!Array.isArray(saved?.frozen)) return {hidden, frozen: fallback, header};

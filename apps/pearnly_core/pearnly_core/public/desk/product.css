@@ -780,3 +780,148 @@ body.pearnly-product-desk .frappe-list .result .list-row-container.pearnly-row-s
 body.pearnly-product-desk .frappe-list .result .list-row-container.pearnly-row-static:hover .list-row .level-right {
 	box-shadow: none;
 }
+
+/* ── 列表的「网格」视图（`card-grid.js`，用户 01-01）：网格本身借原生图片视图的 `.image-view-container`（样式挂在 `.image-view` 下，这里照它写），
+   一张卡并排两张图，宽度放不下就少一列，手机自然成一列 ───────────────────────────────────────────── */
+body.pearnly-product-desk .pearnly-view-switch {
+	flex: none;
+}
+body.pearnly-product-desk .pearnly-view-switch .btn {
+	color: var(--text-muted);
+}
+body.pearnly-product-desk .pearnly-view-switch .btn.active {
+	color: var(--text-color);
+	background: var(--card-bg);
+	box-shadow: var(--shadow-sm);
+}
+/* 网格没有列，表头整条不显示（勾选框照它复制，留在 DOM 里）；全选与计数在筛选那一行右边（`card_grid.tools`） */
+body.pearnly-product-desk .pearnly-grid-view .list-row-container:has(> .list-row-head) {
+	display: none;
+}
+body.pearnly-product-desk .pearnly-grid-tools {
+	display: flex;
+	align-items: center;
+	gap: var(--margin-sm);
+	margin-left: auto;
+	padding: 0 var(--padding-sm);
+	white-space: nowrap;
+}
+body.pearnly-product-desk .pearnly-grid-tools input {
+	margin: 0;
+}
+body.pearnly-product-desk .pearnly-grid-view .result-container {
+	overflow-x: hidden;
+}
+body.pearnly-product-desk .pearnly-card-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
+	gap: var(--margin-md);
+	padding: var(--padding-sm) 0 var(--padding-md);
+}
+/* 原生 `.list-row-container:first-child` 是给表头的（吸顶、去内边距），第一张卡也是第一个子元素：不还原的话一滚动它就浮在别的卡上面 */
+body.pearnly-product-desk .frappe-list .result-container .result .pearnly-card-grid > .pearnly-card {
+	position: static !important; /* 原生那条选择器更长 */
+	display: flex;
+	flex-direction: column;
+	gap: var(--margin-xs);
+	width: 100%;
+	min-width: 0;
+	padding: var(--padding-sm);
+	border: 1px solid var(--border-color);
+	border-radius: var(--border-radius-lg);
+	background: var(--card-bg);
+	cursor: pointer;
+}
+body.pearnly-product-desk .frappe-list .result-container .result .pearnly-card-grid > .pearnly-card:hover {
+	background: var(--card-bg);
+	box-shadow: var(--shadow-md);
+}
+body.pearnly-product-desk .pearnly-card-photos {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: var(--margin-sm);
+	height: 224px;
+}
+body.pearnly-product-desk .pearnly-card-photo,
+body.pearnly-product-desk .pearnly-card-empty {
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 0;
+	height: 100%;
+	padding: 0;
+	overflow: hidden;
+	border: 1px solid var(--border-color);
+	border-radius: var(--border-radius);
+	background: var(--subtle-fg);
+	color: var(--text-muted);
+}
+body.pearnly-product-desk .pearnly-card-photo img {
+	width: 100%;
+	height: 100%;
+	object-fit: contain;
+}
+body.pearnly-product-desk .pearnly-card-empty {
+	flex-direction: column;
+	gap: var(--margin-xs);
+	font-size: var(--text-sm);
+}
+.pswp .pearnly-photo-missing {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	color: #fff;
+}
+body.pearnly-product-desk .pearnly-card-title > span {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--margin-sm);
+	font-weight: var(--weight-medium);
+}
+body.pearnly-product-desk .pearnly-card-title .select-like {
+	flex: none;
+	height: 1.5em;
+	padding: 0;
+	margin: 0;
+}
+body.pearnly-product-desk .pearnly-card-title .level-item:not(.select-like) {
+	display: block;
+	flex: 1 1 auto;
+	min-width: 0;
+	text-align: left;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+body.pearnly-product-desk .pearnly-card-foot {
+	display: flex;
+	align-items: flex-end;
+	justify-content: space-between;
+	gap: var(--margin-sm);
+	margin-top: auto;
+	font-size: var(--text-sm);
+}
+body.pearnly-product-desk .pearnly-card-lines {
+	min-width: 0;
+}
+body.pearnly-product-desk .pearnly-card-detail {
+	flex: none;
+}
+/* 表格里的小图（图片列） */
+body.pearnly-product-desk .pearnly-thumb {
+	display: block;
+	width: 40px;
+	height: 40px;
+	padding: 0;
+	overflow: hidden;
+	border: 1px solid var(--border-color);
+	border-radius: var(--border-radius);
+	background: var(--subtle-fg);
+}
+body.pearnly-product-desk .pearnly-thumb img {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}

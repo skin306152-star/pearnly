@@ -438,6 +438,7 @@ Goods & Stock,Goods & Stock
 Goods / Service,Goods / Service
 Goods / expense,Goods / expense
 Grand Total,Grand Total
+Grid,Grid
 Guests are not allowed to upload files for {0} Doctype,Guests are not allowed to upload files for {0} Doctype
 Guide,Guide
 HTTP Status,HTTP Status
@@ -532,6 +533,7 @@ Lines,Lines
 Linked,Linked
 Linked At,Linked At
 Linked Phone,Linked Phone
+List,List
 Loading advisors…,Loading advisors…
 Loading…,Loading…
 Local Account,Local Account
@@ -1382,6 +1384,8 @@ connect.state.enabled,Enabled
 connect.state.notConnected,Not connected
 connect.title,Connect DMS
 connect.yes,Yes
+desk.view.grid,Grid
+desk.view.list,List
 e.g. Ming (sales),e.g. Ming (sales)
 express.account.chosen,The chosen account {0} cannot be posted in Express. Choose another account
 express.account.pay_method_changed,The account of payment method {0} has changed in Express. Submit again

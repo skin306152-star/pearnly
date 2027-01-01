@@ -1375,3 +1375,5 @@ Switches To Direct	转为直连次数	จำนวนครั้งที่เ
 End Reason	结束原因	เหตุผลที่สิ้นสุด	終了理由
 File Changes	文件改动	การเปลี่ยนแปลงไฟล์	ファイルの変更
 CC Version	CC 版本	เวอร์ชัน CC	CC のバージョン
+List	列表	รายการ	リスト	desk.view.list
+Grid	网格	ตารางรูปภาพ	グリッド	desk.view.grid

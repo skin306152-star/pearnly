@@ -439,6 +439,7 @@ Goods & Stock,商品と在庫
 Goods / Service,商品 / サービス
 Goods / expense,商品 / 経費
 Grand Total,税込合計
+Grid,グリッド
 Guests are not allowed to upload files for {0} Doctype,ゲストは {0} にファイルをアップロードできません
 Guide,使い方
 HTTP Status,HTTPステータス
@@ -533,6 +534,7 @@ Lines,明細
 Linked,連携済み
 Linked At,連携日時
 Linked Phone,連携済みのスマートフォン
+List,リスト
 Loading advisors…,担当者一覧を読み込み中…
 Loading…,読み込み中…
 Local Account,ローカルアカウント
@@ -1384,6 +1386,8 @@ connect.state.enabled,有効
 connect.state.notConnected,未接続
 connect.title,DMSに接続
 connect.yes,はい
+desk.view.grid,グリッド
+desk.view.list,リスト
 e.g. Ming (sales),例：ミン（営業）
 express.account.chosen,選んだ勘定 {0} は Express で記帳できません。別の勘定を選んでください
 express.account.pay_method_changed,Express の支払方法 {0} の勘定が変更されました。もう一度送信してください

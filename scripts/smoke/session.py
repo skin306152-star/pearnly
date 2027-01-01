@@ -21,8 +21,8 @@ sys.argv = [base64.b64decode(a[4:]).decode("utf-8") if a.startswith("b64:") else
 site, user = sys.argv[1], sys.argv[2]
 
 
-# 列表记忆（`pearnly:`）与选列 / 冻结（`pearnly-columns:`，`table-columns.js`，11-30）：每格都从默认开始
-MEMORY_PREFIXES = ("pearnly:", "pearnly-columns:")
+# 列表记忆（`pearnly:`）、选列 / 冻结（`pearnly-columns:`，`table-columns.js`，11-30）、列表 / 网格（`pearnly-view:`，`card-grid.js`，01-01）：每格都从默认开始
+MEMORY_PREFIXES = ("pearnly:", "pearnly-columns:", "pearnly-view:")
 
 
 def forget_lists(user):

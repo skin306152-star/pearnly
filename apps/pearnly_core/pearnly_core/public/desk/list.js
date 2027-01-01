@@ -147,6 +147,11 @@
 						.map(name => p.escape(name)).join(" ");
 					// 悬浮提示默认就是格子里的字；列可以给 `title(value, row)` 换成别的（例如失败原因）。
 					const tip = typeof column.title === "function" ? column.title(value, row) || text : text;
+					// 图片列（`image: true`，值是地址）：小图，滚到才取。点它做这一列的 `press(row)`，不开整行
+					if (column.image) {
+						return text && row ? `<button type="button" class="pearnly-thumb" data-pearnly-press="${p.escape(column.fieldname)}" data-pearnly-row="${p.escape(row.name ?? "")}" title="${p.escape(__(column.label))}" aria-label="${p.escape(__(column.label))}">`
+							+ `<img loading="lazy" decoding="async" alt="" src="${p.escape(text)}"></button>` : "<span></span>";
+					}
 					// 列给了 `open(row)`（回一个打开函数或空）：这一格是原生链接，点它只打开这一格指向的东西、不开整行（12-12：
 					// 收银小票的班次号）。能不能开由调用方按服务端给的标记定；开不了的格子照旧是文字
 					if (row && value && typeof column.open === "function" && column.open(row)) {
@@ -177,6 +182,7 @@
 				if (drilled.length) this.filters = [...(this.filters || []).filter(row => !drilled.some(d => d[1] === row[1])),
 					...drilled.map(row => [this.doctype, ...row.slice(1)])];
 				this.use_column_settings();
+				this.view_mode = this.grid ? p.card_grid.load(this.doctype, this.columns_scope()) : "list";
 				if (!this.destroyed) return this.setup_main_section();
 			}).then(() => {
 				if (this.destroyed) return;
@@ -186,6 +192,8 @@
 				this.$frappe_list.toggleClass("pearnly-wrap-subject", Boolean(this.wrap_subject));
 				if (this.selectable) this.setup_check_events();
 				this.setup_columns_menu();
+				if (this.grid) { this.$view_switch = p.card_grid.buttons(this); this.show_view(); }
+				this.setup_photos();
 				this.$result.on("click keydown", ".list-row-container", event => {
 					if (!this.on_open) return;
 					if (event.type === "keydown" &&
@@ -358,6 +366,7 @@
 		// 一起盖掉（实测踩到过）。
 		on_row_checked() {
 			this.$checks = this.$result.find(".list-row-checkbox:checked");
+			if (this.$grid_tools) p.card_grid.sync(this);
 			this.on_selection?.(this.get_checked_items());
 		}
 		toggle_actions_menu_button() {
@@ -424,11 +433,16 @@
 			const key = p.table_columns.key(this.columns_scope());
 			if (!this.chosen || this.chosen_key !== key) {
 				this.chosen = p.table_columns.load({doctype: this.doctype, scope: this.columns_scope(),
-					fields: this.all_spec.map(col => col.fieldname), subject: this.all_spec[0]?.fieldname});
+					fields: this.all_spec.map(col => col.fieldname), subject: this.all_spec[0]?.fieldname,
+					optional: this.optional_columns()});
 				this.chosen_key = key;
 			}
 			return this.chosen;
 		}
+		// 默认不显示的列（列声明 `optional`）
+		optional_columns() { return this.all_spec.filter(col => col.optional).map(col => col.fieldname); }
+		// 这一列此刻显不显示（页面据此决定要不要多取它的数据）；网格用不着列
+		shows_column(fieldname) { return this.view_mode !== "grid" && this.spec.some(col => col.fieldname === fieldname); }
 		// 按选择定本页画哪几列（`spec` / `columns` 与原生渲染同序同下标；第一列总在）
 		use_column_settings() {
 			const shown = new Set(p.table_columns.visible(this.all_spec.map(col => col.fieldname), this.column_settings(),
@@ -441,6 +455,8 @@
 		// 此刻画的是另一份就不动它（下次跨回去时读到存好的）
 		save_column_settings(hidden, frozen, header = false, phone = Boolean(frappe.is_mobile?.())) {
 			const chosen = {hidden, frozen, header};
+			const optional = this.optional_columns();
+			if (optional.length) chosen.shown = optional.filter(name => !hidden.includes(name));
 			p.table_columns.save({doctype: this.doctype, scope: this.columns_scope()}, chosen, phone);
 			if (phone !== Boolean(frappe.is_mobile?.())) return Promise.resolve();
 			this.chosen = chosen;
@@ -449,6 +465,41 @@
 			if (this.sort_by && hidden.includes(this.sort_by)) { this.sort_by = null; this.sort_order = null; }
 			this.use_column_settings();
 			return this.refresh();
+		}
+		// ── 列表 / 网格（`grid` 选项，见 `card-grid.js`）────────────────────────────────────────────────
+		async set_view(view) {
+			if (view === this.view_mode) return;
+			this.view_mode = view;
+			p.card_grid.save(this.doctype, this.columns_scope(), view);
+			this.show_view();
+			return this.refresh();
+		}
+		// 按钮亮哪一颗。「选择列」两种视图都有（用户 01-01）：网格里勾掉哪一列，卡片上就不出那一行字
+		show_view() {
+			const grid = this.view_mode === "grid";
+			this.$view_switch?.find("button").each((_, el) => {
+				el.classList.toggle("active", el.dataset.view === this.view_mode);
+				el.setAttribute("aria-pressed", String(el.dataset.view === this.view_mode));
+			});
+			this.$frappe_list?.toggleClass("pearnly-grid-view", grid);
+		}
+		// 小图、卡片上的格：点了做它自己的事，不开整行。图取不到的换成文件图标（`error` 不冒泡，挂在捕获阶段）
+		setup_photos() {
+			const on = (selector, act) => this.$result.on("click", selector, event => {
+				event.preventDefault();
+				const row = this.data.find(item => String(item.name) === event.currentTarget.dataset.pearnlyRow);
+				if (row) void act(row, event.currentTarget);
+			});
+			on("[data-pearnly-slot]", (row, el) => this.grid?.slots(row)[Number(el.dataset.pearnlySlot)]?.open?.());
+			on("[data-pearnly-press]", (row, el) => this.spec.find(col => col.fieldname === el.dataset.pearnlyPress)?.press?.(row));
+			this.$result[0]?.addEventListener?.("error", event => {
+				if (event.target?.matches?.(".pearnly-thumb img")) $(event.target).replaceWith(frappe.utils.icon("file", "sm"));
+			}, true);
+		}
+		render_list() {
+			if (this.view_mode === "grid") return p.card_grid.render(this);
+			if (this.grid) { this.$result.children(".pearnly-card-grid").remove(); p.card_grid.tools(this); }
+			return frappe.views.ListView.prototype.render_list.call(this);
 		}
 		// 页面菜单里的「Select Columns」：每次建列表都挂（页面重画时 `p.clear_page` 会清菜单）；原生 `add_menu_item` 按文字去重，
 		// 同一页重建列表（库存页切「显示方式」）不会多出一项；点时找这一页当前的那张列表
@@ -461,12 +512,19 @@
 		}
 		open_column_settings() {
 			const box = this.$frappe_list?.find(".result-container")[0];
-			return p.table_columns.open({columns: this.all_spec, chosen: this.column_settings(),
+			// 网格里两张图固定显示，默认不勾的图片列只管列表：不列出来，存的时候照原样带回
+			const grid = this.view_mode === "grid", chosen = this.column_settings();
+			const kept = grid ? this.optional_columns().filter(name => chosen.hidden.includes(name)) : [];
+			return p.table_columns.open({columns: grid ? this.all_spec.filter(col => !col.optional) : this.all_spec, chosen,
 				// 冻结合计的上限（手机 40% / 电脑 60%）只按列宽算（不含列间距）；贴边位置（apply_frozen）才含间距
 				width_of: name => this.column_width(name, false), room: p.table_columns.room(box?.clientWidth || window.innerWidth),
 				// 手机布局「冻结」组第一项「表头」（电脑列表结果区本来就自带滚动、表头钉顶，不出这项）
 				header_item: Boolean(frappe.is_mobile?.()),
-				on_save: (next, opened) => this.save_column_settings(next.hidden, next.frozen, next.header, opened?.phone)});
+				on_save: (next, opened) => {
+					const images = grid ? this.optional_columns().filter(name => !kept.includes(name) && chosen.frozen.includes(name)) : [];
+					const frozen = images.length ? this.all_spec.map(col => col.fieldname).filter(name => next.frozen.includes(name) || images.includes(name)) : next.frozen;
+					return this.save_column_settings([...next.hidden, ...kept], frozen, next.header, opened?.phone);
+				}});
 		}
 		// 一列此刻的宽度（表头那格；没显示的按设定宽度估）；`gap` 连右边的列间距一起算（贴边位置要用）
 		column_width(fieldname, gap = true) {
@@ -521,6 +579,16 @@
 					return;
 				}
 			} else if (!this.page.main.is(":visible")) return;
+			if (this.grid) {  // 手机、电脑各记各的视图：宽度跨过去时换成那一份
+				const view = p.card_grid.load(this.doctype, this.columns_scope());
+				if (view !== this.view_mode) { this.view_mode = view; this.show_view(); return this.refresh(); }
+				if (view === "grid") {
+					// 这一份里勾掉的列不同：卡片上的字跟着重画（没变的卡沿用原来那张）
+					if (this.data.length && this.column_settings().hidden.join() !== this.grid_hidden) p.card_grid.render(this);
+					this.set_result_height();
+					return;
+				}
+			}
 			// 宽度跨过手机 / 电脑：换用那一份设置；显示的列不同就按新的一份重画（重画完会再回到这里）
 			const columns = this.spec.map(col => col.fieldname).join();
 			this.use_column_settings();
@@ -624,7 +692,7 @@
 			const box = this.$result.parent(".result-container")[0];
 			if (!box) return;
 			if (!frappe.is_mobile?.()) { box.classList.remove("pearnly-own-scroll"); return; }  // 窗口从手机宽度变回电脑：照原生
-			const own = Boolean(this.column_settings().header);
+			const own = this.view_mode !== "grid" && Boolean(this.column_settings().header);
 			box.classList.toggle("pearnly-own-scroll", own);
 			if (own) {
 				// 高度交给 CSS：一屏（`dvh`，地址栏伸缩、转屏、安卓键盘弹出时浏览器自己跟着变）减去结果区上方那一段与下方分页栏，
@@ -646,6 +714,8 @@
 			this.page.wrapper.off("show", this.layout_handler);
 			this.$result?.find("[data-original-title]").tooltip("dispose");
 			this.$frappe_list?.remove();
+			this.$view_switch?.remove();
+			this.$grid_tools?.remove();
 			// 原生 FilterArea 往页头追加了自己的「筛选」区（`.filter-section` 与 `.standard-filter-section`）：列表拆掉时一并拆，
 			// 不然同一页重建列表（库存页切「显示方式」）页头会多出一颗「筛选」，越切越多。
 			this.$filter_section?.remove();
@@ -809,6 +879,7 @@
 			} catch (error) {
 				if (request === this.sequence) {
 					this.data = [];
+					if (this.grid) p.card_grid.tools(this);  // 没取到就不留着上一次的计数
 					this.toggle_result_area();
 					this.$no_result.text(__("Unable to load this page. Please reload."));
 					// 清选择放在最后，而且自己兜住异常：这一步失败不该把真正的失败原因吞掉。
@@ -825,7 +896,7 @@
 		}
 	}
 	// Call the installed Frappe renderer directly, so layout and future fixes stay upstream.
-	for (const method of ["render_list", "get_header_html", "get_header_html_skeleton",
+	for (const method of ["get_header_html", "get_header_html_skeleton",
 		"get_list_row_html", "get_list_row_html_skeleton",
 		"generate_button_html", "generate_dropdown_html", "update_listview_classes",
 		"setup_check_events", "get_checked_items", "update_checkbox", "clear_checked_items"]) {

@@ -439,6 +439,7 @@ Goods & Stock,สินค้าและสต็อก
 Goods / Service,สินค้า / บริการ
 Goods / expense,สินค้า / ค่าใช้จ่าย
 Grand Total,ยอดรวมทั้งสิ้น
+Grid,ตารางรูปภาพ
 Guests are not allowed to upload files for {0} Doctype,ผู้เยี่ยมชมไม่สามารถอัปโหลดไฟล์ให้ {0} ได้
 Guide,คู่มือใช้งาน
 HTTP Status,สถานะ HTTP
@@ -533,6 +534,7 @@ Lines,รายการ
 Linked,ผูกแล้ว
 Linked At,เวลาที่ผูก
 Linked Phone,โทรศัพท์ที่ผูกไว้
+List,รายการ
 Loading advisors…,กำลังโหลดรายชื่อที่ปรึกษา…
 Loading…,กำลังโหลด…
 Local Account,บัญชีในเครื่อง
@@ -1384,6 +1386,8 @@ connect.state.enabled,เปิดใช้งานแล้ว
 connect.state.notConnected,ยังไม่เชื่อมต่อ
 connect.title,เชื่อมต่อ DMS
 connect.yes,ใช่
+desk.view.grid,ตารางรูปภาพ
+desk.view.list,รายการ
 e.g. Ming (sales),เช่น สมชาย (ฝ่ายขาย)
 express.account.chosen,บัญชีที่เลือก {0} บันทึกใน Express ไม่ได้ กรุณาเลือกบัญชีอื่น
 express.account.pay_method_changed,บัญชีของวิธีชำระเงิน {0} ใน Express มีการเปลี่ยนแปลง กรุณาส่งใหม่อีกครั้ง

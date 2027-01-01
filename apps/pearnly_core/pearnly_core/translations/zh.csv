@@ -439,6 +439,7 @@ Goods & Stock,物料与库存
 Goods / Service,商品 / 服务
 Goods / expense,货品 / 费用
 Grand Total,价税合计
+Grid,网格
 Guests are not allowed to upload files for {0} Doctype,访客不能为 {0} 上传文件
 Guide,使用教程
 HTTP Status,HTTP 状态
@@ -533,6 +534,7 @@ Lines,明细
 Linked,已绑定
 Linked At,绑定时间
 Linked Phone,已绑定的手机
+List,列表
 Loading advisors…,正在读取顾问名册…
 Loading…,加载中…
 Local Account,本地账号
@@ -1384,6 +1386,8 @@ connect.state.enabled,已启用
 connect.state.notConnected,未连接
 connect.title,连接 DMS
 connect.yes,是
+desk.view.grid,网格
+desk.view.list,列表
 e.g. Ming (sales),如：阿明（销售）
 express.account.chosen,所选科目 {0} 在 Express 中不能记账，请另选科目
 express.account.pay_method_changed,付款方式 {0} 在 Express 中的科目已变更，请重新提交
