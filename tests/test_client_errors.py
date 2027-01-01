@@ -137,6 +137,28 @@ class AssistantPage(unittest.TestCase):
                 scope["get_context"]({})
             self.assertEqual(len(logged), count)
 
+    def test_a_visitor_page_rendered_outside_a_web_request_still_redirects(self):
+        """每次迁移后 Frappe 在后台重建网页搜索索引，用访客身份把对话页渲染一遍：那里的请求是造出来的，没有 `cookie_manager`
+        （12-31 部署每站一条 Error Log）。照样跳转、不记错；真请求照旧留两分钟的记号。"""
+        source = (ROOT / "apps/pearnly_core/pearnly_core/www/assistant.py").read_text(encoding="utf-8")
+        body = source[source.index("def get_context("):]
+        for cookies in (None, []):
+            local, logged = types.SimpleNamespace(site="a.example", flags=types.SimpleNamespace()), []
+            if cookies is not None:
+                local.cookie_manager = types.SimpleNamespace(set_cookie=lambda name, *a, **kw: cookies.append(name))
+            frappe = types.SimpleNamespace(
+                Redirect=type("Redirect", (Exception,), {}), PermissionError=PermissionError, local=local,
+                session=types.SimpleNamespace(user="Guest"), request=types.SimpleNamespace(cookies={}),
+                log_error=lambda title: logged.append(title))
+            gate = types.SimpleNamespace(assistant_gate=lambda *a: ("https://entry.example/", True),
+                                         set_entry_mark=lambda set_cookie: set_cookie("mark", "1"))
+            scope = {"frappe": frappe, "login_redirect": gate, "assistant_entry_url": lambda: "https://entry.example"}
+            exec(body, scope)
+            with self.assertRaises(frappe.Redirect):
+                scope["get_context"]({})
+            self.assertEqual((local.flags.redirect_location, logged), ("https://entry.example/", []))
+            self.assertEqual(cookies, None if cookies is None else ["mark"])
+
 
 if __name__ == "__main__":
     unittest.main()

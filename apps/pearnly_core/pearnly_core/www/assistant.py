@@ -30,8 +30,10 @@ def get_context(context):
 def _fill(context):
     if frappe.session.user == "Guest":
         location, mark = login_redirect.assistant_gate(frappe.request.cookies, assistant_entry_url(), frappe.local.site)
-        if mark:
-            login_redirect.set_entry_mark(frappe.local.cookie_manager.set_cookie)
+        # 迁移后重建网页搜索索引时，Frappe 在后台以访客身份渲染本页：请求是造的，没有 `cookie_manager`，也没有浏览器收记号
+        cookies = getattr(frappe.local, "cookie_manager", None)
+        if mark and cookies:
+            login_redirect.set_entry_mark(cookies.set_cookie)
         frappe.local.flags.redirect_location = location
         raise frappe.Redirect
     if not str(frappe.conf.get("pearnly_product") or "").strip():
