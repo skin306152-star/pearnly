@@ -1014,6 +1014,7 @@ Net total - discount + VAT must equal the total,金額が合いません：税�
 Never,なし
 New,新規
 New Category,カテゴリ作成
+New Collection,入金を作成
 New Customer,顧客を追加
 New Invoice,新規会計
 New Order,新しい注文
@@ -2304,6 +2305,7 @@ discount applied,割引を適用しました
 draft,下書き
 due,期日
 erp.collection.dateBasis,日付の種類
+erp.collection.new,入金を作成
 erp.collection.slips.action,ダウンロード
 erp.collection.slips.download,入金証憑をダウンロード
 erp.collection.slips.files,{0} 点

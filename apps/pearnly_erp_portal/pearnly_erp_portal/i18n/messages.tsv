@@ -2085,6 +2085,7 @@ Payment not chosen yet	未选付款方式	ยังไม่ได้เลื�
 Collections	收款	รับชำระหนี้	入金	erp.nav.collections
 Collector	收款员	พนักงานเก็บเงิน	集金担当
 Collections	收款	รับชำระหนี้	入金	team.role.collector
+New Collection	新建收款	สร้างการรับเงิน	入金を作成	erp.collection.new
 Draft	草稿	ฉบับร่าง	下書き	erp.collection.status.draft
 Pending write	待写入	รอบันทึก	書き込み待ち	erp.collection.status.queued
 Writing	写入中	กำลังบันทึก	書き込み中	erp.collection.status.writing

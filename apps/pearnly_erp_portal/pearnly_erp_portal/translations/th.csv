@@ -1014,6 +1014,7 @@ Net total - discount + VAT must equal the total,ยอดไม่ตรงก�
 Never,ไม่ซ้ำ
 New,สร้างใหม่
 New Category,สร้างหมวดหมู่
+New Collection,สร้างการรับเงิน
 New Customer,เพิ่มลูกค้า
 New Invoice,บิลใหม่
 New Order,คำสั่งซื้อใหม่
@@ -2304,6 +2305,7 @@ discount applied,ใช้ส่วนลดแล้ว
 draft,ฉบับร่าง
 due,ครบกำหนด
 erp.collection.dateBasis,ประเภทวันที่
+erp.collection.new,สร้างการรับเงิน
 erp.collection.slips.action,ดาวน์โหลด
 erp.collection.slips.download,ดาวน์โหลดหลักฐานการรับชำระหนี้
 erp.collection.slips.files,{0} ไฟล์

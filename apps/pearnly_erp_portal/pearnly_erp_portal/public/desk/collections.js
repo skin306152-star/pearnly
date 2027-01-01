@@ -1,6 +1,6 @@
 /* 收款（11-11；用户 11-14 收成一页、一个权限）：在 LINE / CC / 网页录的收款与写进 Express（RE）或 MR.ERP（FR）的结果。收款员只看、只改自己录的，
  * 主账号与勾了「看全部记录」的是本公司全部（用户 12-23，服务端判）。
- * 页头「新建」（弹窗 `collection-new.js`，提交即放行）；点一行：草稿开原生弹窗改各张本次收、现金、各方式与折扣、销售员与部门，
+ * 页头「新建收款」（弹窗 `collection-new.js`，提交即放行）；点一行：草稿开原生弹窗改各张本次收、现金、各方式与折扣、销售员与部门，
  * 副按钮「撤回」；待写入 / 失败的看明细并可「撤回」（同 LINE【撤回】）；写进 Express 结果不明的给「重试」，原来那台电脑核不了的给「已在 Express 核对」；已写入的只看。改与撤回只认打开时的版本，别人刚改过回原因。
  * LINE 确认卡【编辑】打开 `pearnly-collections/<记录>`（旧地址 `pearnly-my-collections/<记录>` 转到这里）：那一笔已经不是草稿时
  * 先说「此卡片已失效」。看凭证照旧（共用原件查看器 `desk/viewer.js`）。
@@ -374,11 +374,11 @@
 				// 当前公司账本是 MR.ERP（`records.page` 的 ledger）：写入结果那一列的列头说 MR.ERP；表头在取数之后才画
 				const column = list.columns.find(item => item.df.fieldname === "docnum");
 				if (column) column.df.label = out?.ledger === "mrerp" ? __("MR.ERP") : __("Express");
-				// 能录收款的人（服务端判，`records.page` 的 can_create）：页头「新建」
+				// 能录收款的人（服务端判，`records.page` 的 can_create）：页头「新建收款」
 				if (out?.can_create && !creating) {
 					creating = true;
 					void draft.take().then(lost => lost && p.collection_new({draft, lost, on_done: () => void list?.reload()}));
-					page.set_primary_action(__("New"), () => void p.collection_new({draft, on_done: () => void list?.reload()}), "add");
+					page.set_primary_action(t("erp.collection.new"), () => void p.collection_new({draft, on_done: () => void list?.reload()}));
 				}
 				return out;
 			},

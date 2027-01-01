@@ -1014,6 +1014,7 @@ Net total - discount + VAT must equal the total,Net total - discount + VAT must 
 Never,Never
 New,New
 New Category,New Category
+New Collection,New Collection
 New Customer,New Customer
 New Invoice,New Invoice
 New Order,New Order
@@ -2304,6 +2305,7 @@ discount applied,discount applied
 draft,Draft
 due,Due
 erp.collection.dateBasis,Date Type
+erp.collection.new,New Collection
 erp.collection.slips.action,Download
 erp.collection.slips.download,Download Collection Slips
 erp.collection.slips.files,{0} files

@@ -1014,6 +1014,7 @@ Net total - discount + VAT must equal the total,金额不一致：净总计 − 
 Never,从不
 New,新建
 New Category,新建分类
+New Collection,新建收款
 New Customer,新建客户
 New Invoice,新单
 New Order,新订单
@@ -2304,6 +2305,7 @@ discount applied,已应用折扣
 draft,草稿
 due,到期
 erp.collection.dateBasis,日期类型
+erp.collection.new,新建收款
 erp.collection.slips.action,下载
 erp.collection.slips.download,下载收款凭证
 erp.collection.slips.files,{0} 张

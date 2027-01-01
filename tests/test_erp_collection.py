@@ -2292,7 +2292,7 @@ class WebPage(Base):
         self.assertIn('pearnly_navigation[0]["permissions"]["pearnly-collections"] = {"any_role": [_rules.COLLECTOR_ROLE, _rules.ADMIN_ROLE]}', hooks)
         self.assertNotIn("erp.nav.myCollections", hooks)
         self.assertNotIn("'pearnly-team', 'pearnly-my-collections'", hooks)
-        self.assertIn('"pearnly-collections": ["New", "erp.collection.slips.download"],', hooks)  # 11-14：「新建」；12-23：下载收款凭证（外壳白名单）；12-26 用户定删掉「导出」
+        self.assertIn('"pearnly-collections": ["erp.collection.new", "erp.collection.slips.download"],', hooks)  # 11-14：「新建」，01-01 用户改「新建收款」；12-23：下载收款凭证（外壳白名单）；12-26 用户定删掉「导出」
         self.assertIn('"kinds": ["express_masters", "express_marks", "express_doc_check", "express_ar_open"]', hooks)
         page = (ROOT / "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/collections.js").read_text(encoding="utf-8")
         # 11-14 用户：网页也能新建。「新建」只在服务端说能录收款时出现（`records.page` 的 can_create）
