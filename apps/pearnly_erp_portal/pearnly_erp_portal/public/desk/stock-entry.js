@@ -326,11 +326,11 @@
 			dialog.$wrapper.find(".modal-title").after(pill.addClass("ml-2 align-self-center"));
 		}
 
-		// 只读查看：各行附的物料图片排在明细下面，点开看大图（同盘点照片的排法）
+		// 只读查看：各行附的库存卡排在明细下面，点开看大图（同盘点照片的排法）
 		function show_photos(dialog, rows) {
 			const host = dialog.fields_dict.line_photos?.$wrapper;
 			if (!host) return;
-			$("<label class='control-label'>").text(__("stock.itemPhoto")).appendTo(host.empty());
+			$("<label class='control-label'>").text(__("stock.card.title")).appendTo(host.empty());
 			const strip = $("<div class='pearnly-count-photos'>").appendTo(host);
 			for (const row of rows.filter(line => line.photo_url)) {
 				const cell = $("<div class='pearnly-count-photo'>").appendTo(strip);

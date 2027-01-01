@@ -101,8 +101,20 @@
 			list?.destroy(); list = null;
 			page.clear_primary_action();
 			const product_view = by_product();
+			// 网格与两项可勾的图片列（岳父、用户 01-01）：左物料图片、右库存卡（库存单明细行上附的，`products/stock_card.py`）；这里只看
+			const shows_pictures = () => list?.view_mode === "grid" || list?.shows_column?.("image_url") || list?.shows_column?.("stock_card");
 			list = p.list({
 				page,
+				grid: {
+					detail: t("stock.card.detail"),
+					slots: row => [
+						{ label: __("product.field.image"), photo: row.image_url, open: () => p.photo_view(row.image_url) },
+						{ label: __("stock.card.title"), photo: row.stock_card, open: () => p.photo_view(row.stock_card) },
+					],
+					lines: row => [[__("product.col.internalCode"), row.internal_code, "internal_code"], [t("stock.col.barcode"), row.barcode, "barcode"],
+						...(product_view ? [] : [[t("stock.col.warehouse"), row.warehouse_name, "warehouse_name"]]),
+						[t("stock.col.onHand"), [p.number(row.qty_on_hand), row.unit].filter(Boolean).join(" "), "qty_on_hand"]],
+				},
 				doctype: "ERP Stock Balance",
 				selectable: !product_view,
 				// 本页支持的筛选条件（官方的字段下拉里只列这几个）；按物料时没有物料这一项。
@@ -127,7 +139,7 @@
 					// 列表框架给的是 {start, page_length}；服务端的参数名是 start / limit。
 					const [items, total] = await Promise.all([
 						p.call(api + "api_stock",
-							{ start, limit: page_length, sort_by, sort_order, ...query() }),
+							{ start, limit: page_length, sort_by, sort_order, with_pictures: shows_pictures() ? 1 : undefined, ...query() }),
 						p.call(api + "api_stock_count", query()),
 					]);
 					return { items, total };
@@ -139,6 +151,10 @@
 					// 删了状态、成本、金额、仓位四栏（岳父 11-18）；名称换行完整显示（11-20）
 					{ fieldname: "product_name", width: 300, min_width: 200, label: t("stock.col.name"),
 						format: (value, row) => [value, row.category_name, row.attribute].filter(Boolean).join(" · ") },
+					{ fieldname: "image_url", width: 64, min_width: 56, wrap: false, optional: true, label: __("product.field.image"),
+						image: true, press: row => p.photo_view(row.image_url) },
+					{ fieldname: "stock_card", width: 64, min_width: 56, wrap: false, optional: true, label: __("stock.card.title"),
+						image: true, press: row => p.photo_view(row.stock_card) },
 					{ fieldname: "internal_code", width: 96, min_width: 80, label: t("product.col.internalCode") },
 					{ fieldname: "barcode", width: 110, min_width: 84, label: t("stock.col.barcode") },
 					{ fieldname: "warehouse_name", width: 116, min_width: 92, label: t("stock.col.warehouse") },

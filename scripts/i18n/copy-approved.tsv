@@ -400,3 +400,8 @@ pearnly_cowork:intake.error.agent_failed	zh	CC 桌面版写入失败	2026-12-28	
 pearnly_erp_portal:express.error.CDX_REINDEX_FAILED	zh	Express 索引重建失败，已撤回	2026-12-28	docs/work/2026-12-28-no-automatic-retry.md 用户 12-28「同意，售价维持现状」（经主会话）
 pearnly_erp_portal:express.error.DBF_WRITE_FAILED	zh	写入 Express 失败，已撤回	2026-12-28	docs/work/2026-12-28-no-automatic-retry.md 用户 12-28「同意，售价维持现状」（经主会话）
 pearnly_erp_portal:express.error.READBACK_VERIFY_FAILED	zh	写入后校验不一致，已撤回	2026-12-28	docs/work/2026-12-28-no-automatic-retry.md 用户 12-28「同意，售价维持现状」（经主会话）
+pearnly_erp_portal:guide.step.stock_adjust.minus_photos	zh	库存卡	2027-01-01	docs/work/2027-01-01-stock-card.md「文案」 用户 01-01「都叫库存卡吧」（经主会话）
+pearnly_erp_portal:guide.step.stock_adjust.plus_photos	zh	库存卡	2027-01-01	docs/work/2027-01-01-stock-card.md「文案」 用户 01-01「都叫库存卡吧」（经主会话）
+pearnly_erp_portal:guide.step.stock_in.photos	zh	库存卡	2027-01-01	docs/work/2027-01-01-stock-card.md「文案」 用户 01-01「都叫库存卡吧」（经主会话）
+pearnly_erp_portal:guide.step.stock_out.photos	zh	库存卡	2027-01-01	docs/work/2027-01-01-stock-card.md「文案」 用户 01-01「都叫库存卡吧」（经主会话）
+pearnly_erp_portal:guide.step.stock_transfer.photos	zh	库存卡	2027-01-01	docs/work/2027-01-01-stock-card.md「文案」 用户 01-01「都叫库存卡吧」（经主会话）

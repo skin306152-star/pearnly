@@ -1852,6 +1852,11 @@ def link_products(doctype, name, company, codes, created=(), wrote="", book=""):
             receipt.merge(keeper, lambda new, old=line[0]: _repoint(doctype, name, old, new), MOVED_BY.get(doctype))
             merged.add(line[0])
             taken.setdefault(code, keeper["name"])
+            if doctype == STOCK:   # 行上附的库存卡先前更新到了并走的那条：行已改指留下的这条，照先后规则再更新一次
+                from pearnly_erp_portal.products import stock_card
+
+                stock_card.queue_entry(frappe._dict(name=name, lines=frappe.get_all("ERP Stock Entry Line", filters={"parent": name, "parenttype": STOCK, "product": keeper["name"]},  # loop-query: 一张单里并走的一两件  # bounded: 这一件的一两行
+                                                                                    fields=["stock_card"], limit_page_length=0)))
         elif verdict == code_holders.APART:
             receipt.apart()
         if verdict != code_holders.LINK:

@@ -29,6 +29,7 @@
   "column_break_stock",
   "is_active",
   "image_url",
+  "stock_card",
   "units",
   "express_section",
   "ledger",
@@ -200,6 +201,13 @@
    "length": 1000
   },
   {
+   "fieldname": "stock_card",
+   "fieldtype": "Data",
+   "label": "Stock card",
+   "length": 1000,
+   "read_only": 1
+  },
+  {
    "fieldname": "units",
    "fieldtype": "Table",
    "label": "Selling Units",
@@ -288,7 +296,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-27 20:30:00.000000",
+ "modified": "2027-01-01 20:00:00.000000",
  "module": "Pearnly ERP Portal",
  "name": "ERP Product",
  "naming_rule": "Expression",

@@ -88,6 +88,7 @@ Add note,เพิ่มบันทึก
 Add opening item,เพิ่มรายการ
 Add photos,เพิ่มรูปภาพ
 Add row,เพิ่มรายการ
+Add stock card,เพิ่มสต็อคการ์ด
 Add terminal,เพิ่มเครื่องขาย
 Add these companies?,เพิ่มบริษัทเหล่านี้หรือไม่
 Add watcher,เพิ่มผู้ติดตาม
@@ -1066,6 +1067,7 @@ No product matches that code,ไม่พบสินค้าที่ตรง
 No product matches this code,ไม่พบสินค้าที่ตรงกับรหัสนี้
 No receipts in this shift,กะนี้ยังไม่มีใบเสร็จ
 No recent transactions found,ไม่พบธุรกรรมล่าสุด
+No stock card,ไม่มีสต็อคการ์ด
 No templates yet,ยังไม่มีเทมเพลต
 No terminal yet,ยังไม่มีเครื่องขาย
 No units of this product are registered in this warehouse,คลังนี้ยังไม่มีชิ้นที่ลงทะเบียนของสินค้านี้
@@ -1611,6 +1613,7 @@ Stock Token,โทเคนสต็อก
 Stock Transfer,โอนย้ายระหว่างคลัง
 Stock UOM,หน่วยวัดสต็อก
 Stock Value,มูลค่าสต็อก
+Stock card,สต็อคการ์ด
 Stock changed during counting. Recount the affected products.,สต็อกเปลี่ยนแปลงระหว่างการตรวจนับ กรุณาตรวจนับสินค้าที่ได้รับผลกระทบใหม่
 Stock changed; recount,สต็อกเปลี่ยนแปลงแล้ว ต้องตรวจนับใหม่
 Stock count,ตรวจนับสต็อก
@@ -2054,6 +2057,7 @@ Vehicle,รถยนต์
 Vehicles,รถยนต์
 Video guides,วิดีโอสอนการใช้งาน
 View,มุมมอง
+View details,ดูรายละเอียด
 View result,ดูผลลัพธ์
 Viewed a collection,ดูรายการรับชำระแล้ว
 Viewed a document,ดูเอกสารแล้ว
@@ -2977,11 +2981,11 @@ guide.step.stock_adjust.day,วันที่
 guide.step.stock_adjust.department,แผนก
 guide.step.stock_adjust.file,ไฟล์แนบ
 guide.step.stock_adjust.minus,ลด
-guide.step.stock_adjust.minus_photos,รูปภาพสินค้า
+guide.step.stock_adjust.minus_photos,สต็อคการ์ด
 guide.step.stock_adjust.minus_units,รายชิ้น
 guide.step.stock_adjust.note,หมายเหตุ
 guide.step.stock_adjust.plus,เพิ่ม
-guide.step.stock_adjust.plus_photos,รูปภาพสินค้า
+guide.step.stock_adjust.plus_photos,สต็อคการ์ด
 guide.step.stock_adjust.plus_units,รายชิ้น
 guide.step.stock_adjust.prices,ราคาต่อหน่วย
 guide.step.stock_adjust.warehouse,คลังสินค้า
@@ -3004,7 +3008,7 @@ guide.step.stock_in.day,วันที่
 guide.step.stock_in.department,แผนก
 guide.step.stock_in.file,ไฟล์แนบ
 guide.step.stock_in.note,หมายเหตุ
-guide.step.stock_in.photos,รูปภาพสินค้า
+guide.step.stock_in.photos,สต็อคการ์ด
 guide.step.stock_in.prices,ราคาต่อหน่วย
 guide.step.stock_in.purpose,วัตถุประสงค์
 guide.step.stock_in.rows,สินค้า
@@ -3015,7 +3019,7 @@ guide.step.stock_out.day,วันที่
 guide.step.stock_out.department,แผนก
 guide.step.stock_out.file,ไฟล์แนบ
 guide.step.stock_out.note,หมายเหตุ
-guide.step.stock_out.photos,รูปภาพสินค้า
+guide.step.stock_out.photos,สต็อคการ์ด
 guide.step.stock_out.purpose,วัตถุประสงค์
 guide.step.stock_out.rows,สินค้า
 guide.step.stock_out.units,รายชิ้น
@@ -3025,7 +3029,7 @@ guide.step.stock_transfer.day,วันที่
 guide.step.stock_transfer.department,แผนก
 guide.step.stock_transfer.file,ไฟล์แนบ
 guide.step.stock_transfer.note,หมายเหตุ
-guide.step.stock_transfer.photos,รูปภาพสินค้า
+guide.step.stock_transfer.photos,สต็อคการ์ด
 guide.step.stock_transfer.rows,สินค้า
 guide.step.stock_transfer.to_warehouse,คลังปลายทาง
 guide.step.stock_transfer.units,รายชิ้น
@@ -3322,6 +3326,10 @@ stock.board.only,แสดงเฉพาะ
 stock.board.shelf,ตำแหน่ง
 stock.board.title,หน้าปฏิบัติงานตรวจนับ
 stock.board.unfreezeColumn,ยกเลิกการตรึงคอลัมน์
+stock.card.add,เพิ่มสต็อคการ์ด
+stock.card.detail,ดูรายละเอียด
+stock.card.none,ไม่มีสต็อคการ์ด
+stock.card.title,สต็อคการ์ด
 stock.cell.notSet,ยังไม่ได้ตั้งค่า
 stock.col.barcode,บาร์โค้ด / คิวอาร์โค้ด
 stock.col.category,หมวดหมู่
@@ -3430,7 +3438,6 @@ stock.countEntryVoid,รายการนี้สร้างจากกา�
 stock.field.docNoAuto,สร้างอัตโนมัติ
 stock.field.search,ค้นหาชื่อหรือบาร์โค้ด
 stock.field.view,มุมมอง
-stock.itemPhoto,รูปภาพสินค้า
 stock.location.code,รหัสตำแหน่ง
 stock.location.description,คำอธิบาย
 stock.location.fromStock,เพิ่มตำแหน่งที่มีสต็อก

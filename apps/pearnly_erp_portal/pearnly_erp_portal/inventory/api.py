@@ -258,8 +258,14 @@ def api_adjust(**kwargs):
 
 
 @frappe.whitelist()
-def api_stock(**kwargs):
-    return stock.stock_overview(**_clean(kwargs))
+def api_stock(with_pictures=None, **kwargs):
+    """``with_pictures``：带上物料图片与库存卡（网格、图片列显示时才要，只查这一页的）。"""
+    rows = stock.stock_overview(**_clean(kwargs))
+    if with_pictures in (1, "1", True):
+        from pearnly_erp_portal.products import stock_card
+
+        stock_card.on_rows(rows)
+    return rows
 
 
 @frappe.whitelist()

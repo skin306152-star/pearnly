@@ -88,6 +88,7 @@ Add note,添加笔记
 Add opening item,添加明细
 Add photos,添加照片
 Add row,添加明细
+Add stock card,添加库存卡
 Add terminal,新增收银台
 Add these companies?,确定要添加以下公司吗？
 Add watcher,添加关注人
@@ -1066,6 +1067,7 @@ No product matches that code,未找到该编码对应的物料
 No product matches this code,未找到与该编号匹配的物料
 No receipts in this shift,当班暂无小票
 No recent transactions found,暂无最近交易
+No stock card,无库存卡
 No templates yet,暂无模板
 No terminal yet,还没有收银台
 No units of this product are registered in this warehouse,此仓库未登记该商品的台
@@ -1611,6 +1613,7 @@ Stock Token,库存令牌
 Stock Transfer,调拨
 Stock UOM,库存单位
 Stock Value,库存金额
+Stock card,库存卡
 Stock changed during counting. Recount the affected products.,盘点期间库存已变化，请重新盘点受影响的物料。
 Stock changed; recount,库存已变动，需重新盘点
 Stock count,盘点
@@ -2054,6 +2057,7 @@ Vehicle,车
 Vehicles,汽车
 Video guides,教程视频
 View,显示方式
+View details,查看详情
 View result,查看结果
 Viewed a collection,查看了收款
 Viewed a document,查看了单据详情
@@ -2977,11 +2981,11 @@ guide.step.stock_adjust.day,日期
 guide.step.stock_adjust.department,部门
 guide.step.stock_adjust.file,附件
 guide.step.stock_adjust.minus,减少
-guide.step.stock_adjust.minus_photos,物料图片
+guide.step.stock_adjust.minus_photos,库存卡
 guide.step.stock_adjust.minus_units,按台记录
 guide.step.stock_adjust.note,备注
 guide.step.stock_adjust.plus,增加
-guide.step.stock_adjust.plus_photos,物料图片
+guide.step.stock_adjust.plus_photos,库存卡
 guide.step.stock_adjust.plus_units,按台记录
 guide.step.stock_adjust.prices,单价
 guide.step.stock_adjust.warehouse,仓库
@@ -3004,7 +3008,7 @@ guide.step.stock_in.day,日期
 guide.step.stock_in.department,部门
 guide.step.stock_in.file,附件
 guide.step.stock_in.note,备注
-guide.step.stock_in.photos,物料图片
+guide.step.stock_in.photos,库存卡
 guide.step.stock_in.prices,单价
 guide.step.stock_in.purpose,用途
 guide.step.stock_in.rows,物料
@@ -3015,7 +3019,7 @@ guide.step.stock_out.day,日期
 guide.step.stock_out.department,部门
 guide.step.stock_out.file,附件
 guide.step.stock_out.note,备注
-guide.step.stock_out.photos,物料图片
+guide.step.stock_out.photos,库存卡
 guide.step.stock_out.purpose,用途
 guide.step.stock_out.rows,物料
 guide.step.stock_out.units,按台记录
@@ -3025,7 +3029,7 @@ guide.step.stock_transfer.day,日期
 guide.step.stock_transfer.department,部门
 guide.step.stock_transfer.file,附件
 guide.step.stock_transfer.note,备注
-guide.step.stock_transfer.photos,物料图片
+guide.step.stock_transfer.photos,库存卡
 guide.step.stock_transfer.rows,物料
 guide.step.stock_transfer.to_warehouse,调入仓库
 guide.step.stock_transfer.units,按台记录
@@ -3322,6 +3326,10 @@ stock.board.only,仅显示
 stock.board.shelf,仓位
 stock.board.title,盘点工作台
 stock.board.unfreezeColumn,取消冻结列
+stock.card.add,添加库存卡
+stock.card.detail,查看详情
+stock.card.none,无库存卡
+stock.card.title,库存卡
 stock.cell.notSet,未设置
 stock.col.barcode,条码/二维码
 stock.col.category,分类
@@ -3430,7 +3438,6 @@ stock.countEntryVoid,此单由盘点生成，不能单独作废
 stock.field.docNoAuto,自动生成
 stock.field.search,搜索名称或条码
 stock.field.view,显示方式
-stock.itemPhoto,物料图片
 stock.location.code,仓位编码
 stock.location.description,说明
 stock.location.fromStock,带入有库存的仓位

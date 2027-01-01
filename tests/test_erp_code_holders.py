@@ -5,6 +5,7 @@
 import importlib
 import sys
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 import test_erp_book_switch as switch
@@ -174,6 +175,29 @@ class Holders(switch.Switch):
                         self.assertEqual(self.table, before)
                     self.sync_once(self.new, rows, "T9-70")
                     self.assertEqual(([row["name"] for row in self.used()], self.on_hand()), ([made], [6]))
+
+    def test_the_stock_card_follows_the_item_that_stays(self):
+        """库存单行上附的库存卡先更新到了随单新建的那条（01-01）：并走以后对留下的那条再更新一次；采购单没有这一格，不排。"""
+        rows, again = {"ERP Stock Entry Line": [SimpleNamespace(stock_card="FILE-1")]}, []
+        cards = mock.Mock(queue_entry=again.append)
+        real = frappe.get_all
+        for doctype, queued in ((self.push.STOCK, ["STE-1"]), (PUR, [])):
+            with self.subTest(doctype=doctype):
+                again.clear()
+                receipt = mock.Mock(product={"express_code": None}, holders=[])
+                receipt.decide.return_value = (self.push.code_holders.MERGE, {"name": "KEEP"})
+                with mock.patch.dict(sys.modules, {"pearnly_erp_portal.products.stock_card": cards}), \
+                        mock.patch.object(frappe, "_dict", SimpleNamespace, create=True), \
+                        mock.patch.object(sys.modules["pearnly_erp_portal.products"], "stock_card", cards, create=True), \
+                        mock.patch.object(self.push, "_product_lines", return_value=[("LOCAL", NEW)]), \
+                        mock.patch.object(self.push, "_used_by_others", return_value=False), mock.patch.object(self.push, "_moved_elsewhere", return_value=False), \
+                        mock.patch.object(self.push.rewritten, "in_old", return_value=False), \
+                        mock.patch.object(frappe, "get_all", lambda table, *a, **k: rows[table] if table in rows else real(table, *a, **k)), \
+                        mock.patch.object(self.push.code_holders, "Receipt", return_value=receipt):
+                    self.table["LOCAL"] = {"name": "LOCAL", "product_name": NEW, "express_code": None, "express_company": CO, "is_active": 1}
+                    self.receipt("PN1", self.old, name="STE-1", doctype=doctype)
+                receipt.merge.assert_called_once()
+                self.assertEqual([(row.name, [line.stock_card for line in row.lines]) for row in again], [(name, ["FILE-1"]) for name in queued])
 
     def test_the_copy_the_sync_made_is_already_on_another_document(self):
         """回执晚到，同步建的那条已被别的单用上：单据改指它，随单建的停用；随单建的那条也在别的单上时留随单建的。"""

@@ -2,7 +2,7 @@
 
 - 上传走统一原件层（`recognition.originals`，方向 ``stock_in`` / ``stock_out``，页面先压缩照片），本机只留登记 File；
 - 挂接用原生 ``attached_to_doctype / attached_to_name``（不另建子表）：只挂本人刚上传、私有、没挂过别的单的 File（同采购）；
-- 明细行的「物料图片」也挂在单据名下，但另算（`line_photos`）：不在这份列表里、不占名额；
+- 明细行的「库存卡」也挂在单据名下，但另算（`line_photos`）：不在这份列表里、不占名额；
 - 每张单最多 :data:`LIMIT` 个；已提交 / 作废的单只能加不能删（留证据），草稿可删；作废的单不再加；
 - 读写都跟着单据：看要能读这张单，加 / 删要有这个方向的开单能力（`stock.in` / `stock.out`）与这个仓（`inventory.access`）。
 不写 Express、不识别、不扣费。

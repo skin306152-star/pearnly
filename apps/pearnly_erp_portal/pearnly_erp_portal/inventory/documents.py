@@ -122,7 +122,7 @@ def posted_costs(doc) -> dict:
 def _line_row(line) -> dict:
     return {"product": line["product"], "qty": line["qty"], "unit": line.get("unit"), "unit_cost": line.get("unit_cost"),
             "unit_cost_manual": 1 if line.get("unit_cost_manual") else 0, "warehouse": line["warehouse"],
-            "photo": line_photos.name_of(line) or None}
+            line_photos.FIELD: line_photos.name_of(line) or None}
 
 
 def stock_units(products) -> dict:
@@ -382,7 +382,7 @@ def get_entry(name):
     # 老单 / 修复前生成的草稿行上没存单位：显示库存单位（空单位本来就按库存单位入账）
     stock_unit = stock_units(row.product for row in doc.get("lines") or [] if not row.unit)
     photos = line_photos.urls(doc.get("lines") or [])
-    tracked = serials.tracked(names, company) if doc.status == "draft" else set()  # 按台的行没有物料图片那一格（只有能改的单用得上）
+    tracked = serials.tracked(names, company) if doc.status == "draft" else set()  # 按台的行没有库存卡那一格（只有能改的单用得上）
     data["lines"] = [
         {"product": row.product, "qty": row.qty, "unit": row.unit or stock_unit.get(row.product) or None,
          "product_name": (shown.get(row.product) or {}).get("product_name") or "",
@@ -390,7 +390,7 @@ def get_entry(name):
          "spec": categories.spec(labels.get((shown.get(row.product) or {}).get("category")),
                                  (shown.get(row.product) or {}).get("attribute")),
          "unit_cost": row.unit_cost, "unit_cost_manual": bool(row.get("unit_cost_manual")),
-         "serials": units.get(row.idx, []), "photo": row.get("photo") or None, "photo_url": photos.get(row.get("photo")),
+         "serials": units.get(row.idx, []), "photo": line_photos.saved(row) or None, "photo_url": photos.get(line_photos.saved(row)),
          "tracked": row.product in tracked,
          **positions.public(row, doc.warehouse, company=company)}
         for row in doc.get("lines") or []
@@ -423,7 +423,7 @@ def update_entry(name, **changes):
         doc.to_warehouse = _destination(doc.warehouse, changes.get("to_warehouse", doc.to_warehouse), company)
     if transfer and "warehouse" in changes and "lines" not in changes and doc.warehouse != before:
         # 调拨换了调出仓：行跟着单头仓重铺（调拨的行不放仓）
-        changes["lines"] = [{"product": row.product, "qty": row.qty, "unit": row.unit, "photo": row.photo} for row in doc.lines]
+        changes["lines"] = [{"product": row.product, "qty": row.qty, "unit": row.unit, line_photos.KEY: line_photos.saved(row)} for row in doc.lines]
     if "lines" in changes:
         raw = _business_lines(changes["lines"])
         if transfer:
@@ -544,10 +544,10 @@ def _posted(doc, result) -> dict:
     from pearnly_erp_portal.express import push as express_push
 
     express_push.queue(DOCTYPE, doc.name)
-    # 行上附的图换到各行的商品上（岳父 12-27）：提交成功后由后台做，失败不影响单据
-    from pearnly_erp_portal.products import photos
+    # 行上附的库存卡更新到各行的物料（岳父 01-01）：提交成功后由后台做，失败不影响单据
+    from pearnly_erp_portal.products import stock_card
 
-    photos.queue_entry(doc)
+    stock_card.queue_entry(doc)
     return result
 
 

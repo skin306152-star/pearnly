@@ -920,8 +920,8 @@ channel = "desk"
 ends = ["desktop", "mobile"]
 kind = "nav-page"
 anchor = "nav:erp:pearnly-inventory"
-where = "侧栏「pearnly-inventory」（点行弹出流水；流水整行点开来源单据：出入库叠只读查看窗、小票叠只读小票、采购 / 销售新标签，读不到的单不可点，12-12）"
-tests = ["flow:erp.inventory.by-product", "impact:erp.page.inventory", "unit:tests/test_erp_stock_sources.py", "unit:tests/test-stock-open-source.cjs"]
+where = "侧栏「pearnly-inventory」（右上角切换列表 / 网格：卡片左物料图片、右库存卡，都只看，「选择列」可勾这两项，01-01；点行弹出流水；流水整行点开来源单据：出入库叠只读查看窗、小票叠只读小票、采购 / 销售新标签，读不到的单不可点，12-12）"
+tests = ["flow:erp.stock-entry.stock-card", "flow:erp.inventory.by-product", "impact:erp.page.inventory", "unit:tests/test_erp_stock_sources.py", "unit:tests/test-stock-open-source.cjs"]
 cc = ["erp_stock_lookup", "erp_stock_guide"]
 
 [[row]]
@@ -1010,7 +1010,7 @@ ends = ["desktop", "mobile"]
 kind = "nav-page"
 anchor = "nav:erp:pearnly-stock-in"
 where = "侧栏「pearnly-stock-in」"
-tests = ["flow:erp.stock-entry.item-photo", "flow:erp.stock-in.units", "flow:erp.stock-entry.scan", "flow:erp.express.new-item-stock", "impact:erp.page.stock-in", "impact:erp.detail.stock-in.submitted"]
+tests = ["flow:erp.stock-entry.stock-card", "flow:erp.stock-in.units", "flow:erp.stock-entry.scan", "flow:erp.express.new-item-stock", "impact:erp.page.stock-in", "impact:erp.detail.stock-in.submitted"]
 cc = ["erp_stock_guide"]
 
 [[row]]
@@ -1021,7 +1021,7 @@ ends = ["desktop", "mobile"]
 kind = "nav-page"
 anchor = "nav:erp:pearnly-stock-out"
 where = "侧栏「pearnly-stock-out」"
-tests = ["flow:erp.stock-entry.item-photo", "impact:erp.page.stock-out", "impact:erp.detail.stock-out.void"]
+tests = ["flow:erp.stock-entry.stock-card", "impact:erp.page.stock-out", "impact:erp.detail.stock-out.void"]
 cc = ["erp_stock_guide"]
 
 [[row]]
@@ -1032,7 +1032,7 @@ ends = ["desktop", "mobile"]
 kind = "nav-page"
 anchor = "nav:erp:pearnly-stock-transfer"
 where = "侧栏「pearnly-stock-transfer」（查看窗的调出 / 调入仓显示仓库名，12-12；已提交 / 已作废的单能打印，12-22）"
-tests = ["flow:erp.stock-entry.item-photo", "flow:erp.stock-transfer", "flow:erp.print.all", "impact:erp.page.stock-transfer", "unit:tests/test-stock-open-source.cjs"]
+tests = ["flow:erp.stock-entry.stock-card", "flow:erp.stock-transfer", "flow:erp.print.all", "impact:erp.page.stock-transfer", "unit:tests/test-stock-open-source.cjs"]
 cc = ["erp_stock_guide"]
 
 [[row]]
@@ -1043,7 +1043,7 @@ ends = ["desktop", "mobile"]
 kind = "nav-page"
 anchor = "nav:erp:pearnly-stock-adjust"
 where = "侧栏「pearnly-stock-adjust」（已提交 / 已作废的单能打印，12-22）"
-tests = ["flow:erp.stock-entry.item-photo", "flow:erp.stock-adjust", "flow:erp.print.all", "impact:erp.page.stock-adjust"]
+tests = ["flow:erp.stock-entry.stock-card", "flow:erp.stock-adjust", "flow:erp.print.all", "impact:erp.page.stock-adjust"]
 cc = ["erp_stock_guide"]
 
 [[row]]
@@ -1359,6 +1359,28 @@ kind = "page-action"
 anchor = "action:erp:pearnly-inventory:preview"
 where = "pearnly-inventory 页头「preview」"
 tests = ["flow:erp.stock-opening.scan"]
+
+[[row]]
+id = "erp.desk.pearnly-inventory.action.desk.view.list"
+product = "ERP"
+channel = "desk"
+ends = ["desktop", "mobile"]
+kind = "page-action"
+anchor = "action:erp:pearnly-inventory:desk.view.list"
+where = "pearnly-inventory 页头「列表」视图按钮（01-01）"
+tests = ["flow:erp.stock-entry.stock-card", "unit:tests/test-desk-card-grid.cjs"]
+cc = ["erp_stock_lookup"]
+
+[[row]]
+id = "erp.desk.pearnly-inventory.action.desk.view.grid"
+product = "ERP"
+channel = "desk"
+ends = ["desktop", "mobile"]
+kind = "page-action"
+anchor = "action:erp:pearnly-inventory:desk.view.grid"
+where = "pearnly-inventory 页头「网格」视图按钮（01-01）"
+tests = ["flow:erp.stock-entry.stock-card", "unit:tests/test-desk-card-grid.cjs"]
+cc = ["erp_stock_lookup"]
 
 [[row]]
 id = "erp.desk.pearnly-inventory.action.stock.action.export"

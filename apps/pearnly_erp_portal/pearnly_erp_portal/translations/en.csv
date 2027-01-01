@@ -88,6 +88,7 @@ Add note,Add note
 Add opening item,Add opening item
 Add photos,Add photos
 Add row,Add row
+Add stock card,Add stock card
 Add terminal,Add terminal
 Add these companies?,Add these companies?
 Add watcher,Add watcher
@@ -1066,6 +1067,7 @@ No product matches that code,No product matches that code
 No product matches this code,No product matches this code
 No receipts in this shift,No receipts in this shift
 No recent transactions found,No recent transactions found
+No stock card,No stock card
 No templates yet,No templates yet
 No terminal yet,No terminal yet
 No units of this product are registered in this warehouse,No units of this product are registered in this warehouse
@@ -1611,6 +1613,7 @@ Stock Token,Stock Token
 Stock Transfer,Stock Transfer
 Stock UOM,Stock UOM
 Stock Value,Stock Value
+Stock card,Stock card
 Stock changed during counting. Recount the affected products.,Stock changed during counting. Recount the affected products.
 Stock changed; recount,Stock changed; recount
 Stock count,Stock count
@@ -2054,6 +2057,7 @@ Vehicle,Vehicle
 Vehicles,Vehicles
 Video guides,Video guides
 View,View
+View details,View details
 View result,View result
 Viewed a collection,Viewed a collection
 Viewed a document,Viewed a document
@@ -2977,11 +2981,11 @@ guide.step.stock_adjust.day,Date
 guide.step.stock_adjust.department,Department
 guide.step.stock_adjust.file,Attachments
 guide.step.stock_adjust.minus,Decrease
-guide.step.stock_adjust.minus_photos,Product Image
+guide.step.stock_adjust.minus_photos,Stock card
 guide.step.stock_adjust.minus_units,Units
 guide.step.stock_adjust.note,Note
 guide.step.stock_adjust.plus,Increase
-guide.step.stock_adjust.plus_photos,Product Image
+guide.step.stock_adjust.plus_photos,Stock card
 guide.step.stock_adjust.plus_units,Units
 guide.step.stock_adjust.prices,Unit Price
 guide.step.stock_adjust.warehouse,Warehouse
@@ -3004,7 +3008,7 @@ guide.step.stock_in.day,Date
 guide.step.stock_in.department,Department
 guide.step.stock_in.file,Attachments
 guide.step.stock_in.note,Note
-guide.step.stock_in.photos,Product Image
+guide.step.stock_in.photos,Stock card
 guide.step.stock_in.prices,Unit Price
 guide.step.stock_in.purpose,Purpose
 guide.step.stock_in.rows,Product
@@ -3015,7 +3019,7 @@ guide.step.stock_out.day,Date
 guide.step.stock_out.department,Department
 guide.step.stock_out.file,Attachments
 guide.step.stock_out.note,Note
-guide.step.stock_out.photos,Product Image
+guide.step.stock_out.photos,Stock card
 guide.step.stock_out.purpose,Purpose
 guide.step.stock_out.rows,Product
 guide.step.stock_out.units,Units
@@ -3025,7 +3029,7 @@ guide.step.stock_transfer.day,Date
 guide.step.stock_transfer.department,Department
 guide.step.stock_transfer.file,Attachments
 guide.step.stock_transfer.note,Note
-guide.step.stock_transfer.photos,Product Image
+guide.step.stock_transfer.photos,Stock card
 guide.step.stock_transfer.rows,Product
 guide.step.stock_transfer.to_warehouse,To Warehouse
 guide.step.stock_transfer.units,Units
@@ -3322,6 +3326,10 @@ stock.board.only,Show only
 stock.board.shelf,Shelf
 stock.board.title,Stock count workbench
 stock.board.unfreezeColumn,Unfreeze column
+stock.card.add,Add stock card
+stock.card.detail,View details
+stock.card.none,No stock card
+stock.card.title,Stock card
 stock.cell.notSet,Not set
 stock.col.barcode,Barcode / QR code
 stock.col.category,Category
@@ -3430,7 +3438,6 @@ stock.countEntryVoid,Entries from a stock count cannot be voided alone
 stock.field.docNoAuto,Generated automatically
 stock.field.search,Search name or barcode
 stock.field.view,View
-stock.itemPhoto,Product Image
 stock.location.code,Location code
 stock.location.description,Description
 stock.location.fromStock,Add locations in stock

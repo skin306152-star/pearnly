@@ -1,17 +1,26 @@
-"""库存单明细行的「物料图片」（岳父 12-27）：每行最多一张，可不填；提交后换到这一行的商品上（`products.photos`）。
+"""库存单明细行的「库存卡」（岳父 12-27 提，01-01 定去向）：每行最多一张图，可不填；提交后更新这一行物料的库存卡（`products.stock_card`）。
 
-行上只记 File 名（``ERP Stock Entry Line.photo``）；文件挂在单据名下，``attached_to_field`` 标成行图，与整单附件分开：不占附件的名额、
+行上只记 File 名（``ERP Stock Entry Line.stock_card``）；接口收发的键仍是 ``photo``（页面、CC 两边）。同表的 ``photo`` 列是 12-27 的物料图片，
+已停用、留着不读写：旧版代码提交单据时拿它换物料图片，库存卡放进去的话，退回旧版会盖掉物料图片（01-01 实测）。文件挂在单据名下，
+``attached_to_field`` 标成行图，与整单附件分开：不占附件的名额、
 不进附件列表。看的权限、「已提交的删不掉」都跟着单据（`attachments.guard_file`）。
 """
 import frappe
 from frappe import _
 
 DOCTYPE = "ERP Stock Entry"
-FIELD = "photo"
+FIELD = "stock_card"
+KEY = "photo"
 
 
 def name_of(line) -> str:
-    return str(line.get(FIELD) or "").strip()
+    """接口交来的一行上的图。"""
+    return str(line.get(KEY) or "").strip()
+
+
+def saved(row) -> str:
+    """单据里存着的一行上的图。"""
+    return str(row.get(FIELD) or "").strip()
 
 
 def check(lines, entry=None) -> None:
@@ -36,12 +45,12 @@ def check(lines, entry=None) -> None:
         if not shown:
             heic.unreadable()
         if shown != name:
-            next(line for line in lines if name_of(line) == name)[FIELD] = shown
+            next(line for line in lines if name_of(line) == name)[KEY] = shown
 
 
 def bind(doc) -> None:
     """单据存好、过账之前：行上的图挂到单据名下；草稿里换掉、删掉的行图删除。"""
-    names = {name_of(row) for row in doc.lines if name_of(row)}
+    names = {saved(row) for row in doc.lines if saved(row)}
     have = set(frappe.get_all("File", filters={"attached_to_doctype": DOCTYPE, "attached_to_name": doc.name,  # bounded: 一张单的行图
                                                "attached_to_field": FIELD}, pluck="name", limit_page_length=0))
     for name in names - have:
@@ -53,11 +62,11 @@ def bind(doc) -> None:
 
 def urls(lines) -> dict:
     """行图的打开地址 ``{File 名: 地址}``。"""
-    names = [name_of(line) for line in lines if name_of(line)]
+    names = [saved(line) for line in lines if saved(line)]
     if not names:
         return {}
     return dict(frappe.get_all("File", filters={"name": ["in", names]}, fields=["name", "file_url"], as_list=True,  # bounded: 一张单的行图
                                limit_page_length=0))
 
 
-__all__ = ["DOCTYPE", "FIELD", "bind", "check", "name_of", "urls"]
+__all__ = ["DOCTYPE", "FIELD", "KEY", "bind", "check", "name_of", "saved", "urls"]

@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import erp_stock_item_photo as photo  # noqa: E402
+import erp_stock_line_card as photo  # noqa: E402
 from erp_lib import js_value  # noqa: E402
 
 TITLE = "ERP 库存单拍照时页面被回收，重载后填回，只出一张单"
@@ -87,7 +87,7 @@ def judge(params, results, camera_code=None):
 def verify(lab, manifest, params, camera_code=None):
     found = lab.python(manifest["site"], f"""
 rows = frappe.get_all("ERP Stock Entry", filters={{"reason": {params['tag'] + ' lost'!r}}}, fields=["name", "status"])
-print(json.dumps({{"rows": [[r.status, [[l.product, l.qty, bool(l.photo)] for l in frappe.get_all("ERP Stock Entry Line", filters={{"parent": r.name}}, fields=["product", "qty", "photo"], order_by="idx asc")]] for r in rows]}}))
+print(json.dumps({{"rows": [[r.status, [[l.product, l.qty, bool(l.stock_card)] for l in frappe.get_all("ERP Stock Entry Line", filters={{"parent": r.name}}, fields=["product", "qty", "stock_card"], order_by="idx asc")]] for r in rows]}}))
 """)
     # 同一次提交再来一遍、还带着已经挂上的附件（回应丢了，重载后再交）：认出是那一张，不说没有权限（12-28）
     again = lab.python(manifest["site"], f"""

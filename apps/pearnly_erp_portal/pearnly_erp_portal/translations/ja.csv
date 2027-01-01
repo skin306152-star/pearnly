@@ -88,6 +88,7 @@ Add note,メモを追加
 Add opening item,明細を追加
 Add photos,写真を追加
 Add row,明細を追加
+Add stock card,在庫カードを追加
 Add terminal,レジを追加
 Add these companies?,これらの会社を追加しますか？
 Add watcher,ウォッチャーを追加
@@ -1066,6 +1067,7 @@ No product matches that code,そのコードの商品が見つかりません
 No product matches this code,このコードに一致する商品がありません
 No receipts in this shift,このシフトのレシートはありません
 No recent transactions found,最近の取引はありません
+No stock card,在庫カードなし
 No templates yet,テンプレートはまだありません
 No terminal yet,レジはまだありません
 No units of this product are registered in this warehouse,この倉庫にこの商品の登録済み個体はありません
@@ -1611,6 +1613,7 @@ Stock Token,在庫トークン
 Stock Transfer,倉庫間移動
 Stock UOM,在庫単位
 Stock Value,在庫金額
+Stock card,在庫カード
 Stock changed during counting. Recount the affected products.,棚卸中に在庫が変動しました。対象商品を再棚卸してください。
 Stock changed; recount,在庫変動・再棚卸
 Stock count,棚卸
@@ -2054,6 +2057,7 @@ Vehicle,車両
 Vehicles,自動車
 Video guides,動画ガイド
 View,表示
+View details,詳細を表示
 View result,結果を見る
 Viewed a collection,入金を確認しました
 Viewed a document,書類を確認しました
@@ -2977,11 +2981,11 @@ guide.step.stock_adjust.day,日付
 guide.step.stock_adjust.department,部門
 guide.step.stock_adjust.file,添付ファイル
 guide.step.stock_adjust.minus,減少
-guide.step.stock_adjust.minus_photos,商品画像
+guide.step.stock_adjust.minus_photos,在庫カード
 guide.step.stock_adjust.minus_units,個体
 guide.step.stock_adjust.note,備考
 guide.step.stock_adjust.plus,増加
-guide.step.stock_adjust.plus_photos,商品画像
+guide.step.stock_adjust.plus_photos,在庫カード
 guide.step.stock_adjust.plus_units,個体
 guide.step.stock_adjust.prices,単価
 guide.step.stock_adjust.warehouse,倉庫
@@ -3004,7 +3008,7 @@ guide.step.stock_in.day,日付
 guide.step.stock_in.department,部門
 guide.step.stock_in.file,添付ファイル
 guide.step.stock_in.note,備考
-guide.step.stock_in.photos,商品画像
+guide.step.stock_in.photos,在庫カード
 guide.step.stock_in.prices,単価
 guide.step.stock_in.purpose,用途
 guide.step.stock_in.rows,商品
@@ -3015,7 +3019,7 @@ guide.step.stock_out.day,日付
 guide.step.stock_out.department,部門
 guide.step.stock_out.file,添付ファイル
 guide.step.stock_out.note,備考
-guide.step.stock_out.photos,商品画像
+guide.step.stock_out.photos,在庫カード
 guide.step.stock_out.purpose,用途
 guide.step.stock_out.rows,商品
 guide.step.stock_out.units,個体
@@ -3025,7 +3029,7 @@ guide.step.stock_transfer.day,日付
 guide.step.stock_transfer.department,部門
 guide.step.stock_transfer.file,添付ファイル
 guide.step.stock_transfer.note,備考
-guide.step.stock_transfer.photos,商品画像
+guide.step.stock_transfer.photos,在庫カード
 guide.step.stock_transfer.rows,商品
 guide.step.stock_transfer.to_warehouse,移動先倉庫
 guide.step.stock_transfer.units,個体
@@ -3322,6 +3326,10 @@ stock.board.only,表示のみ
 stock.board.shelf,棚番
 stock.board.title,棚卸作業台
 stock.board.unfreezeColumn,列の固定を解除
+stock.card.add,在庫カードを追加
+stock.card.detail,詳細を表示
+stock.card.none,在庫カードなし
+stock.card.title,在庫カード
 stock.cell.notSet,未設定
 stock.col.barcode,バーコード / QRコード
 stock.col.category,カテゴリ
@@ -3430,7 +3438,6 @@ stock.countEntryVoid,この入出庫は棚卸から作られたため、単独�
 stock.field.docNoAuto,自動生成
 stock.field.search,名前・バーコードで検索
 stock.field.view,表示
-stock.itemPhoto,商品画像
 stock.location.code,ロケーションコード
 stock.location.description,説明
 stock.location.fromStock,在庫のあるロケーションを追加

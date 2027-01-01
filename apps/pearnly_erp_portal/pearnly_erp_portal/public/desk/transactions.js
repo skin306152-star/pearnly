@@ -750,7 +750,7 @@
 		// `to_warehouse`：调拨单（多仓闭环 P2）——单头一出一进（同 Express 原生 RL），行上不放仓，行的仓就是单头调出仓。
 		// `adjust`：物料调整单（岳父 11-06）——数量可正可负；增加的行单价默认带这一行的仓现在的均价（人可以改，改过的记
 		// `unit_cost_manual`，写 Express 只带这种），减少的行单价那一格只读（按出货时均价出）
-		// `photo`：每行一格「物料图片」（岳父 12-27，提交后换到这一行的商品上），值是上传方向（`stock_in`…），不给就不出；按台管理的
+		// `photo`：每行一格「库存卡」（提交后更新这一行物料的库存卡，岳父 01-01），值是上传方向（`stock_in`…），不给就不出；按台管理的
 		// 商品是车型、机型，不出这一格
 		lines_editor(t, { cost = false, locked_price = false, adjust = false, data = [], warehouse, to_warehouse,
 			single = false, on_place, photo = "", on_photo_open } = {}) {
@@ -798,10 +798,6 @@
 						onchange: () => { if (adjust && line.ready) void default_cost(line); on_place?.(); } },
 					// 说明挪到仓库下面（11-19 去掉仓位后中栏只剩一格），三栏长度接近
 					{ fieldtype: "Data", fieldname: "description", label: t("trade.description") },
-					// 物料图片放中栏空着的那一格，不挨着整行的「删除」
-					...(photo ? [{ fieldtype: "Attach Image", fieldname: "photo_view", label: __("stock.itemPhoto"),
-						hidden: line.tracked ? 1 : 0,
-						onchange: () => { if (line.ready && line.photo && !line.form.get_value("photo_view")) set_photo(line, null); } }] : []),
 					{ fieldtype: "Column Break" },
 					{ fieldtype: "Float", fieldname: "qty", label: t("trade.qty"), reqd: 1, default: 1,
 						precision: 3, formatter: value => p.number(value), onchange: () => (adjust ? lock_price(line) : null) },
@@ -814,6 +810,10 @@
 						formatter: value => p.money(value),
 						onchange: () => { if (adjust && line.ready && !line.pricing) line.manual = 1; } },
 					{ fieldtype: "Data", fieldname: "currency", default: "THB", hidden: 1 },
+					// 库存卡单独一段，放在这一行所有要填的格子之后（用户 01-01：手机上插在中间，把要紧的几格隔开了）
+					...(photo ? [{ fieldtype: "Section Break" }, { fieldtype: "Attach Image", fieldname: "photo_view", label: __("stock.card.title"),
+						hidden: line.tracked ? 1 : 0,
+						onchange: () => { if (line.ready && line.photo && !line.form.get_value("photo_view")) set_photo(line, null); } }] : []),
 					{ fieldtype: "Section Break" },
 					{ fieldtype: "Button", fieldname: "remove", label: __("Delete"),
 						click: () => drop(line) },

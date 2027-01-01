@@ -232,12 +232,13 @@
 		if (control.value) control.set_input(control.value);
 	};
 
-	// 物料图片长边：收银台一页会同时加载几十张，比单据附件（2400，识别要用）小
+	// 库存卡照片长边：库存页一页会同时加载几十张，比单据附件（2400，识别要用）小
 	const ITEM_PHOTO_EDGE = 1024;
-	/** 库存单明细行的「物料图片」（岳父 12-27）：原生图片格换成按原件层传（同整单附件），只收一张图，先缩小；`on_pick(File)`。
+	/** 库存单明细行的「库存卡」（岳父 12-27 提、01-01 定去向）：原生图片格换成按原件层传（同整单附件），只收一张图，先缩小；`on_pick(File)`。
 	 *  `on_open(上传框)`：框打开时叫一次（`p.photo_draft` 在这时存单）。 */
 	p.item_photo = (control, direction, on_pick, on_open) => {
 		p.photo_thumb(control);
+		control.$input?.text(__("stock.card.add"));
 		control.on_attach_click = () => {
 			const on_success = file => {
 				if (!file?.name) return;
@@ -258,5 +259,15 @@
 				}
 			});
 		};
+	};
+
+	/** 物料弹窗里的「库存卡」（库存单明细行上附的同步来，只读，用户 01-01）：点开看大图；没有就写无库存卡。 */
+	p.stock_card_view = (host, url) => {
+		host.addClass("form-group").empty();
+		$("<label class='control-label'>").text(__("stock.card.title")).appendTo(host);
+		const body = $("<div>").appendTo(host);
+		if (!url) { body.addClass("text-muted").text(__("stock.card.none")); return; }
+		$("<a class='pearnly-count-photo' target='_blank' rel='noopener'>").attr("href", url).append(p.photo(url)).appendTo(body)
+			.on("click", event => { event.preventDefault(); void p.photo_view(url); });
 	};
 })();

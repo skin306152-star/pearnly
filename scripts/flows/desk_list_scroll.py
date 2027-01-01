@@ -77,7 +77,7 @@ def steps(params, camera_code=None):
         {"name": "打开", "shot": True, "file": "1-open", "js": LIB + "await wait_head(); return state();"},
         {"name": "滑到最右", "shot": True, "file": "2-scrolled", "js": LIB + "await wait_head(); await to_end(); return state();"},
         # 选择列：取消第 2 列显示、勾第 3 列冻结 → 保存 → 列表即时按此画
-        {"name": "选择列", "shot": True, "file": "3-chosen", "js": LIB + "await wait_head(); await to_start(); const f=cols().map(c=>c.dataset.fieldname); if(f.length<3) return {error:'too few columns', f};"
+        {"name": "选择列", "shot": True, "file": "3-chosen", "js": LIB + "await wait_head(); await to_start(); const f=cols().map(c=>c.dataset.fieldname); if(f.length<3) return {error:'too few columns', f}; window.__default_columns=f;"
          "const d=await open_dialog(); if(!d) return {error:'no menu item'};"
          "const name_locked=!!check(d,'shown',f[0])?.disabled&&!!check(d,'shown',f[0])?.checked;"
          "tick(d,'shown',f[1],false); await new Promise(r=>setTimeout(r,200));"
@@ -96,14 +96,14 @@ def steps(params, camera_code=None):
          "frappe.set_route('pearnly-home'); for(let k=0;k<80&&frappe.get_route()[0]!=='pearnly-home';k++) await new Promise(r=>setTimeout(r,250));"
          "await new Promise(r=>setTimeout(r,800)); frappe.set_route(here); for(let k=0;k<80&&frappe.get_route_str()!==here;k++) await new Promise(r=>setTimeout(r,250));"
          "await new Promise(r=>setTimeout(r,1200)); await wait_head(); return state();"},
-        # 恢复默认：全部显示、只冻结名称
+        # 恢复默认：打开时显示的那几列都显示（默认不显示的列照旧不勾，01-01 库存页的两张图）、只冻结名称
         {"name": "恢复默认", "js": LIB + "await wait_head(); const d=await open_dialog(); if(!d) return {error:'no menu item'};"
          "const all=[...d.querySelectorAll('[data-fieldname=\"shown\"] input[type=checkbox]')].map(e=>e.dataset.unit);"
-         "for(const n of all) tick(d,'shown',n,true); for(const n of all.slice(1)) tick(d,'frozen',n,false); tick(d,'frozen',all[0],true);"
+         "const keep=window.__default_columns||all; for(const n of all) tick(d,'shown',n,keep.includes(n)); for(const n of all.slice(1)) tick(d,'frozen',n,false); tick(d,'frozen',all[0],true);"
          "const ticked={shown:[...d.querySelectorAll('[data-fieldname=\"shown\"] input[type=checkbox]')].filter(e=>e.checked).map(e=>e.dataset.unit),"
          " frozen:[...d.querySelectorAll('[data-fieldname=\"frozen\"] input[type=checkbox]')].filter(e=>e.checked).map(e=>e.dataset.unit)};"
-         "await save(d); for(let k=0;k<40&&cols().length<all.length;k++) await new Promise(r=>setTimeout(r,250)); await idle(); await new Promise(r=>setTimeout(r,400));"
-         "return {...state(), all, ticked};"},
+         "await save(d); for(let k=0;k<40&&cols().length!==keep.length;k++) await new Promise(r=>setTimeout(r,250)); await idle(); await new Promise(r=>setTimeout(r,400));"
+         "return {...state(), all, keep, ticked};"},
     ]
 
 
@@ -147,7 +147,7 @@ def judge(params, results, camera_code=None):
                               and all(widths.get(first, 0) + widths.get(n, 0) > room - 2 for n in chosen.get("greyed") if n in widths)))},
         {"case": "换个页面再回来，选的列与冻结还记得", "seen": {"fields": back.get("fields"), "frozen": back.get("frozen")},
          "ok": bool(hid) and hid not in (back.get("fields") or []) and set(back.get("frozen") or []) == expect},
-        {"case": "再开对话框全部显示、只冻结名称", "seen": {k: reset.get(k) for k in ("fields", "frozen", "all", "ticked", "error")},
+        {"case": "再开对话框恢复打开时的那几列、只冻结名称", "seen": {k: reset.get(k) for k in ("fields", "frozen", "all", "ticked", "error")},
          "ok": reset.get("fields") == fields and reset.get("frozen") == [first]},
     ]
 

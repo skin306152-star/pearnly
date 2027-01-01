@@ -12,7 +12,7 @@
 - 调拨：仓 01 → 仓 02，2 件；
 - 物料调整：仓 02 增加 1 件（单价 5）、仓 01 减少 1 件。
 库里：四张 ERP Stock Entry 都已提交（备注带本次标记），方向、行上的仓、数量、单价、用途与卡上答的一样；同意键 ``cc:guide:<运行>:<版本>``；
-入库那张挂着一个附件；入库、调整的行各选一张「物料图片」（岳父 12-27），提交后换到那件物料上。cleanup 作废这四张（冲回库存）、撤掉没写的写账任务、删对话。
+入库那张挂着一个附件；入库、调整的行各选一张「库存卡」，提交后更新那件物料的库存卡。cleanup 作废这四张（冲回库存）、撤掉没写的写账任务、删对话。
 """
 from __future__ import annotations
 
@@ -66,7 +66,7 @@ def plans(params) -> dict:
 
 # 一页一题点到卡离开问题页。单选按码点；金额多选：搜物料名 → 勾码那一行（复选框 id 以「-码」结尾）→ 填数量（不在这一页就点「显示更多」）；
 # 文字填值；交文件按文件名勾；没给的：可跳过的跳过，子题 / 单选照推荐或第一项
-# 物料图片那一题：逐行点「添加文件」，选一张当场画的图（1600×1200，每行一个颜色），等这一行出文件名
+# 库存卡那一题：逐行点「添加文件」，选一张当场画的图（1600×1200，每行一个颜色），等这一行出文件名
 PHOTOS = (
     "const paint=color=>new Promise(done=>{const c=document.createElement('canvas'); c.width=1600; c.height=1200; const x=c.getContext('2d'); x.fillStyle=color; x.fillRect(0,0,1600,1200); c.toBlob(done,'image/png');});"
     "const addPhotos=async(qn,w)=>{const did=[]; for(const [key,color] of Object.entries(w)){"
@@ -111,7 +111,7 @@ def _walk(params, business):
     return {"name": BUSINESSES[business], "shot": True, "file": f"1-{business}", "js": JS + PAGES +
             f"const WANT={want}; const LATER={later}; "
             "const first=await pages(WANT); const stage1=card()?.dataset.stage||''; let back=null, again=[];"
-            # 单价同网页带出、进「已定」；物料图片可不答，物料答完直接进复核、列着空的一行：都在复核里点那一行回去答
+            # 单价同网页带出、进「已定」；库存卡可不答，物料答完直接进复核、列着空的一行：都在复核里点那一行回去答
             # （单价改成计划的价，这一下就是「可改」的证据）。回去那张卡上连着出的一起答，答过的不再点
             "for(const key of Object.keys(LATER)){ if([...first,...again].some(p=>p.key===key)) continue;"
             " const b=card()?.querySelector(`[data-slot=\"cc-guide-back\"][data-step=\"${key}\"]`); if(key==='prices') back=!!b;"
@@ -159,7 +159,7 @@ rows = frappe.get_all("ERP Stock Entry", filters={{"reason": ["like", "flow {par
                       fields=["name", "direction", "status", "warehouse", "to_warehouse", "purpose", "reason", "dedupe_key"],
                       order_by="creation asc", limit_page_length=10)
 for row in rows:
-    row["lines"] = frappe.get_all("ERP Stock Entry Line", filters={{"parent": row["name"]}}, fields=["product", "qty", "warehouse", "unit_cost", "photo"],
+    row["lines"] = frappe.get_all("ERP Stock Entry Line", filters={{"parent": row["name"]}}, fields=["product", "qty", "warehouse", "unit_cost", "stock_card as photo"],
                                   order_by="idx asc", limit_page_length=20)
     row["files"] = len(frappe.get_all("File", filters={{"attached_to_doctype": "ERP Stock Entry", "attached_to_name": row["name"],
                                       "attached_to_field": ["is", "not set"]}}, pluck="name", limit_page_length=20))
@@ -177,10 +177,10 @@ want = next((line["hash"] for row in rows[::-1] if row["direction"] == "adjust" 
 end, now = time.time() + 20, None
 while time.time() < end and (now is None or now != want):
     frappe.db.commit()
-    url = frappe.db.get_value("ERP Product", {params['product']!r}, "image_url")
+    url = frappe.db.get_value("ERP Product", {params['product']!r}, "stock_card")
     now = frappe.db.get_value("File", {{"attached_to_doctype": "ERP Product", "attached_to_name": {params['product']!r}, "file_url": url or "-"}}, "content_hash")
     time.sleep(0.5)
-print(json.dumps({{"rows": rows, "item_photo": [now, want]}}, default=str))
+print(json.dumps({{"rows": rows, "stock_card": [now, want]}}, default=str))
 """)
 
 
@@ -212,13 +212,13 @@ def verify(lab, manifest, params, camera_code=None):
          and lines("transfer") == [(product, 2.0, wh1)]},
         {"case": "物料调整：按行选仓（仓 02 增加 1 件单价 5、仓 01 减少 1 件）", "seen": entry_adjust,
          "ok": lines("adjust") == [(product, 1.0, wh2), (product, -1.0, wh1)] and cost("adjust") == 5.0},
-        {"case": "物料图片：入库一行、调整两行各带自己的图（缩到长边 1024），出库、调拨没答的不带；提交后换到这件物料上，取调整最后一行",
-         "seen": {"rows": found.get("rows"), "item_photo": found.get("item_photo")},
+        {"case": "库存卡：入库一行、调整两行各带自己的图（缩到长边 1024），出库、调拨没答的不带；提交后更新这件物料的库存卡，取调整最后一行",
+         "seen": {"rows": found.get("rows"), "stock_card": found.get("stock_card")},
          "ok": [[bool(line.get("photo")) for line in (rows.get(key) or {}).get("lines") or []] for key in ("in", "out", "transfer", "adjust")]
          == [[True], [False], [False], [True, True]]
          and all(line["shown"][0] == [1024, 768] for row in rows.values() for line in row["lines"] if line.get("photo"))
          and len({line["hash"] for row in rows.values() for line in row["lines"] if line.get("photo")}) == 3
-         and bool(found["item_photo"][1]) and found["item_photo"][0] == found["item_photo"][1]},
+         and bool(found["stock_card"][1]) and found["stock_card"][0] == found["stock_card"][1]},
         *_closure(lab, manifest, params, rows),
     ]
 

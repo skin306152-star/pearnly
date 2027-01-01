@@ -88,7 +88,9 @@ const HEADER='__pearnly_header__';
 const pick=async(freeze,most=9,header=false)=>{const m=menu_item(); if(!m) return {error:'no menu item'}; m.click();
   for(let k=0;k<40&&!document.querySelector('.modal.show [data-fieldname="frozen"]');k++) await pause(250); await pause(500);
   const d=document.querySelector('.modal.show'); const boxes=g=>[...d.querySelectorAll(`[data-fieldname="${g}"] input[type=checkbox]`)];
-  const names=boxes('frozen').map(e=>e.dataset.unit).filter(n=>n!==HEADER); const has_header=boxes('frozen').some(e=>e.dataset.unit===HEADER);
+  // 只在此刻显示的列里挑：默认不显示的列（库存页的两张图，01-01）没勾显示，冻结项本来就勾不上
+  const on_show=new Set(boxes('shown').filter(e=>e.checked).map(e=>e.dataset.unit));
+  const names=boxes('frozen').map(e=>e.dataset.unit).filter(n=>n!==HEADER&&on_show.has(n)); const has_header=boxes('frozen').some(e=>e.dataset.unit===HEADER);
   const set=(el,on)=>{if(el&&el.checked!==on){el.checked=on; $(el).trigger('change');}};
   for(const el of boxes('frozen')) set(el,false); await pause(200);
   const want=freeze(names); const got=[];

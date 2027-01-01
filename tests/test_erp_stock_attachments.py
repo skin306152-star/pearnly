@@ -50,7 +50,7 @@ class Attachments(unittest.TestCase):
             rows = [types.SimpleNamespace(name=n, file_name=n, creation=n, **r) for n, r in self.files.items()
                     if r.get("attached_to_doctype") == filters["attached_to_doctype"]
                     and r.get("attached_to_name") == filters["attached_to_name"]
-                    and r.get("attached_to_field") != "photo"]   # 行图另算（`or_filters`，岳父 12-27）
+                    and r.get("attached_to_field") != "stock_card"]   # 行图另算（`or_filters`，岳父 12-27）
             return rows
 
         self.patches = [mock.patch.object(A.documents, "_get", lambda name: self.entry),
@@ -104,7 +104,7 @@ class Attachments(unittest.TestCase):
 
     def test_an_item_image_of_a_line_is_not_an_attachment(self):
         self.upload("P1", attached="STE-1")
-        self.files["P1"]["attached_to_field"] = "photo"
+        self.files["P1"]["attached_to_field"] = "stock_card"
         self.assertEqual(A.files("STE-1"), [])
         with self.assertRaises(Exception):
             A.check(["P1"], self.entry)   # 行图不能再当附件挂一遍

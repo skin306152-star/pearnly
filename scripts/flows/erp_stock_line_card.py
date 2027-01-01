@@ -1,13 +1,12 @@
-"""流程用例：ERP 库存单明细行的「物料图片」（岳父 12-27）：四种单据逐行附图，提交后换到那一行的商品上。
+"""流程用例：ERP 库存单明细行的「库存卡」（岳父、用户 2027-01-01）：四种单据逐行附图，提交后更新那一行物料的库存卡。
 
 页面（库存岗位，真后台任务）：
-- 入库弹窗两行，只给第一行附图（页面上选一张 1600×1200 的图，传上去缩到长边 1024）→ 提交：第一件换图，第二件不动；
-- 出库弹窗附图后点「全屏编辑」搬到整页再提交（图跟着走）；调拨弹窗一行带图；物料调整增加、减少两行各带一张，各自对上；
-- 已提交的单点开看得到这一行的图。
-库里与服务端（同一套正式接口）：同一商品两行带图取最后一行；重跑、旧任务晚到不改；单据提交后有人在商品页换过图不盖；只留最近 5 张旧图、
-单据自己的图都还在；作废不退回；更新失败单据照常、再跑就换上；草稿不更新、换掉的草稿图删除；别人的、重复的、不是图片的挂不上；行图不占
-附件名额；没有商品资料权限的人只换得了图；改动记录写明是谁、哪张单；只有收银权限的人打得开商品图、打不开单据的图；商品页换图不把单据的图
-挪走；按台管理的商品跳过。
+- 入库弹窗两行，只给第一行附（页面上选一张 1600×1200 的图，传上去缩到长边 1024，清掉再传一张）→ 提交：第一件更新，第二件不动；
+- 出库弹窗附图后点「全屏编辑」搬到整页再提交（图跟着走）；调拨一行带图；物料调整增加、减少两行各带一张，各归各位；
+- 已提交的单点开看得到这一行的图；库存页网格右格是它、只能看、点开看大图；「…」里的「选择列」两种视图都能用、记得住。
+库里与服务端：同一物料两行带图取最后一行；重跑、旧任务晚到不改；只留最近 5 张旧图、单据自己的图都还在；作废不退回；更新失败单据照常、
+再跑就更新；草稿不更新、换掉的草稿图删除；别人的、重复的、不是图片的挂不上；行图不占附件名额；整单附件、物料接口都改不了库存卡，物料图片
+不跟着变；没有商品资料权限的人只更新得了这一格；改动记录写明是谁、哪张单；只有收银权限的人打得开库存卡、打不开单据的图；按台管理的物料跳过。
 """
 from __future__ import annotations
 
@@ -19,7 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from erp_lib import JS, LINES, codes, js_value, warehouses  # noqa: E402
 
-TITLE = "ERP 库存单逐行附物料图片：四种单据提交后换到商品上、旧图留 5 张、权限与失败"
+TITLE = "ERP 库存单逐行附库存卡：四种单据提交后各归各位、库存页网格与选择列、旧图留 5 张、权限与失败"
 USER = "stock@erp.regression"
 
 # 选图：画一张有本次颜色的 PNG（1600×1200），放进官方上传框的文件格，点它的主按钮；等这一行出缩略图
@@ -46,6 +45,16 @@ const submit=async d=>{d.get_primary_btn().click();const ok=await until(()=>!d.$
 """
 
 
+# 从页头「…」菜单点「选择列」（人看得见才点得到），勾完保存
+PICK = """
+const mine=b=>['image_url','stock_card'].includes(b.dataset.unit);
+const choose=async act=>{const group=all('.page-head .menu-btn-group')[0]; if(!group) return 'no menu'; group.querySelector('button').click(); await sleep(400);
+  const item=[...group.querySelectorAll('.dropdown-item')].find(e=>vis(e)&&e.textContent.includes(__('Select Columns'))); if(!item) return 'no item'; item.click();
+  const d=await until(()=>window.cur_dialog&&cur_dialog.display&&cur_dialog.fields_dict.shown&&cur_dialog,8000); if(!d) return 'no dialog'; await sleep(400);
+  act([...d.fields_dict.shown.$wrapper.find(':checkbox')]); await sleep(300); d.get_primary_btn().click(); await until(()=>!vis(d.$wrapper[0]),8000); await idle(); await sleep(500); return 'ok';};
+"""
+
+
 def prepare(lab, manifest):
     company = manifest.get("company") or manifest["companies"][0]
     lab.set_fields(manifest["site"], "ERP Company", company, {"express_enabled": 0})
@@ -53,7 +62,7 @@ def prepare(lab, manifest):
     found = codes(manifest)
     a, b = found["by_code"], found["by_barcode"]
     places = [row["name"] for row in warehouses(manifest)]
-    tag = "flow-photo-" + uuid.uuid4().hex[:8]
+    tag = "flow-card-" + uuid.uuid4().hex[:8]
     out = lab.python(manifest["site"], f"""
 from pearnly_erp_portal.access import menu
 from pearnly_erp_portal.inventory import warehouses
@@ -69,10 +78,10 @@ places = {places!r}
 if len(places) < 2:
     places.append(warehouses.create_warehouse(warehouse_name={tag!r}, company={company!r})["name"])
 names = {{item: frappe.db.get_value("ERP Product", item, "product_name") for item in ({a['product']!r}, {b['product']!r})}}
-# 这两件从没有图开始（上一遍留下的旧图一起清掉，只删这两件商品名下的图）
+# 这两件从没有库存卡开始（上一遍留下的一起清掉，只删这两件名下的库存卡）
 for item in names:
-    frappe.db.set_value("ERP Product", item, "image_url", None, update_modified=False)
-    for file in frappe.get_all("File", filters={{"attached_to_doctype": "ERP Product", "attached_to_name": item}}, pluck="name"):
+    frappe.db.set_value("ERP Product", item, "stock_card", None, update_modified=False)
+    for file in frappe.get_all("File", filters={{"attached_to_doctype": "ERP Product", "attached_to_name": item, "attached_to_field": "stock_card"}}, pluck="name"):
         frappe.delete_doc("File", file, ignore_permissions=True, force=True)
 frappe.db.commit()
 print(json.dumps({{"places": places[:2], "names": names}}))
@@ -92,7 +101,7 @@ def steps(params, camera_code=None):
     return [
         _step("入库", "pearnly-stock-in", f"""
 await d.set_value('reason', '{tag} in'); const l=entryLines(d)[0]; out.a=await fill(l,{sa},{ja},20,{wh}); await l.set_value('unit_cost',10);
-out.label=l.fields_dict.photo_view.$wrapper.find('.control-label').text().trim(); out.first=await attach(l,'#111111','{tag}-OLD');
+out.order=[...d.$wrapper[0].querySelectorAll('.pearnly-line-editor .frappe-control[data-fieldname]')].filter(vis).map(e=>e.dataset.fieldname); out.label=l.fields_dict.photo_view.$wrapper.find('.control-label').text().trim(); out.first=await attach(l,'#111111','{tag}-OLD');
 l.fields_dict.photo_view.$wrapper.find('[data-action="clear_attachment"]')[0].click(); await until(()=>window.cur_dialog&&cur_dialog!==d&&vis(cur_dialog.$wrapper[0]),8000); await sleep(500); const ask=cur_dialog; ask.get_primary_btn().click(); await until(()=>!vis(ask.$wrapper[0]),8000);
 out.cleared=!!await until(()=>!l.get_value('photo_view')&&vis(l.fields_dict.photo_view.$wrapper.find('.btn-attach')[0]),10000); await sleep(600); await idle();
 out.photo=await attach(l,'#c0392b','IN'); out.path=l.fields_dict.photo_view.$wrapper.find('.attached-file-link').text().trim();
@@ -118,16 +127,34 @@ if(!rows.length) return {{error:'entry not listed'}}; await frappe.pearnly.stock
 const d=await until(()=>window.cur_dialog&&vis(cur_dialog.$wrapper[0])&&cur_dialog.fields_dict.line_photos&&cur_dialog,15000); if(!d) return {{error:'no photos'}};
 const shown=()=>d.fields_dict.line_photos.$wrapper.find('img').toArray(); await until(()=>shown().length===2&&shown().every(i=>i.naturalWidth),20000);
 return {{photos: shown().map(i=>i.naturalWidth), names: d.fields_dict.line_photos.$wrapper.find('span').toArray().map(e=>e.textContent)}};"""},
+        {"name": "库存页网格", "shot": True, "js": JS + f"""
+frappe.set_route('pearnly-inventory'); const view=()=>all('.pearnly-view-switch [data-view=grid]')[0]; await until(()=>pageOf('pearnly-inventory')&&view(),25000); await idle(); await sleep(3000);
+await cur_page.page.page.fields_dict.search.set_value({js_value(params['names'][a['product']])}); await sleep(900); await idle(); if(!view().classList.contains('active')) view().click(); await idle();
+const cards=all('.pearnly-card'); const c=cards[0]; if(!c) return {{error:'no card'}}; const slots=[...c.querySelector('.pearnly-card-photos').children]; const img=await until(()=>{{const i=slots[1].querySelector('img');return i&&i.naturalWidth&&i;}},15000);
+const out={{slots:slots.length,width:img&&img.naturalWidth,src:img&&img.getAttribute('src'),buttons:c.querySelectorAll('.btn, .btn-attach').length}}; slots[1].click(); out.big=!!await until(()=>document.querySelector('.pswp--open .pswp__img'),15000);
+window.dispatchEvent(new KeyboardEvent('keydown',{{key:'Escape',bubbles:true}})); out.shut=!!await until(()=>!document.querySelector('.pswp--open'),5000); all('.pearnly-view-switch [data-view=list]')[0].click(); await idle(); out.thumbs=all('.pearnly-thumb').length; return out;"""},
+        {"name": "选择列", "shot": True, "js": JS + PICK + """
+const out={}, view=async v=>{all('.pearnly-view-switch [data-view='+v+']')[0].click(); await idle(); await sleep(400);}, text=()=>all('.pearnly-card')[0].innerText, bar=__('stock.col.warehouse');
+await view('grid'); out.at_first=text().includes(bar); out.grid_menu=await choose(boxes=>{out.grid_has=boxes.map(b=>b.dataset.unit); boxes.find(b=>b.dataset.unit==='warehouse_name').click();}); out.hidden=!text().includes(bar);
+await choose(boxes=>boxes.find(b=>b.dataset.unit==='warehouse_name').click()); out.back=text().includes(bar);
+await view('list'); out.before=all('.pearnly-thumb').length; out.list_menu=await choose(boxes=>{out.was=boxes.filter(b=>mine(b)).map(b=>b.checked); for(const b of boxes) if(mine(b)&&!b.checked) b.click();});
+const rows=all('.list-row-container'), at=r=>[...r.querySelectorAll('[data-fieldname]')].filter(vis).map(e=>Math.round(e.getBoundingClientRect().left));
+out.head=[...rows[0].querySelectorAll('[data-fieldname]')].map(e=>e.dataset.fieldname); out.aligned=JSON.stringify(at(rows[0]))===JSON.stringify(at(rows[1])); out.thumbs=all('.pearnly-thumb').length; return out;"""},
+        {"name": "重新打开", "wait_ms": 6000, "js": "await new Promise(r=>setTimeout(r,2500)); setTimeout(()=>location.reload(),0); return true;"},
+        {"name": "还记得", "js": JS + PICK + """
+await until(()=>pageOf('pearnly-inventory')&&all('.list-row-container').length>1,25000); await idle(); const out={head:[...all('.list-row-container')[0].querySelectorAll('[data-fieldname]')].map(e=>e.dataset.fieldname)};
+await choose(boxes=>{out.checked=boxes.filter(mine).map(b=>b.checked); for(const b of boxes) if(mine(b)) b.click();}); out.off=all('.pearnly-thumb').length; return out;"""},
     ]
 
 
 def judge(params, results, camera_code=None):
     by = {row.get("step"): row.get("value") or {} for row in results}
-    into, out, move, adjust, seen = (by.get(name) or {} for name in ("入库", "出库整页", "调拨", "物料调整", "点开已提交的单"))
+    into, out, move, adjust, seen, grid, cols, kept = (by.get(name) or {} for name in ("入库", "出库整页", "调拨", "物料调整", "点开已提交的单", "库存页网格", "选择列", "还记得"))
     return [
         {"case": "入库：第一行附图（缩到长边 1024、显示缩略图不显示地址）、第二行不附，提交成功；行图不进附件列表", "seen": into,
          "ok": into.get("photo") == "1024x768" and into.get("first") == "1024x768" and into.get("cleared") is True and into.get("path") == "" and bool(into.get("label")) and "." not in into["label"] and (by.get("提交入库") or {}).get("submitted") is True
          and into.get("a") is True and into.get("b") is True and into.get("listed") == ""},
+        {"case": "库存卡排在这一行所有要填的格子之后、「删除」之前（用户 01-01）", "seen": into.get("order"), "ok": (into.get("order") or [])[-3:] == ["unit_cost", "photo_view", "remove"]},
         {"case": "出库：弹窗里附的图跟着搬到整页，提交成功", "seen": out,
          "ok": out.get("photo") == "1024x768" and out.get("carried") is True and out.get("submitted") is True},
         {"case": "调拨：一行带图提交成功", "seen": move, "ok": move.get("photo") == "1024x768" and move.get("submitted") is True},
@@ -135,6 +162,13 @@ def judge(params, results, camera_code=None):
          "ok": (adjust.get("photo"), adjust.get("photo_b")) == ("1024x768", "1024x768") and adjust.get("submitted") is True},
         {"case": "已提交的单点开看得到各行的图和是哪件", "seen": seen,
          "ok": seen.get("photos") == [1024, 1024] and seen.get("names") == [params["names"][params["a"]["product"]], params["names"][params["b"]["product"]]]},
+        {"case": "库存页网格右格是库存卡，点开看大图，格上没有按钮；回列表默认没有图片列", "seen": grid,
+         "ok": grid.get("slots") == 2 and grid.get("width") == 1024 and grid.get("buttons") == 0 and grid.get("big") and grid.get("shut") and grid.get("thumbs") == 0},
+        {"case": "「…」里两种视图都有「选择列」；网格里勾掉仓库卡片就不出、勾回来又有；列表里物料图片、库存卡默认不勾，勾上后出小图、列对齐", "seen": cols,
+         "ok": (cols.get("grid_menu"), cols.get("list_menu")) == ("ok", "ok") and cols.get("at_first") and cols.get("hidden") and cols.get("back") and not {"image_url", "stock_card"} & set(cols.get("grid_has") or ["image_url"])
+         and cols.get("was") == [False, False] and cols.get("before") == 0 and (cols.get("head") or [])[1:3] == ["image_url", "stock_card"] and cols.get("aligned") and cols.get("thumbs", 0) >= 1},
+        {"case": "重新打开还记得勾上的两列；取消后不再出", "seen": kept,
+         "ok": (kept.get("head") or [])[1:3] == ["image_url", "stock_card"] and kept.get("checked") == [True, True] and kept.get("off") == 0},
     ]
 
 
@@ -146,7 +180,7 @@ from frappe.core.doctype.file.utils import find_file_by_url
 from pearnly_core.originals import registered
 from pearnly_erp_portal.inventory import api, attachments, documents, serials
 from pearnly_erp_portal.masters import company as companies
-from pearnly_erp_portal.products import photos, service as products
+from pearnly_erp_portal.products import service as products, stock_card as cards
 STOCK, ADMIN = "stock@erp.regression", "admin@erp.regression"
 A, B, WH, TAG = {a!r}, {b!r}, {wh!r}, {tag!r}
 def photo(user=STOCK, name="p.png", content=None):
@@ -160,7 +194,7 @@ def entry(lines, user=STOCK, submit=1, direction="in", **more):
     return api.api_create_stock_entry(direction=direction, posting_date=frappe.utils.nowdate(), reason=TAG + " server", lines=json.dumps(rows), submit=submit, **more)["name"]
 def image(product):
     frappe.db.commit()
-    return frappe.db.get_value("ERP Product", product, "image_url") or ""
+    return frappe.db.get_value("ERP Product", product, "stock_card") or ""
 def settled(product, url, seconds=20):
     end = time.time() + seconds
     while time.time() < end:
@@ -175,7 +209,9 @@ def refused(call):
         return type(error).__name__ + ": " + str(error)[:120]
     return ""
 def mine(product):
-    return frappe.get_all("File", filters={{"attached_to_doctype": "ERP Product", "attached_to_name": product, "attached_to_field": "image_url"}}, fields=["name", "file_url", "content_hash"], order_by="modified desc")
+    return frappe.get_all("File", filters={{"attached_to_doctype": "ERP Product", "attached_to_name": product, "attached_to_field": "stock_card"}}, fields=["name", "file_url", "content_hash"], order_by="creation desc")
+def picture():
+    return [frappe.db.get_value("ERP Product", p, "image_url") for p in (A, B)]
 """
 
 
@@ -189,8 +225,8 @@ def verify(lab, manifest, params, camera_code=None):
 rows = frappe.get_all("ERP Stock Entry", filters={"reason": ["like", TAG + " %"]}, fields=["name", "direction", "reason", "status", "doc_no"], order_by="creation asc")
 found = {}
 for row in rows:
-    lines = frappe.get_all("ERP Stock Entry Line", filters={"parent": row.name}, fields=["product", "photo"], order_by="idx asc")
-    found[row.direction] = {"status": row.status, "doc_no": row.doc_no, "name": row.name, "photos": [(l.product, frappe.db.get_value("File", l.photo, "content_hash") if l.photo else None) for l in lines]}
+    lines = frappe.get_all("ERP Stock Entry Line", filters={"parent": row.name}, fields=["product", "stock_card"], order_by="idx asc")
+    found[row.direction] = {"status": row.status, "doc_no": row.doc_no, "name": row.name, "photos": [(l.product, frappe.db.get_value("File", l.stock_card, "content_hash") if l.stock_card else None) for l in lines]}
 last_a, last_b = found["adjust"]["photos"][0][1], found["adjust"]["photos"][1][1]
 def current(product):
     return frappe.db.get_value("File", {"attached_to_doctype": "ERP Product", "attached_to_name": product, "file_url": image(product)}, "content_hash")
@@ -206,7 +242,7 @@ print(json.dumps({"found": found, "a": current(A), "b": current(B), "old": [f.co
     hashes = [found[key]["photos"][0][1] for key in ("in", "out", "transfer", "adjust")]
     names = [found[key]["name"] for key in ("adjust", "transfer", "out", "in")]
     first = lab.python(site, setup + """
-out = {}
+out, pictures = {}, picture()
 p1, p2 = photo(), photo()
 same = entry([(A, 1, p1.name), (B, 1, None), (A, 1, p2.name)])
 before_b = image(B)
@@ -217,39 +253,38 @@ out["no_photo_no_change"] = image(A) == p2.file_url
 p3 = photo(); newer = entry([(A, 1, p3.name)])
 out["newer"] = settled(A, p3.file_url)
 files = len(mine(A)); versions = frappe.db.count("Version", {"ref_doctype": "ERP Product", "docname": A})
-photos.update_from_entry(newer); photos.update_from_entry(same); photos.update_from_entry(old)
+cards.update_from_entry(newer); cards.update_from_entry(same); cards.update_from_entry(old)
 out["again_or_late_changes_nothing"] = image(A) == p3.file_url and len(mine(A)) == files and frappe.db.count("Version", {"ref_doctype": "ERP Product", "docname": A}) == versions
 # 作废不退回；作废之后旧单的任务晚到也不改
-frappe.set_user(STOCK); documents.void_entry(newer); photos.update_from_entry(same)
+frappe.set_user(STOCK); documents.void_entry(newer); cards.update_from_entry(same)
 out["void_keeps"] = image(A) == p3.file_url
 # 更新失败：单据照常提交，重试时换上
 def refuse(*args, **kwargs): raise RuntimeError("no space")
 real, copying = registered.copy, frappe.enqueue
 queued = []
-frappe.enqueue = lambda method, **kw: queued.append((method, kw)) if "photos" in str(method) else copying(method, **kw)
+frappe.enqueue = lambda method, **kw: queued.append((method, kw)) if "stock_card" in str(method) else copying(method, **kw)
 p4 = photo(); failed = entry([(A, 1, p4.name)])
 frappe.enqueue = copying
 registered.copy = refuse
-out["failure"] = refused(lambda: photos.update_from_entry(failed, by=STOCK))[:40]
+out["failure"] = refused(lambda: cards.update_from_entry(failed, by=STOCK))[:40]
 registered.copy = real
 out["failure_keeps_entry"] = frappe.db.get_value("ERP Stock Entry", failed, "status") == "submitted" and image(A) == p3.file_url
 out["queued_with_user"] = [(m, kw.get("name") == failed, kw.get("by"), kw.get("enqueue_after_commit")) for m, kw in queued]
-frappe.set_user("Administrator"); photos.update_from_entry(failed, by=STOCK)
+frappe.set_user("Administrator"); cards.update_from_entry(failed, by=STOCK)
 v = frappe.get_all("Version", filters={"ref_doctype": "ERP Product", "docname": A}, fields=["owner", "data"], order_by="creation desc", limit=1)[0]
 out["retry"] = [image(A) == p4.file_url, v.owner, json.loads(v.data)["updater_reference"]["docname"] == failed]
-# 提交之后、任务做之前有人在商品页换过图：不盖
-queued.clear(); frappe.enqueue = lambda method, **kw: queued.append((method, kw)) if "photos" in str(method) else copying(method, **kw)
-p5 = photo(); waiting = entry([(A, 1, p5.name)]); frappe.enqueue = copying
-time.sleep(1.1); hand = photo(ADMIN); products.update_product(A, image_url=hand.file_url)
-photos.update_from_entry(waiting, by=STOCK)
-out["by_hand_wins"] = image(A) == hand.file_url
-# 商品页把单据那张图的地址原样存回来 / 填到别件：单据的图不挪走
-frappe.set_user(ADMIN); products.update_product(B, image_url=p5.file_url)
-row = frappe.db.get_value("File", p5.name, ["attached_to_doctype", "attached_to_name", "attached_to_field"])
-out["entry_keeps_its_file"] = list(row) == ["ERP Stock Entry", waiting, "photo"] and image(B) == p5.file_url and len([f for f in mine(B) if f.file_url == p5.file_url]) == 1
-kept = [frappe.db.exists("File", name) and bool(registered.content(name)) for name in (p1.name, p2.name, p3.name, p4.name, p5.name)]
+# 再来两张，凑出要清的旧图；整单附件、物料接口都改不了它，物料图片不跟着变
+p5, p6 = photo(), photo()
+for p in (p5, p6):
+    entry([(A, 1, p.name)]); settled(A, p.file_url)
+paper = photo(); entry([(A, 1, None)], attachments=json.dumps([paper.name])); time.sleep(1.5)
+frappe.set_user(ADMIN); products.update_product(A, stock_card=paper.file_url); products.update_product(A, stock_card="")
+out["only_from_lines"] = image(A) == p6.file_url and picture() == pictures
+row = frappe.db.get_value("File", p6.name, ["attached_to_doctype", "attached_to_field"])
+out["entry_keeps_its_file"] = list(row) == ["ERP Stock Entry", "stock_card"] and len([f for f in mine(A) if f.file_url == p6.file_url]) == 1
+kept = [frappe.db.exists("File", name) and bool(registered.content(name)) for name in (p1.name, p2.name, p3.name, p4.name, p5.name, p6.name)]
 out["entry_files_all_there"] = all(kept)
-out["kept_old"] = [len(mine(A)), hand.file_url == mine(A)[0].file_url, [f.file_url for f in mine(A)[1:]][:3] == [p4.file_url, p3.file_url, p2.file_url]]
+out["kept_old"] = [len(mine(A)), [f.file_url for f in mine(A)][:5] == [p.file_url for p in (p6, p5, p4, p3, p2)]]
 frappe.db.commit()
 print(json.dumps(out))
 """)
@@ -281,7 +316,7 @@ frappe.set_user(STOCK)
 out["attachments"] = [row["name"] for row in attachments.files(done)] == [paper.name]
 out["submitted_kept"] = [refused(lambda: attachments.remove(done, line.name)), refused(lambda: frappe.delete_doc("File", line.name, ignore_permissions=True))]
 out["updated"] = settled(B, line.file_url)
-# 权限：库存岗位改不了商品别的栏位；收银岗位打得开商品图、打不开单据那条
+# 权限：库存岗位改不了商品别的栏位；收银岗位打得开库存卡、打不开单据那条
 frappe.set_user(STOCK)
 out["stock_cannot_edit"] = refused(lambda: products.update_product(B, product_name="x", image_url=""))
 frappe.set_user("cashier@erp.regression")
@@ -290,14 +325,14 @@ out["cashier"] = [bool(readable) and readable.attached_to_doctype, frappe.get_do
 # 按台管理的商品：图留在单上，不当商品的图
 frappe.set_user(ADMIN)
 frappe.db.set_value("ERP Company", COMPANY, "company_type", "vehicle", update_modified=False); frappe.db.commit()
-code = "FLOW-PHOTO-CAR"
-car = frappe.db.get_value("ERP Product", {"code": code}) or products.create_product(product_name="flow photo car", code=code, unit="คัน", default_cost=400000)["name"]
+code = "FLOW-CARD-CAR"
+car = frappe.db.get_value("ERP Product", {"code": code}) or products.create_product(product_name="flow card car", code=code, unit="คัน", default_cost=400000)["name"]
 if not frappe.db.get_value("ERP Product", car, "track_serial"): serials.turn_on(car, kind="vehicle")
 shot = photo(ADMIN)
 frappe.set_user(ADMIN)
 made = api.api_create_stock_entry(direction="in", posting_date=frappe.utils.nowdate(), reason=TAG + " server", submit=1, purpose="other",
     lines=json.dumps([{"product": car, "qty": 1, "warehouse": WH, "unit_cost": 400000, "photo": shot.name, "serials": [{"serial_no": "MR0PH" + frappe.generate_hash(length=12).upper()}]}]))["name"]
-photos.update_from_entry(made, by=ADMIN)
+cards.update_from_entry(made, by=ADMIN)
 out["by_unit"] = [image(car), frappe.db.get_value("File", shot.name, "attached_to_name") == made]
 print(json.dumps(out))
 """.replace("COMPANY", repr(params["company"])))
@@ -309,18 +344,17 @@ print(json.dumps(out))
         {"case": "第一件的图依次换成四张单的，现在是物料调整那张；第二件只换过调整那一张", "seen": page,
          "ok": page["a"] == hashes[3] and page["old"] == hashes[::-1] and page["b"] == found["adjust"]["photos"][1][1] and page["old_b"] == 1},
         {"case": "页面上清掉重选的那张新传的图当场删了，没有留下", "seen": page["left"], "ok": page["left"] == 0},
-        {"case": "改动记录：库存岗位改的、只动图片这一格、写明是哪张单", "seen": page["told"],
-         "ok": [row["by"] for row in page["told"]] == names and all(row["owner"] == USER and row["changed"] == ["image_url"] for row in page["told"])},
+        {"case": "改动记录：库存岗位改的、只动库存卡这一格、写明是哪张单", "seen": page["told"],
+         "ok": [row["by"] for row in page["told"]] == names and all(row["owner"] == USER and row["changed"] == ["stock_card"] for row in page["told"])},
         {"case": "同一商品两行带图取最后一行；没附图的商品、没附图的单都不动", "seen": first,
          "ok": ok("last_row_wins") and ok("no_photo_no_change") and ok("newer")},
         {"case": "重跑、旧任务晚到不改；作废不退回", "seen": first, "ok": ok("again_or_late_changes_nothing") and ok("void_keeps")},
         {"case": "更新失败单据照常提交、要求重试，再跑换上，记的还是提交单据的人", "seen": first,
          "ok": str(ok("failure")).startswith("RetryBackgroundJobError") and ok("failure_keeps_entry") and ok("retry") == [True, USER, True]
-         and ok("queued_with_user") == [["pearnly_erp_portal.products.photos.update_from_entry", True, USER, True]]},
-        {"case": "单据提交后有人在商品页换过图：不盖", "seen": first, "ok": ok("by_hand_wins")},
-        {"case": "商品页换图不把单据的图挪走", "seen": first, "ok": ok("entry_keeps_its_file")},
-        {"case": "商品只留当前 1 张加最近 5 张旧图，单据自己的图都还在", "seen": first,
-         "ok": ok("kept_old") == [6, True, True] and ok("entry_files_all_there")},
+         and ok("queued_with_user") == [["pearnly_erp_portal.products.stock_card.update_from_entry", True, USER, True]]},
+        {"case": "整单附件、物料接口都改不了库存卡，物料图片不跟着变；单据的图不挪走", "seen": first, "ok": ok("only_from_lines") and ok("entry_keeps_its_file")},
+        {"case": "物料只留当前 1 张加最近 5 张旧图，单据自己的图都还在", "seen": first,
+         "ok": ok("kept_old") == [6, True] and ok("entry_files_all_there")},
         {"case": "草稿不更新商品；草稿里换掉的图、删草稿的图都删除；草稿打开带着图", "seen": second,
          "ok": second["draft_changes_nothing"] and second["draft_replaced"] == [False, True] and second["draft_shows"] == [True, True]
          and second["draft_deleted"] is False},
@@ -328,14 +362,14 @@ print(json.dumps(out))
          "ok": all(second["refused"]) and second["nothing_left"]},
         {"case": "行图不在附件列表里；已提交的删不掉", "seen": second,
          "ok": second["attachments"] and all(second["submitted_kept"]) and second["updated"]},
-        {"case": "库存岗位改不了商品资料；收银岗位打得开商品图、打不开单据的图", "seen": second,
+        {"case": "库存岗位改不了商品资料；收银岗位打得开库存卡、打不开单据的图", "seen": second,
          "ok": bool(second["stock_cannot_edit"]) and second["cashier"] == ["ERP Product", False]},
-        {"case": "按台管理的商品不换图，图留在单上", "seen": second, "ok": second["by_unit"] == ["", True]},
+        {"case": "按台管理的物料不更新，图留在单上", "seen": second, "ok": second["by_unit"] == ["", True]},
     ]
 
 
 def cleanup(lab, manifest, params):
-    """作废本次的单（冲回库存），两件商品恢复成没有图。"""
+    """作废本次的单（冲回库存），两件物料恢复成没有库存卡。"""
     lab.python(manifest["site"], f"""
 from pearnly_erp_portal.inventory import documents
 frappe.set_user("Administrator")
@@ -346,7 +380,7 @@ for name in names:
     except Exception:
         frappe.db.rollback()
 for item in ({params['a']['product']!r}, {params['b']['product']!r}):
-    frappe.db.set_value("ERP Product", item, "image_url", None, update_modified=False)
+    frappe.db.set_value("ERP Product", item, "stock_card", None, update_modified=False)
 frappe.db.commit()
 print(json.dumps({{"voided": len(names)}}))
 """)

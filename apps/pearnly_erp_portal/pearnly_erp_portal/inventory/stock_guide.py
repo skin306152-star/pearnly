@@ -14,7 +14,7 @@
 - 写账前置判定（网页提交前同一个 `express.api.preflight`）：这家公司账套里缺这种单要的簿 / 科目时问一次、按公司记住；不缺就进「已定」；
 - 附件：对话里交的文件（只认本人本对话的，`assistant.files`）在确定时存成本人私有的登记 File，随建单一起挂上（`api_create_stock_entry`
   的 ``attachments``，同网页「新建时先选附件」）；
-- 物料图片（岳父 12-27，同网页明细行那一格）：不按台管理的各行一题一张图，可不答；确定时缩到长边 1024、存成行图，提交后换到商品上；
+- 库存卡（同网页明细行那一格）：不按台管理的各行一题一张图，可不答；确定时缩到长边 1024、存成行图，提交后更新那件物料的库存卡；
 - 草稿只是字符串（「方向@答案摘要」）：确定之前不建 ``ERP Stock Entry``，改答案、取消、失效都不留东西；
 - 确定 = `inventory.api.api_create_stock_entry(..., submit=1)`（与网页提交同一次调用：权限、附件先核后挂、建单并过账、排队写 Express）；
   幂等按「运行 + 版本」的 ``dedupe_key``：同一键已建过就回那一张；服务拒了退回对应那一步、整笔回滚；
@@ -53,7 +53,7 @@ UNITS_MISMATCH = "stock_units_mismatch"
 UNITS_LIMIT = "stock_units_limit"
 FILES_LIMIT = "stock_files_limit"
 PHOTO_TYPE = "stock_photo_type"
-PHOTO_EDGE = 1024                  # 物料图片长边，同网页（`erp-originals.js` 的 ITEM_PHOTO_EDGE）
+PHOTO_EDGE = 1024                  # 库存卡照片长边，同网页（`erp-originals.js` 的 ITEM_PHOTO_EDGE）
 NO_LINES = "stock_no_lines"
 REFUSED = "stock_refused"
 
@@ -551,7 +551,7 @@ def _serials(values, step_key, rows, mode) -> list:
     return out
 
 
-# ── 物料图片（子题：不按台管理的各行一张，可不答；按台的商品是车型、机型，不出，同网页）──────────────────────
+# ── 库存卡（子题：不按台管理的各行一张，可不答；按台的商品是车型、机型，不出，同网页）──────────────────────
 
 
 # 哪一步的行 → 哪一步的图（调整分增加 / 减少两步）
@@ -572,7 +572,7 @@ def _photo_options(ctx, source):
 
 
 def photos_options(ctx, txt="", start=0, page_length=20, codes=None):
-    """出库、调拨、入库各行的物料图片。"""
+    """出库、调拨、入库各行的库存卡。"""
     return _photo_options(ctx, "rows")
 
 
@@ -755,7 +755,7 @@ def _stored_files(ctx, file_ids) -> list:
 
 
 def _with_photos(ctx, lines) -> list:
-    """各行的物料图片：对话文件编号换成登记 File 名（缩到 :data:`PHOTO_EDGE`）。同一份文件给了两行就存两条，一行一条。"""
+    """各行的库存卡：对话文件编号换成登记 File 名（缩到 :data:`PHOTO_EDGE`）。同一份文件给了两行就存两条，一行一条。"""
     with _conversation(ctx):
         return [{**line, "photo": _store(ctx, line["photo"], row=index)} if line.get("photo") else line  # loop-query: 一张单带图的几行
                 for index, line in enumerate(lines, start=1)]

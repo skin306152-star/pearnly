@@ -153,7 +153,6 @@ Counted in total	计入合计	รวมในยอดรวมแล้ว	合�
 Voided, not in the total	已撤销，不计入合计	ยกเลิกแล้ว ไม่รวมในยอด	取消済み（合計に含まない）	stock.count.entryVoided
 Void	撤销	ยกเลิก	取消	stock.count.void
 Photos	照片	รูปภาพ	写真	stock.count.photos
-Product Image	物料图片	รูปภาพสินค้า	商品画像	stock.itemPhoto
 Close count	结束盘点	ปิดการตรวจนับ	棚卸を終了	stock.count.close
 Count closed	盘点已结束	ปิดการตรวจนับแล้ว	棚卸を終了しました	stock.count.closed
 Post differences	过账差异	ลงบัญชีผลต่าง	差異を転記	stock.count.post
@@ -2228,7 +2227,7 @@ Warehouse	仓库	คลังสินค้า	倉庫	guide.step.stock_out.ware
 Department	部门	แผนก	部門	guide.step.stock_out.department
 Product	物料	สินค้า	商品	guide.step.stock_out.rows
 Units	按台记录	รายชิ้น	個体	guide.step.stock_out.units
-Product Image	物料图片	รูปภาพสินค้า	商品画像	guide.step.stock_out.photos
+Stock card	库存卡	สต็อคการ์ด	在庫カード	guide.step.stock_out.photos
 Account Set	账套	ชุดบัญชี	会計データ	guide.step.stock_out.book
 Note	备注	หมายเหตุ	備考	guide.step.stock_out.note
 Attachments	附件	ไฟล์แนบ	添付ファイル	guide.step.stock_out.file
@@ -2238,7 +2237,7 @@ To Warehouse	调入仓库	คลังปลายทาง	移動先倉庫	guid
 Department	部门	แผนก	部門	guide.step.stock_transfer.department
 Product	物料	สินค้า	商品	guide.step.stock_transfer.rows
 Units	按台记录	รายชิ้น	個体	guide.step.stock_transfer.units
-Product Image	物料图片	รูปภาพสินค้า	商品画像	guide.step.stock_transfer.photos
+Stock card	库存卡	สต็อคการ์ด	在庫カード	guide.step.stock_transfer.photos
 Account Set	账套	ชุดบัญชี	会計データ	guide.step.stock_transfer.book
 Note	备注	หมายเหตุ	備考	guide.step.stock_transfer.note
 Attachments	附件	ไฟล์แนบ	添付ファイル	guide.step.stock_transfer.file
@@ -2250,8 +2249,8 @@ Decrease	减少	ลด	減少	guide.step.stock_adjust.minus
 Unit Price	单价	ราคาต่อหน่วย	単価	guide.step.stock_adjust.prices
 Units	按台记录	รายชิ้น	個体	guide.step.stock_adjust.plus_units
 Units	按台记录	รายชิ้น	個体	guide.step.stock_adjust.minus_units
-Product Image	物料图片	รูปภาพสินค้า	商品画像	guide.step.stock_adjust.plus_photos
-Product Image	物料图片	รูปภาพสินค้า	商品画像	guide.step.stock_adjust.minus_photos
+Stock card	库存卡	สต็อคการ์ด	在庫カード	guide.step.stock_adjust.plus_photos
+Stock card	库存卡	สต็อคการ์ด	在庫カード	guide.step.stock_adjust.minus_photos
 Account Set	账套	ชุดบัญชี	会計データ	guide.step.stock_adjust.book
 Note	备注	หมายเหตุ	備考	guide.step.stock_adjust.note
 Attachments	附件	ไฟล์แนบ	添付ファイル	guide.step.stock_adjust.file
@@ -2262,7 +2261,7 @@ Department	部门	แผนก	部門	guide.step.stock_in.department
 Product	物料	สินค้า	商品	guide.step.stock_in.rows
 Unit Price	单价	ราคาต่อหน่วย	単価	guide.step.stock_in.prices
 Units	按台记录	รายชิ้น	個体	guide.step.stock_in.units
-Product Image	物料图片	รูปภาพสินค้า	商品画像	guide.step.stock_in.photos
+Stock card	库存卡	สต็อคการ์ด	在庫カード	guide.step.stock_in.photos
 Account Set	账套	ชุดบัญชี	会計データ	guide.step.stock_in.book
 Note	备注	หมายเหตุ	備考	guide.step.stock_in.note
 Attachments	附件	ไฟล์แนบ	添付ファイル	guide.step.stock_in.file
@@ -2549,3 +2548,7 @@ Could not read the account set	无法读取账套	ไม่สามารถอ
 Import failed	导入失败	นำเข้าไม่สำเร็จ	インポートに失敗しました
 The sheet is still being imported	表格仍在导入	กำลังนำเข้าไฟล์อยู่	ファイルを取り込んでいます
 This stock count was made from an uploaded sheet	此盘点来自上传的表格	การตรวจนับนี้สร้างจากไฟล์ที่อัปโหลด	この棚卸はアップロードしたファイルから作成されています
+View details	查看详情	ดูรายละเอียด	詳細を表示	stock.card.detail
+Stock card	库存卡	สต็อคการ์ด	在庫カード	stock.card.title
+Add stock card	添加库存卡	เพิ่มสต็อคการ์ด	在庫カードを追加	stock.card.add
+No stock card	无库存卡	ไม่มีสต็อคการ์ด	在庫カードなし	stock.card.none
