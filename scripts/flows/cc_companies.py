@@ -19,6 +19,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cc_lib import JS  # noqa: E402
 from erp_lib import ensure_documents  # noqa: E402
+from lab_year import YEAR_END  # noqa: E402
 
 TITLE = "ERP 版 CC 按公司：对话里选公司弹窗（对话 / 代录两种模式）、右侧栏只出 ERP 分区、「···」、知识库落库、待处理能打开单据页"
 READY = "document.readyState === 'complete' && !!document.querySelector('[data-slot=\"cc-chin-company\"]')"
@@ -81,7 +82,7 @@ device = documents.new(documents.DEVICE, "PCD-flow" + {tag!r}, {{"device_label":
 new_tax = "0105570" + {tag!r}[:6]
 for key, company, tax, branch in (("flow-a", titles[{a!r}], a_row.tax_id, a_row.branch), ("flow-new", "Flow New " + {tag!r}, new_tax, "00000")):
     documents.new(documents.BOOK, frappe.generate_hash(length=20), {{"device": device.name, "book_key": key + {tag!r}, "label": company,
-                  "company": company, "tax_id": tax, "branch": branch, "period_start": "2026-01-01", "period_end": "2026-12-31",
+                  "company": company, "tax_id": tax, "branch": branch, "period_start": "2026-01-01", "period_end": {YEAR_END!r},
                   "writable": 1}})
 tasks_before = frappe.get_all("Pearnly Express Operator Task", filters={{"owner": "admin@erp.regression"}}, pluck="name", limit_page_length=500) \
     if frappe.db.exists("DocType", "Pearnly Express Operator Task") else []

@@ -23,6 +23,7 @@ import uuid
 
 import erp_cc_guide_direct_lib as direct
 from erp_lib import void_documents
+from lab_year import YEAR_END
 
 USER = direct.USER
 WORD = direct.WORD
@@ -45,7 +46,7 @@ frappe.set_user("Administrator")
 conn = frappe.get_doc({{"doctype": "ERP MRERP Connection", "system_url": {URL!r}, "enabled": 1,
     "catalog_json": json.dumps([{{"source_id": {SET!r}, "label": "FLOWBOOK", "attributes": {{
         "comidyear": {SET.split(":")[0]!r}, "seldb": "1", "company": "FLOW", "company_name": "บริษัท โฟลว์ จำกัด",
-        "period_start": "2023-01-01", "period_end": "2027-12-31", "tax_id": {BOOK_TAX!r}}}}}]),
+        "period_start": "2023-01-01", "period_end": {YEAR_END!r}, "tax_id": {BOOK_TAX!r}}}}}]),
     "menu_options": json.dumps({{{SET!r}: {{"pages": {{
         "impaptran": _linked(("68", "ซื้อ"), ("454", "ซื้อ-ค่าใช้จ่าย")),
         "impartran": _linked(("119", "ขายเชื่อ"), ("120", "ขายเชื่อ-บริการ")),

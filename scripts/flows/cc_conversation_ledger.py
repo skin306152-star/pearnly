@@ -31,6 +31,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cc_lib import JS, user_month  # noqa: E402
 from cowork_operator_lib import CLEANUP, LABEL, TAX  # noqa: E402
+from lab_year import YEAR_END  # noqa: E402
 
 # 新对话默认的月份：当月（CC 11-16 起，原来是上个月）
 CHAT_MONTH = user_month()  # 按用户时区（`cc_lib.user_month`），与流程浏览器同一时区
@@ -96,7 +97,7 @@ refresh = connections.request_refresh(conn["name"], uuid4().hex)
 def book(source, label):
     return {{"source_id": source, "label": label, "attributes": {{"root": "D:\\\\FLOWL", "account_dir": source,
         "company": "Flow Ledger Co", "tax_id": {MY_TAX!r}, "branch": "00000", "period_start": "2025-01-01",
-        "period_end": "2025-12-31", "next_end": "2026-12-31", "writable": True, "mapping": mapping}}}}
+        "period_end": "2025-12-31", "next_end": {YEAR_END!r}, "writable": True, "mapping": mapping}}}}
 observation = {{"adapter": "express", "observed_at": "2026-10-01T00:00:00Z", "collector": {{"kind": "synthetic_lab"}},
     "account_sets": [book("FLOWT8", "T.8"), book("FLOWT9", "T.9")]}}
 connections.install_snapshot(conn["name"], observation, refresh["request_id"], connections.detail(conn["name"])["revision"],

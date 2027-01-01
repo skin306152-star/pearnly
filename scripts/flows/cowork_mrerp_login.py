@@ -20,6 +20,8 @@ from __future__ import annotations
 import json
 import uuid
 
+from lab_year import YEAR_END
+
 TITLE = "Cowork MR.ERP 连接只在 CC 设置 → 连接：定时任务与 Desk 的「连接」都到这里；网页没有密码框、授权只在 CC 桌面版里；网址照存、老连接的密码不动"
 READY = "document.readyState === 'complete' && !!document.querySelector('textarea[aria-label]')"
 LABEL, EXPRESS_LABEL = "Flow MR.ERP login", "Flow MR.ERP login Express"
@@ -85,7 +87,7 @@ connection_access.write(old)
 refresh = connections.request_refresh(conn["name"], uuid4().hex)
 observation = {{"adapter": "mrerp", "observed_at": "2026-10-01T00:00:00Z", "collector": {{"kind": "synthetic_lab"}},
     "account_sets": [{{"source_id": "88:1", "label": "FLOW2026", "attributes": {{"company": "FLOWCO", "company_name": "Flow MR.ERP Co",
-        "comidyear": "88", "seldb": "1", "period_start": "2026-01-01", "period_end": "2026-12-31"}}}}]}}
+        "comidyear": "88", "seldb": "1", "period_start": "2026-01-01", "period_end": {YEAR_END!r}}}}}]}}
 connections.install_snapshot(conn["name"], observation, refresh["request_id"], conn["revision"], None)
 company = companies.create(conn["name"], "88:1")
 frappe.db.commit()

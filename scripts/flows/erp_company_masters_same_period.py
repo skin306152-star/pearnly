@@ -12,6 +12,7 @@ import json
 import random
 
 from desk_list import IDLE
+from lab_year import YEAR_END
 
 TITLE = "ERP 公司资料：同期两份 Express 账套没选过时主档同步停下、公司页选一次（按类缺陷 8①）"
 # 截住页面画表单用的 FieldGroup（资料页不是对话框）：同 erp_company_settings
@@ -24,7 +25,7 @@ def _tax(rng):
     return "01055" + "".join(str(rng.randint(0, 9)) for _ in range(8))
 
 
-def prepare(lab, manifest, period=("2026-01-01", "2026-12-31")):
+def prepare(lab, manifest, period=("2026-01-01", YEAR_END)):
     """``period``：两份账套的会计期间（默认覆盖今天的同期两份；`erp_company_masters_latest_tie` 给往年的，两份同为期间最晚的并列）。"""
     rng = random.Random()
     tag = f"{rng.randint(0, 0xFFFFFF):06X}"

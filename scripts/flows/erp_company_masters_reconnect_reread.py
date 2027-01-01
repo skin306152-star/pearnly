@@ -11,6 +11,8 @@ from __future__ import annotations
 import json
 import random
 
+from lab_year import YEAR_END
+
 TITLE = "ERP 主档同步：断开时那次读失败、读的期间又报了变化，失败收尾后补读一次且只一次（12-17 D6）"
 
 
@@ -26,7 +28,7 @@ device = documents.new(documents.DEVICE, "PCD-RECO{tag}", {{"device_label": "REC
 documents.new(documents.BOOK, frappe.generate_hash(length=20), {{"device": device.name, "book_key": "reco-{tag}",
               "label": "บริษัท ต่อใหม่ {tag} จำกัด", "company": "บริษัท ต่อใหม่ {tag} จำกัด", "tax_id": {tax!r},
               "branch": "00000", "path": "S:/ACC/{tag}/2026", "root": "S:", "period_start": "2026-01-01",
-              "period_end": "2026-12-31", "writable": 1}})
+              "period_end": {YEAR_END!r}, "writable": 1}})
 company = frappe.get_doc({{"doctype": "ERP Company", "company_name": "บริษัท ต่อใหม่ {tag} จำกัด", "tax_id": {tax!r},
                           "branch": "00000", "is_active": 1, "express_enabled": 1}}).insert(ignore_permissions=True)
 frappe.db.commit()

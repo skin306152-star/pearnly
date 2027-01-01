@@ -7,6 +7,8 @@
 """
 from __future__ import annotations
 
+from lab_year import YEAR_END
+
 LABEL = "Flow operator Express"
 TAX = "0994000777001"  # 合成公司的税号（实验室专用）
 SELLER_TAX = "0107561000013"
@@ -70,7 +72,7 @@ conn = connections.configure(ws, "express", uuid4().hex, {LABEL!r}, conf, users=
 refresh = connections.request_refresh(conn["name"], uuid4().hex)
 observation = {{"adapter": "express", "observed_at": "2026-10-01T00:00:00Z", "collector": {{"kind": "synthetic_lab"}},
     "account_sets": [{{"source_id": "FLOWOP", "label": "Flow operator 69", "attributes": {{"root": "D:\\\\FLOWOP", "account_dir": "FLOWOP",
-        "company": "Flow Operator Co", "tax_id": {TAX!r}, "branch": "00000", "period_start": "2026-01-01", "period_end": "2026-12-31",
+        "company": "Flow Operator Co", "tax_id": {TAX!r}, "branch": "00000", "period_start": "2026-01-01", "period_end": {YEAR_END!r},
         "writable": True, "mapping": {{k: conf[k] for k in ("fallback_acc", "vat_input_acc", "ap_acc", "revenue_acc", "vat_output_acc", "ar_acc")}}}}}}]}}
 connections.install_snapshot(conn["name"], observation, refresh["request_id"], conn["revision"],
     {{"complete": True, "account_set": "FLOWOP", "root_key": "D:\\\\FLOWOP", "mappings": {{"accounts": [], "clients": []}},

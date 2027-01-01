@@ -21,6 +21,7 @@ import uuid
 
 import erp_cc_operator_intake as purchase
 from erp_lib import void_documents
+from lab_year import YEAR_END
 
 TITLE = "ERP CC 代录：对话建的单对话外再准备（每分钟重试、再写一次、中途出错的排队单）仍写对话那本，不按日期另挑（12-02）"
 USER = purchase.USER
@@ -57,7 +58,7 @@ def year(code, label, path, start, end, next_end):
             "root": "D:\\\\FLOWRS", "row": 1, "writable": True, "uid": "flowrs:" + code, "period_start": start,
             "period_end": end, "next_end": next_end, "mapping": mapping}}
 books.replace({DEVICE!r}, [year("T7", "T.7", {T7_PATH!r}, "2024-01-01", "2024-12-31", "2025-12-31"),
-                           year("T8", "T.8", {T8_PATH!r}, "2025-01-01", "2025-12-31", "2026-12-31")], now_datetime())
+                           year("T8", "T.8", {T8_PATH!r}, "2025-01-01", "2025-12-31", {YEAR_END!r})], now_datetime())
 frappe.db.commit()
 keys = {{row.path: row.book_key for row in frappe.get_all("Pearnly CC Book", filters={{"device": {DEVICE!r}}},
                                                           fields=["path", "book_key"], limit_page_length=10)}}

@@ -8,6 +8,8 @@
 """
 from __future__ import annotations
 
+from lab_year import YEAR_END
+
 USER = "admin@cowork.regression"
 SET = "88:1"
 BOOK_TAX = "0105561000038"   # 编造（过校验位）
@@ -58,7 +60,7 @@ mr_connections.install_snapshot(_conn["name"], {{"adapter": "mrerp", "observed_a
     "collector": {{"kind": "synthetic_lab"}},
     "account_sets": [{{"source_id": {SET!r}, "label": "FLOWBOOK", "attributes": {{"company": "FLOWCO",
         "company_name": "บริษัท โฟลว์ จำกัด", "comidyear": {SET.split(":")[0]!r}, "seldb": "1", "period_start": "2023-01-01",
-        "period_end": "2027-12-31", "tax_id": {BOOK_TAX!r}}}}}]}}, _refresh["request_id"], _conn["revision"], None)
+        "period_end": {YEAR_END!r}, "tax_id": {BOOK_TAX!r}}}}}]}}, _refresh["request_id"], _conn["revision"], None)
 mr_company = mr_companies.create(_conn["name"], {SET!r})["id"]
 mr_conn = _conn["name"]
 frappe.db.commit()

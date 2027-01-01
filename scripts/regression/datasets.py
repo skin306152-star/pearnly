@@ -116,7 +116,7 @@ def assign_jobs(product_site, companies):
 
 
 def build_new():
-    from frappe.utils import now_datetime
+    from frappe.utils import now_datetime, nowdate
     from pearnly_core.cc_desktop import books
     from pearnly_erp_portal.express import masters, push
     from pearnly_erp_portal.inventory import serials, stock
@@ -126,13 +126,14 @@ def build_new():
     frappe.set_user(ADMIN.format("erp.regression"))
     co = companies.ensure_default()
     name = frappe.db.get_value("ERP Company", co, "company_name")
+    tax = lab_tax(SITES["new"])
     if not push.connected(co):
-        tax = lab_tax(SITES["new"])
         companies.update_company(co, tax_id=tax, branch="00000")
-        books.replace("lab-dataset-new-" + tax, [{"path": "C:\\PearnlyExpress\\NEW\\" + tax, "company": name, "tax_id": tax, "branch": "00000",
-                                                  "writable": True, "period_start": "2026-01-01", "period_end": "2026-12-31", "uid": "NEW"}],
-                      now_datetime())
-        commit()
+    # 会计期间到今年年底，每次都报（同一份不变就什么都不写）：长期开着的实验栈跨年后也跟上（2027-01-01，D-298）
+    books.replace("lab-dataset-new-" + tax, [{"path": "C:\\PearnlyExpress\\NEW\\" + tax, "company": name, "tax_id": tax, "branch": "00000",
+                                              "writable": True, "period_start": "2026-01-01", "period_end": nowdate()[:4] + "-12-31",
+                                              "uid": "NEW"}], now_datetime())
+    commit()
     if not push.linked(co):
         # 正式接入路径（公司接入重做第 2 批：「接 Express」不再由表单改字段，`update_company` 不收 express_enabled）
         from pearnly_erp_portal.masters import cc_service

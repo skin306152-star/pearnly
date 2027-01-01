@@ -37,7 +37,7 @@ def main(site, company_name, user):
     frappe.init(site=site, sites_path=".")
     frappe.connect()
     frappe.set_user(user)
-    from frappe.utils import now_datetime
+    from frappe.utils import now_datetime, nowdate
     from pearnly_core.cc_desktop import books
     from pearnly_erp_portal.express import masters, push
     from pearnly_erp_portal.inventory import warehouses
@@ -49,7 +49,7 @@ def main(site, company_name, user):
     companies.update_company(co, tax_id=tax, branch="00000")
     out["linked_before"] = push.linked(co)
     books.replace(DEVICE + tax, [{"path": "C:\\PearnlyExpress\\LAB\\" + tax, "company": company_name, "tax_id": tax, "branch": "00000",
-                            "writable": True, "period_start": "2026-01-01", "period_end": "2026-12-31", "uid": "LAB"}],
+                            "writable": True, "period_start": "2026-01-01", "period_end": nowdate()[:4] + "-12-31", "uid": "LAB"}],
                   now_datetime())
     frappe.db.commit()
     out["linked"] = push.linked(co)

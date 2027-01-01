@@ -7,12 +7,12 @@ ERP 的模型给不了账套（`erp_push_documents` 没有账套参数，写哪�
 
 做法（实验室假智能体 `lab_agents.py`：原文带 ``[lab-tool]{…}[/lab-tool]`` 就照真实引擎调那个工具，回「[lab-agent] 工具名 <结果原文>」）：
 1. 造数据（产品自己的函数）：一家 ERP 公司（税号、分店 00001，勾「接 Express」）；一台合成电脑（`cc_desktop.books.replace`，同
-   `datasets.py` 新开户的做法）报这家两本同期账套 T.8、T.9（会计期间 2025、次年段到 2026-12-31、可写），两本各放一份账套资料
+   `datasets.py` 新开户的做法）报这家两本同期账套 T.8、T.9（会计期间 2025、次年段到今年年底、可写），两本各放一份账套资料
    （`express.facts`：供应商、存货、科目），按 T.8 落一次主档（`express.masters.apply`：建出 Express 码对得上的供应商、存货、仓，
    记下「接上时刻」）。三张已提交的采购单（票据日期 2026-06-09，同一供应商同一存货）：
    - A：网页路径照常排上、按日期准备（同期两本、没选过 → 停在「选账套」），就是 R2-5 的样子；
    - B、C：网页按日期准备成了 T.9（``ledger_book`` = T.9，停在「仓库没有对应」，不在每分钟重试的原因里，后台不会动它）；
-   - D：票据日期 2024-12-15，在两本的会计期间（2025 起、次年段到 2026-12-31）之外（Express 原生录单拒，Message#70）。
+   - D：票据日期 2024-12-15，在两本的会计期间（2025 起、次年段到今年年底）之外（Express 原生录单拒，Message#70）。
    写账规则要人定的项（对方、存货、科目…）在 T.8 上先记住（同网页选过一次），判定没有要问的，T.9 被拒只能是因为不是本对话账套。
    实验室没有真的 CC 桌面版来领，推出去的单停在已排队（写账件 ``book_key`` 就是写向哪本）。
 2. 新建页（还没建会话）选这家（月份默认当月）：账套胶囊未定（两本同期、没记住），点开选 T.8，再说第一句建对话 → 接口
@@ -49,6 +49,7 @@ assert RESULT.count("[lab-agent] '+tool") == 2 and "before.has" in RESULT and "t
     "cc_conversation_ledger.RESULT changed: match its tool-result reader again"
 from cc_lib import JS, user_month  # noqa: E402
 from erp_lib import void_documents  # noqa: E402
+from lab_year import YEAR_END  # noqa: E402
 
 # 新对话默认的月份：当月（CC 11-16 起，原来是上个月）
 CHAT_MONTH = user_month()  # 按用户时区（`cc_lib.user_month`），与流程浏览器同一时区
@@ -84,7 +85,7 @@ mapping = {{"fallback_acc": "51-03-00-00", "vat_input_acc": "11-06-01-00", "ap_a
 def year(code, label, path):
     return {{"code": code, "name": label, "company": {MY_NAME!r}, "tax_id": {MY_TAX!r}, "branch": {BRANCH!r}, "path": path,
             "root": "D:\\\\FLOWL", "row": 1, "writable": True, "uid": "flow:" + code, "period_start": "2025-01-01",
-            "period_end": "2025-12-31", "next_end": "2026-12-31", "mapping": mapping}}
+            "period_end": "2025-12-31", "next_end": {YEAR_END!r}, "mapping": mapping}}
 books.replace({DEVICE!r}, [year("T8", "T.8", {T8_PATH!r}), year("T9", "T.9", {T9_PATH!r})], now_datetime())
 frappe.db.commit()
 keys = {{row.path: row.book_key for row in frappe.get_all("Pearnly CC Book", filters={{"device": {DEVICE!r}}},
@@ -149,7 +150,7 @@ def prepare(lab, manifest):
     tag = "el" + uuid.uuid4().hex[:6]
     out = lab.python(site, SEED + f"""
 a, b, c = (bought("FLOW-EL-" + {tag!r}.upper() + suffix) for suffix in ("-A", "-B", "-C"))
-d = bought("FLOW-EL-" + {tag!r}.upper() + "-D", "2024-12-15")  # 在两本的会计期间（2025 起、次年段到 2026-12-31）之外
+d = bought("FLOW-EL-" + {tag!r}.upper() + "-D", "2024-12-15")  # 在两本的会计期间（2025 起、次年段到今年年底）之外
 web = {{name: settled(name) for name in (a, b, c, d)}}
 ready = remember_on(t8, a)
 # B、C：网页按日期准备成了 T.9（记下 ledger_book = T.9），停在「仓库没有对应」（不在每分钟重试的原因里，后台不再动它）

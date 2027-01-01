@@ -7,6 +7,7 @@ import json
 import random
 
 import erp_cc_guide_form_lib as lib
+from lab_year import YEAR_END
 
 TITLE = "ERP 版 CC 添加公司引导（直写）：勾连接里一份账套 → 复核 → 确定 → 结果卡成功带公司名与「同步中」；库里真建了这家并排上同步"
 
@@ -26,7 +27,7 @@ device = documents.new(documents.DEVICE, "PCD-ADD" + tag, {{"device_label": "LAB
                                                           "companion_version": "1.12.21"}})
 documents.new(documents.BOOK, frappe.generate_hash(length=20), {{"device": device.name, "book_key": "lab-add-" + tag, "label": name,
               "company": name, "tax_id": {tax!r}, "branch": "00000", "path": "C:/LAB/add-" + tag, "root": "C:/LAB",
-              "period_start": "2026-01-01", "period_end": "2026-12-31", "writable": 1}})
+              "period_start": "2026-01-01", "period_end": {YEAR_END!r}, "writable": 1}})
 frappe.db.commit()
 frappe.cache.delete_value(express_companies.PENDING_KEY)
 frappe.set_user({lib.USER!r})

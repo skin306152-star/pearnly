@@ -16,6 +16,7 @@ import json
 import random
 
 from desk_list import IDLE
+from lab_year import YEAR_END
 
 TITLE = "ERP 公司页「从连接添加」：勾账套建公司、手工同税号公司直接接上（公司接入重做第 2 批）"
 
@@ -40,7 +41,7 @@ for key, name, tax in (("lab-{tag}-a", "บริษัท ต่อใหม่
                        ("lab-{tag}-e", "บริษัท ใช้อยู่ {tag} จำกัด", {used!r})):
     documents.new(documents.BOOK, frappe.generate_hash(length=20), {{"device": device.name, "book_key": key, "label": name,
                   "company": name, "tax_id": tax, "branch": "00000", "path": "C:/LAB/" + key, "root": "C:/LAB",
-                  "period_start": "2026-01-01", "period_end": "2026-12-31", "writable": 1}})
+                  "period_start": "2026-01-01", "period_end": {YEAR_END!r}, "writable": 1}})
 
 hand = frappe.get_doc({{"doctype": "ERP Company", "company_name": "ห้าง มือ {tag}", "tax_id": {manual!r}, "branch": "00000",
                        "is_active": 1, "express_enabled": 0}}).insert(ignore_permissions=True)

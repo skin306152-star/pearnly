@@ -17,6 +17,7 @@ import json
 import uuid
 
 import erp_cc_operator_intake as purchase
+from lab_year import YEAR_END
 
 TITLE = "ERP CC 代录：同期两本账套、对话选的不是现用那本 → 开始前按对话那本认出、不提新建，写入计划目标是对话那本（11-30 云端真机）"
 USER = purchase.USER
@@ -50,7 +51,7 @@ mapping = {{"fallback_acc": "51-03-00-00", "vat_input_acc": "11-06-01-00", "ap_a
 def year(code, label, path):
     return {{"code": code, "name": label, "company": {MY_NAME!r}, "tax_id": {MY_TAX!r}, "branch": {BRANCH!r}, "path": path,
             "root": "D:\\\\FLOWOB", "row": 1, "writable": True, "uid": "flowob:" + code, "period_start": "2025-01-01",
-            "period_end": "2025-12-31", "next_end": "2027-12-31", "mapping": mapping}}
+            "period_end": "2025-12-31", "next_end": {YEAR_END!r}, "mapping": mapping}}
 books.replace({DEVICE!r}, [year("T8", "T.8", {T8_PATH!r}), year("T9", "T.9", {T9_PATH!r})], now_datetime())
 frappe.db.commit()
 keys = {{row.path: row.book_key for row in frappe.get_all("Pearnly CC Book", filters={{"device": {DEVICE!r}}},
