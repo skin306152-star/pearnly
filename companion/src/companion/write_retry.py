@@ -17,12 +17,13 @@ log = get_logger(__name__)
 # 重试只持本机写者锁 PEARNLY.LCK（Express 不用它），等待期间不持任何 Express 也要的锁。别的原因（被独占、行正被人锁着、索引 / 表头一直被占）照旧回服务端。
 QUICK_RETRIES = 3
 QUICK_RETRY_SECONDS = (1.0, 3.0)
+# 同一件货别人刚追加了库存卡（``STCRD:行:STKCOD taken``，D-278）：歇一下等它存完，重新算
 # 多栏键（``STKCOD+LOCCOD`` / ``ACCNUM+DEPCOD``）：首建 STLOC / GLBAL 行时 Express 同时首建了同键（code review 1204 第 7 条），重新计划时
 # 读到对方那一行、改走按增量加 / 比对后改
 # 比对后改撞上（runner ``conflict=表:行号:栏``，各写路原样回或包在「changed while writing (…)」的括号里）：写之前读到的结存 / 批次链 /
 # 主档空栏 / 作废原单那一栏，锁内比对时已被别人改了——runner 一个字节没留（或已撤干净）。重新读这一行重算再交，不回服务端等（A层接手6
 # 碰撞 D3：同一件品 Express 每 35 秒卖一次时 STMAS.MREMBAL 撞上回服务端，一张重试 18 次、13.5 分钟才写成，主会话 12-05 定本批做）
-_NUMBER_CONFLICT = re.compile(r"ISRUN:\d+:DOCNUM|:(?:DOCNUM|VOUCHER) (?:taken|pending)|:[A-Z0-9_]+(?:\+[A-Z0-9_]+)+ taken"
+_NUMBER_CONFLICT = re.compile(r"ISRUN:\d+:DOCNUM|:(?:DOCNUM|VOUCHER|STKCOD) (?:taken|pending)|:[A-Z0-9_]+(?:\+[A-Z0-9_]+)+ taken"
                               r"|(?:^|\()[A-Z][A-Z0-9_]*:\d+:[A-Z0-9_]+(?=\)|$)")
 
 

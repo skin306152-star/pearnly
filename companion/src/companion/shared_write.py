@@ -114,12 +114,16 @@ class Unique:
     不写任何东西。
 
     ``more``：多栏键的其余几栏（code review 1204 第 7 条：首建 STLOC 品×仓、GLBAL 科目×部门时 Express 同时首建同键会留两行）——
-    之后别人新追加的未删行里**每一栏**都等于本单的值才算撞上（软删行不算；「空白 = 别人正在存」只对单栏单号）。"""
+    之后别人新追加的未删行里**每一栏**都等于本单的值才算撞上（软删行不算；「空白 = 别人正在存」只对单栏单号）。
+
+    ``after=False``：只在落盘的持锁段核，写完不再核——核的不是「不许再有」，是「算的时候没看到」（同一件货别人只追加了库存卡、结存还没改，
+    ``stock_settle``，D-278）。我们写完以后别人再存这件货是正常的，不能因此撤掉写好的单。"""
     table: str
     field: str
     value: str
     since: int
     more: Tuple[Tuple[str, str], ...] = ()
+    after: bool = True
 
     def pairs(self) -> Tuple[Tuple[str, str], ...]:
         return ((self.field, self.value),) + tuple(self.more)
@@ -1695,16 +1699,16 @@ class Recorder:
     def delete(self, table: str, recno_: int) -> None:
         self._ops.append(Delete(table.upper(), int(recno_)))
 
-    def unique(self, table: str, field: str, value: str, since: int, more: Iterable[Tuple[str, str]] = ()) -> None:
+    def unique(self, table: str, field: str, value: str, since: int, more: Iterable[Tuple[str, str]] = (), after: bool = True) -> None:
         """本单号唯一（:class:`Unique`）：同一 (表, 键) 只记一次，``since`` 取较早的（多核几行无妨）。``more``：多栏键的其余几栏。"""
         more = tuple((str(name).upper(), str(v).strip()) for name, v in more)
         key = (table.upper(), field.upper(), str(value).strip(), more)
         for i, op in enumerate(self._ops):
-            if isinstance(op, Unique) and (op.table, op.field, op.value, op.more) == key:
+            if isinstance(op, Unique) and (op.table, op.field, op.value, op.more) == key and op.after == after:
                 if since < op.since:
-                    self._ops[i] = Unique(op.table, op.field, op.value, int(since), op.more)
+                    self._ops[i] = Unique(op.table, op.field, op.value, int(since), op.more, after)
                 return
-        self._ops.append(Unique(key[0], key[1], key[2], int(since), more))
+        self._ops.append(Unique(key[0], key[1], key[2], int(since), more, after))
 
     def extend(self, ops: Iterable[Op]) -> None:
         """接现成的操作清单（例：``glbal_mark.ops``）：逐条按上面的规则记（Swap / Add 照样合并）。"""
@@ -1718,7 +1722,7 @@ class Recorder:
             elif isinstance(op, Latest):
                 self.latest(op.table, op.recno, op.dates)
             elif isinstance(op, Unique):
-                self.unique(op.table, op.field, op.value, op.since, op.more)
+                self.unique(op.table, op.field, op.value, op.since, op.more, op.after)
             else:
                 self.delete(op.table, op.recno)
 
@@ -2005,7 +2009,7 @@ def check_unique(account_dir, ops: Sequence[Op], applied: "Applied", *, sleep=No
 
     尾部有这一栏空白的行（别人追加了还没填号）：等 :data:`UNIQUE_RECHECK_SECONDS` 秒再看，最多 :data:`UNIQUE_RECHECKS` 次；仍空白
     照过（记日志：可能是对方存单出错留下的空行）。只按行号读尾部、不经索引、不加锁。"""
-    checks = [op for op in ops if isinstance(op, Unique)]
+    checks = [op for op in ops if isinstance(op, Unique) and op.after]
     if not checks:
         return
     ours = {(str(table).upper(), int(number)) for table, number in applied.appended}
