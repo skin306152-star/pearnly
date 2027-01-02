@@ -2,6 +2,7 @@
 
 - ``continue``：点停止 → 单据步骤、结果卡都是没录成；点「继续」后电脑录成了 → 步骤「已录入」，下面的结果卡也要变（原来仍是「失败」）。
 - ``held``：电脑停在要人处理（D-35）→ 上面写失败，下面的结果卡原来写「单据在代录中 · 已跳过」；两处要是同一个结论、同一句原因，刷新后也一样。
+- ``product``：同 ``held``，停下的原因是产品写账那一套的码（D-253）→ 步骤行、结果卡、收尾那句、报告都说具体原因，不写「需要处理」。
 - ``late``：电脑领走后没了回执 → 点停止成结果不明 → 迟到的回执补上单号，没人再点什么（原来一直「失败 1 张」）。
 
 ERP 与 Cowork 各三条（ERP 的 ``held`` 走销售）。开卡到确定照各自的 `erp_cc_guide_operator_lib` / `cowork_cc_guide_operator_lib`。电脑那一半由另一条线程代劳：
@@ -19,7 +20,8 @@ import erp_cc_guide_operator_lib as erp
 from cc_lib import JS
 from cowork_cc_guide_docs_lib import HELP
 
-CONTINUE, LATE, HELD, ERP, COWORK = "continue", "late", "held", "erp", "cowork"
+CONTINUE, LATE, HELD, PRODUCT, ERP, COWORK = "continue", "late", "held", "product", "erp", "cowork"
+STAYS = (HELD, PRODUCT)   # 停下就不再动的
 LIBS = {ERP: erp, COWORK: cowork}
 DOCNUM = "RR-CATCHUP"
 LOST_TITLE = "FLOW-LOST"
@@ -94,13 +96,13 @@ print(json.dumps(cowork_receipt.written(job, {claim}, {DOCNUM!r})))
 """)
 
 
-HUMAN = "[OPERATOR_ITEM_MISSING] ตกลง ยกเลิก เพิ่ม แก้ไข"
+HUMAN = {HELD: "[OPERATOR_ITEM_MISSING] ตกลง ยกเลิก เพิ่ม แก้ไข", PRODUCT: "[PERIOD_LOCKED] the period is closed"}
 
 
 def _erp_hold(run, seen):
     run(f"""
 from pearnly_core.cc_desktop import jobs
-frappe.db.set_value("Pearnly CC Job", job, {{"status": "manual", "reason": {HUMAN!r}, "writing_key": None}}, update_modified=False)
+frappe.db.set_value("Pearnly CC Job", job, {{"status": "manual", "reason": {HUMAN[seen["scene"]]!r}, "writing_key": None}}, update_modified=False)
 jobs.products.job_changed(jobs.find_by_name(job))
 frappe.db.commit()
 print("{{}}")
@@ -109,7 +111,7 @@ print("{{}}")
 
 def _cowork_hold(run, seen):
     run(f"""
-cowork_receipt.stopped(job, cowork_receipt.lease(job), {HUMAN!r})
+cowork_receipt.stopped(job, cowork_receipt.lease(job), {HUMAN[seen["scene"]]!r})
 print("{{}}")
 """)
 
@@ -130,10 +132,10 @@ def _watch(lab, site, params, seen):
     while not stop.wait(2):
         got = run(SEE)
         if stage == "handed" and got["state"] == "queued" and got["job"]:
-            if late or params["scene"] == HELD:
+            if late or params["scene"] in STAYS:
                 time.sleep(6)  # 等页面先画出交出去的那一版
                 (lose if late else HOLD[params["product"]])(run, seen)
-            if params["scene"] == HELD:
+            if params["scene"] in STAYS:
                 return
             stage, first = "waiting", got["job"]
         elif stage == "waiting" and got["state"] == "not_done":
@@ -149,7 +151,7 @@ def _watch(lab, site, params, seen):
 def prepare(lab, manifest, product, scene, business="purchase"):
     params = LIBS[product].prepare(lab, manifest, business)
     params = {**params, "product": product, "scene": scene, "doc": params.get("doc") or params["intake"]}
-    seen = {"stop": threading.Event()}
+    seen = {"stop": threading.Event(), "scene": scene}
     WATCH[params["session"]] = seen
 
     def run():
@@ -177,9 +179,10 @@ def steps(params, camera_code=None):
     # `until` 不等 async 函数：自己一圈圈问，等到电脑那一半把写账件弄成「领走后没了回执」
     wait_lost = (f"for(let k=0;k<60;k++){{const t=await call('pearnly_core.express_operator.api.task_get',{{name:{json.dumps(params['task'])}}}); "
                  f"if((t||{{}}).title==={json.dumps(LOST_TITLE)}) break; await sleep(1000);}} ") if erp_late else ""
-    if params["scene"] == HELD:
+    if params["scene"] in STAYS:
         settled = ("await until(()=>/失败 \\d+ 张/.test(thread()),240); await until(()=>row()&&row().dataset.status!=='queued',160); await sleep(1500); "
-                   "const seen_={...now()}; await openSteps('cc-op-row'); await sleep(400); return {...seen_, step: step()?.dataset.tone||'', stepText: step()?.innerText||'', reloaded: !window.__catchUp};")
+                   "const seen_={...now()}; await openSteps('cc-op-row'); await sleep(400); return {...seen_, step: step()?.dataset.tone||'', stepText: step()?.innerText||'', "
+                   "ends: thread().split('\\n').filter(l=>l.includes('未完成 1 张')), reloaded: !window.__catchUp};")
         return [*base.steps(params, camera_code),
                 {"name": "停下", "shot": True, "file": "3-held", "js": JS + HELP + read + "window.__catchUp=true; " + settled},
                 {"name": "刷新", "wait_ms": 6000, "js": "setTimeout(()=>location.reload(),0); return true;"},
@@ -206,13 +209,16 @@ def judge(params, results, camera_code=None):
     by = {r.get("step"): r.get("value") or {} for r in results}
     stopped, done = by.get("点停止") or {}, by.get("录成后") or {}
     cases = LIBS[params["product"]].judge(params, results, camera_code)
-    if params["scene"] == HELD:
+    if params["scene"] in STAYS:
         for name in ("停下", "刷新后"):
             seen = by.get(name) or {}
             why = str(seen.get("rowWhy") or "")
             cases.append({"case": f"{name}：下面的结果卡与上面的步骤行是同一个结论、同一句原因，不写「已跳过」", "seen": seen,
                           "ok": seen.get("step") == "failed" and seen.get("row") == "failed" and bool(why) and why in str(seen.get("stepText") or "")
                           and "已跳过" not in str(seen.get("rowText") or "") and seen.get("reloaded") is (name == "刷新后")})
+            if params["scene"] == PRODUCT:
+                cases.append({"case": f"{name}：收尾那句也说这个具体原因，整段对话没有「需要处理」", "seen": seen,
+                              "ok": bool(seen.get("ends")) and all(why in line for line in seen["ends"]) and "需要处理" not in (seen.get("bad") or [])})
         return cases
     if params["scene"] == LATE:
         cases.append({"case": "结果不明期间：步骤标题不说失败，下面的结果卡也是结果不明（D-34、D-35）", "seen": stopped,
@@ -235,9 +241,19 @@ def verify(lab, manifest, params, camera_code=None):
     seen["thread"].join(30)
     seen["stop"].set()
     got = {k: seen.get(k) for k in ("stopped", "after", "error")}
-    if params["scene"] == HELD:
-        return [*LIBS[params["product"]].verify(lab, manifest, params, camera_code),
-                {"case": "电脑那一半照走：回执停在要人处理", "seen": got, "ok": not got["error"]}]
+    if params["scene"] in STAYS:
+        cases = [*LIBS[params["product"]].verify(lab, manifest, params, camera_code),
+                 {"case": "电脑那一半照走：回执停在要人处理", "seen": got, "ok": not got["error"]}]
+        if params["scene"] == PRODUCT:
+            told = lab.python(manifest["site"], f"""
+from pearnly_core.execution import language
+from pearnly_core.express_operator import feed
+with language.use("zh"):
+    rows = feed.report_rows(frappe.get_doc("Pearnly Express Operator Task", {params["task"]!r}), frappe._)
+print(json.dumps([row[5] for row in rows[1:]]))
+""")
+            cases.append({"case": "报告里这一张也说具体原因", "seen": told, "ok": bool(told) and all(told) and "需要处理" not in told})
+        return cases
     return [*LIBS[params["product"]].verify(lab, manifest, params, camera_code),
             {"case": "电脑那一半照走：停下后写成一次，单据已写入带单号", "seen": got,
              "ok": not got["error"] and (params["scene"] == CONTINUE or (got["stopped"] or {}).get("reason") == LOST) and (got["after"] or {}).get("docnum") == DOCNUM}]
