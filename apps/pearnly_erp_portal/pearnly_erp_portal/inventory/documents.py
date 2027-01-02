@@ -391,6 +391,7 @@ def get_entry(name):
                                  (shown.get(row.product) or {}).get("attribute")),
          "unit_cost": row.unit_cost, "unit_cost_manual": bool(row.get("unit_cost_manual")),
          "serials": units.get(row.idx, []), "photo": line_photos.saved(row) or None, "photo_url": photos.get(line_photos.saved(row)),
+         "photo_cleared": bool(line_photos.saved(row)) and doc.status != "draft" and line_photos.saved(row) not in photos,
          "tracked": row.product in tracked,
          **positions.public(row, doc.warehouse, company=company)}
         for row in doc.get("lines") or []

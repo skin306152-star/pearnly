@@ -4,7 +4,7 @@
 - 入库弹窗两行，只给第一行附（页面上选一张 1600×1200 的图，传上去缩到长边 1024，清掉再传一张）→ 提交：第一件更新，第二件不动；
 - 出库弹窗附图后点「全屏编辑」搬到整页再提交（图跟着走）；调拨一行带图；物料调整增加、减少两行各带一张，各归各位；
 - 已提交的单点开看得到这一行的图；库存页网格右格是它、只能看、点开看大图；「…」里的「选择列」两种视图都能用、记得住。
-库里与服务端：同一物料两行带图取最后一行；重跑、旧任务晚到不改；只留最近 5 张旧图、单据自己的图都还在；作废不退回；更新失败单据照常、
+库里与服务端：同一物料两行带图取最后一行；重跑、旧任务晚到不改；每件只留最近 3 张、更早的单写「已清理」、存放处连不上时登记还在、每天那趟接着清；物料图片只留当前加旧 1 张；作废不退回；更新失败单据照常、
 再跑就更新；草稿不更新、换掉的草稿图删除；别人的、重复的、不是图片的挂不上；行图不占附件名额；整单附件、物料接口都改不了库存卡，物料图片
 不跟着变；没有商品资料权限的人只更新得了这一格；改动记录写明是谁、哪张单；只有收银权限的人打得开库存卡、打不开单据的图；按台管理的物料跳过。
 """
@@ -18,7 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from erp_lib import JS, LINES, codes, js_value, warehouses  # noqa: E402
 
-TITLE = "ERP 库存单逐行附库存卡：四种单据提交后各归各位、库存页网格与选择列、旧图留 5 张、权限与失败"
+TITLE = "ERP 库存单逐行附库存卡：四种单据提交后各归各位、库存页网格与选择列、只留最近 3 张、权限与失败"
 USER = "stock@erp.regression"
 
 # 选图：画一张有本次颜色的 PNG（1600×1200），放进官方上传框的文件格，点它的主按钮；等这一行出缩略图
@@ -180,7 +180,7 @@ from frappe.core.doctype.file.utils import find_file_by_url
 from pearnly_core.originals import registered
 from pearnly_erp_portal.inventory import api, attachments, documents, serials
 from pearnly_erp_portal.masters import company as companies
-from pearnly_erp_portal.products import service as products, stock_card as cards
+from pearnly_erp_portal.products import photo_retention as retention, service as products, stock_card as cards
 STOCK, ADMIN = "stock@erp.regression", "admin@erp.regression"
 A, B, WH, TAG = {a!r}, {b!r}, {wh!r}, {tag!r}
 def photo(user=STOCK, name="p.png", content=None):
@@ -282,9 +282,50 @@ frappe.set_user(ADMIN); products.update_product(A, stock_card=paper.file_url); p
 out["only_from_lines"] = image(A) == p6.file_url and picture() == pictures
 row = frappe.db.get_value("File", p6.name, ["attached_to_doctype", "attached_to_field"])
 out["entry_keeps_its_file"] = list(row) == ["ERP Stock Entry", "stock_card"] and len([f for f in mine(A) if f.file_url == p6.file_url]) == 1
-kept = [frappe.db.exists("File", name) and bool(registered.content(name)) for name in (p1.name, p2.name, p3.name, p4.name, p5.name, p6.name)]
-out["entry_files_all_there"] = all(kept)
-out["kept_old"] = [len(mine(A)), [f.file_url for f in mine(A)][:5] == [p.file_url for p in (p6, p5, p4, p3, p2)]]
+def there(p):
+    return bool(frappe.db.exists("File", p.name)) and bool(registered.content(p.name))
+def line(name, index=0):
+    row = api.api_get_stock_entry(name=name)["lines"][index]
+    return [bool(row["photo"]), bool(row["photo_url"]), row["photo_cleared"]]
+def quiet(seconds=20):
+    end = time.time() + seconds
+    while time.time() < end:
+        frappe.db.commit()
+        if A not in retention.over_limit(): return True
+        time.sleep(0.3)
+    return False
+frappe.set_user(STOCK)
+out["settled"] = quiet()
+out["newest_three"] = [there(p) for p in (p1, p2, p3, p4, p5, p6)]
+out["one_on_item"] = [f.file_url for f in mine(A)] == [p6.file_url]
+out["old_entry"] = [line(same), line(same, 1), line(newer), line(failed)]
+# 存放处连不上：换上新的、单据照常，旧的登记还在；恢复后每天那趟接着清，再跑一遍没有要清的
+from pearnly_core.execution.errors import Deferred
+def down(*args, **kwargs): raise Deferred("oracle_unreachable", 10)
+real_discard, copying = registered.discard, frappe.enqueue
+frappe.enqueue = lambda method, **kw: None if "stock_card" in str(method) else copying(method, **kw)
+p7 = photo(); late = entry([(A, 1, p7.name)])
+frappe.enqueue = copying
+registered.discard = down
+out["down"] = refused(lambda: cards.update_from_entry(late, by=STOCK))[:24]
+out["down_keeps"] = [image(A) == p7.file_url, there(p4), retention.over_limit().get(A)]
+registered.discard = real_discard
+frappe.set_user("Administrator")
+out["swept"] = [retention.sweep() >= 1, there(p4), there(p5), A in retention.over_limit(), retention.trim(A)]
+frappe.db.commit()
+# 两件共用一份原件：清掉其中一条登记，另一条照样打得开
+twin = registered.copy(p5.name)
+registered.discard(p5.name, flags={retention.RETIRED: True}); frappe.db.commit()
+out["shared"] = [there(p5), there(twin)]
+frappe.delete_doc("File", twin.name, ignore_permissions=True, delete_permanently=True)
+# 物料图片：连换四张，只剩当前加旧 1 张
+frappe.set_user(ADMIN)
+before, shots = frappe.db.get_value("ERP Product", A, "image_url") or "", [photo(ADMIN) for _ in range(4)]
+for p in shots:
+    products.update_product(A, image_url=p.file_url); frappe.db.commit()
+out["item_images_settled"] = quiet()
+out["item_images"] = [there(p) for p in shots] + [frappe.db.get_value("ERP Product", A, "image_url") == shots[3].file_url]
+frappe.db.set_value("ERP Product", A, "image_url", before or None, update_modified=False)
 frappe.db.commit()
 print(json.dumps(out))
 """)
@@ -353,8 +394,15 @@ print(json.dumps(out))
          "ok": str(ok("failure")).startswith("RetryBackgroundJobError") and ok("failure_keeps_entry") and ok("retry") == [True, USER, True]
          and ok("queued_with_user") == [["pearnly_erp_portal.products.stock_card.update_from_entry", True, USER, True]]},
         {"case": "整单附件、物料接口都改不了库存卡，物料图片不跟着变；单据的图不挪走", "seen": first, "ok": ok("only_from_lines") and ok("entry_keeps_its_file")},
-        {"case": "物料只留当前 1 张加最近 5 张旧图，单据自己的图都还在", "seen": first,
-         "ok": ok("kept_old") == [6, True] and ok("entry_files_all_there")},
+        {"case": "每件只留最近 3 张，物料名下只有当前一条；更早的单写已清理，留着的照常能看", "seen": first,
+         "ok": ok("settled") and ok("newest_three") == [False, False, False, True, True, True] and ok("one_on_item")
+         and ok("old_entry") == [[True, False, True], [False, False, False], [True, False, True], [True, True, False]]},
+        {"case": "存放处连不上：库存卡照常换上、旧图登记还在；每天那趟接着清，再跑没有要清的", "seen": first,
+         "ok": str(ok("down")).startswith("RetryBackgroundJobError") and ok("down_keeps") == [True, True, {"cards": 2, "images": 0}]
+         and ok("swept") == [True, False, True, False, False]},
+        {"case": "两条登记共用一份：清掉一条，另一条照样打得开", "seen": first, "ok": ok("shared") == [False, True]},
+        {"case": "物料图片连换四张，只剩当前加旧 1 张", "seen": first,
+         "ok": ok("item_images_settled") and ok("item_images") == [False, False, True, True, True]},
         {"case": "草稿不更新商品；草稿里换掉的图、删草稿的图都删除；草稿打开带着图", "seen": second,
          "ok": second["draft_changes_nothing"] and second["draft_replaced"] == [False, True] and second["draft_shows"] == [True, True]
          and second["draft_deleted"] is False},

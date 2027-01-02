@@ -354,6 +354,7 @@ Clear Link,Clear Link
 Clear cart,Clear cart
 Clear customer,Clear customer
 Clear the cart?,Clear the cart?
+Cleared,Cleared
 Click to add email / phone,Click to add email / phone
 Click to choose a customer,Click to choose a customer
 Client Reference,Client Reference
@@ -3327,6 +3328,7 @@ stock.board.shelf,Shelf
 stock.board.title,Stock count workbench
 stock.board.unfreezeColumn,Unfreeze column
 stock.card.add,Add stock card
+stock.card.cleared,Cleared
 stock.card.detail,View details
 stock.card.none,No stock card
 stock.card.title,Stock card

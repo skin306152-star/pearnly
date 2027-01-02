@@ -354,6 +354,7 @@ Clear Link,清除关联
 Clear cart,清空购物车
 Clear customer,清除客户
 Clear the cart?,确定要清空购物车吗？
+Cleared,已清理
 Click to add email / phone,点击添加邮箱 / 电话
 Click to choose a customer,点击选择客户
 Client Reference,客户端引用
@@ -3327,6 +3328,7 @@ stock.board.shelf,仓位
 stock.board.title,盘点工作台
 stock.board.unfreezeColumn,取消冻结列
 stock.card.add,添加库存卡
+stock.card.cleared,已清理
 stock.card.detail,查看详情
 stock.card.none,无库存卡
 stock.card.title,库存卡

@@ -2952,7 +2952,7 @@ covers = [
 
 [[flow]]
 id = "erp.stock-entry.stock-card"
-title = "ERP 库存单逐行附库存卡：入库 / 出库 / 调拨 / 物料调整提交后更新各行物料的库存卡，库存页网格与选择列，旧图留 5 张、失败不挡单、作废不退回、权限（岳父 01-01）"
+title = "ERP 库存单逐行附库存卡：入库 / 出库 / 调拨 / 物料调整提交后更新各行物料的库存卡，库存页网格与选择列，只留最近 3 张、失败不挡单、作废不退回、权限（岳父 01-01）"
 module = "scripts/flows/erp_stock_line_card.py"
 start = "/desk/pearnly-stock-in"
 user = "stock"
@@ -2966,6 +2966,7 @@ covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/attachments.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/documents.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/products/stock_card.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/products/photo_retention.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/inventory.js",
   "apps/pearnly_core/pearnly_core/public/desk/card-grid.js",
   "apps/pearnly_erp_portal/pearnly_erp_portal/products/service.py",

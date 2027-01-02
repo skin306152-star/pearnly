@@ -135,8 +135,8 @@ class Attachments(unittest.TestCase):
         with self.assertRaises(Exception):
             A.check(["N1", "N2"], self.entry)  # 9 + 2 > 10：改单之前就拦
 
-    def file(self, attached_to=("", ""), before=None, new=False):
-        doc = types.SimpleNamespace(attached_to_doctype=attached_to[0], attached_to_name=attached_to[1])
+    def file(self, attached_to=("", ""), before=None, new=False, field=None, flags=None):
+        doc = types.SimpleNamespace(attached_to_doctype=attached_to[0], attached_to_name=attached_to[1], attached_to_field=field, flags=flags or {})
         doc.is_new = lambda: new
         doc.get_doc_before_save = lambda: None if before is None else types.SimpleNamespace(
             attached_to_doctype=before[0], attached_to_name=before[1])
@@ -150,6 +150,11 @@ class Attachments(unittest.TestCase):
             for target, method in ((entry, "on_trash"), (("ERP Stock Entry", "STE-3"), "on_trash")):
                 with self.assertRaises(Exception):
                     A.guard_file(self.file(target), method)
+            # 超出张数的旧库存卡由系统清（`photo_retention`）：只认它带的标记，也只放行行图，整单附件带了也不行
+            A.guard_file(self.file(entry, field="stock_card", flags={A.photo_retention.RETIRED: True}), "on_trash")
+            for field, flags in (("stock_card", None), (None, {A.photo_retention.RETIRED: True})):
+                with self.assertRaises(Exception):
+                    A.guard_file(self.file(entry, field=field, flags=flags), "on_trash")
             A.guard_file(self.file(("ERP Stock Entry", "STE-2")), "on_trash")  # 草稿的照常可删
             A.guard_file(self.file(("Purchase Document", "PUR-1")), "on_trash")  # 别的单据不管
             with self.assertRaises(Exception):  # 从已提交单挪走

@@ -4,13 +4,13 @@
 - 单据提交成功后由后台任务逐行更新（:func:`update_from_entry`）：哪一行附了就换哪一行的物料，没附的行不动。提交单据的人不用有商品资料权限，
   改动记录里写明是谁、哪张单。更新失败不影响单据，框架自动重试。
 - 先后按单据**提交**时间：更晚提交的单给这件附过的不盖（作废的也算，作废不退回），所以重跑、旧任务晚到都不乱。
-- 单据与物料共用同一份原件（登记文件的「复制登记」），各有各的 File：看物料的人不用有库存单权限。换下来的留最近 :data:`KEEP` 张。
+- 单据与物料共用同一份原件（登记文件的「复制登记」），各有各的 File：看物料的人不用有库存单权限。留几张、更早的何时真删见 `photo_retention`：
+  每件更新完当场清一次，没有要更新的（重试、旧任务晚到）也清，否则上次没清成的永远清不到。
 """
 import frappe
 
 DOCTYPE = "ERP Product"
 FIELD = "stock_card"
-KEEP = 5
 ENTRY = "ERP Stock Entry"
 LINE = "ERP Stock Entry Line"
 LINE_FIELD = "stock_card"
@@ -29,6 +29,7 @@ def update_from_entry(name, by=None) -> None:
     if by and by != frappe.session.user:
         frappe.set_user(by)
     from pearnly_erp_portal.inventory import serials, warehouses
+    from pearnly_erp_portal.products import photo_retention
 
     entry = frappe.db.get_value(ENTRY, name, ["name", "doc_no", "warehouse", "submitted_at"], as_dict=True)
     if not entry or not entry.submitted_at:
@@ -42,7 +43,9 @@ def update_from_entry(name, by=None) -> None:
     failed = []
     for product in sorted(chosen):
         try:
-            _update(product, chosen[product], entry)  # loop-query: 一张单附了库存卡的几件物料，每件一个事务
+            _update(product, chosen[product], entry)  # loop-query: 一张单附了库存卡的几件物料，每件两个事务
+            frappe.db.commit()
+            photo_retention.trim(product)
             frappe.db.commit()
         except Exception:  # noqa: BLE001 — 记下，别的物料照常；最后整个任务重试
             frappe.db.rollback()
@@ -69,11 +72,6 @@ def _update(product, photo, entry):
     doc.flags.ignore_links = doc.flags.ignore_mandatory = True
     doc.flags.updater_reference = {"doctype": ENTRY, "docname": entry.name, "label": entry.doc_no or entry.name}
     doc.save(ignore_permissions=True)
-    older = frappe.get_all("File", filters={**mine, "file_url": ["!=", doc.stock_card]}, pluck="name", order_by="creation desc",
-                           limit_start=KEEP, limit_page_length=1000)
-    for name in older:
-        # overwrite-ok: 这件物料自己名下的旧库存卡，物料行在同一事务里已锁
-        frappe.delete_doc("File", name, ignore_permissions=True, delete_permanently=True)  # loop-query: 超出上限的旧图，平时一张
 
 
 def _newer_entry(product, entry) -> bool:
@@ -96,4 +94,4 @@ def on_rows(rows) -> list:
     return rows
 
 
-__all__ = ["FIELD", "KEEP", "on_rows", "queue_entry", "update_from_entry"]
+__all__ = ["FIELD", "on_rows", "queue_entry", "update_from_entry"]

@@ -354,6 +354,7 @@ Clear Link,ล้างการเชื่อมโยง
 Clear cart,ล้างตะกร้า
 Clear customer,ล้างลูกค้า
 Clear the cart?,ต้องการล้างตะกร้าใช่หรือไม่
+Cleared,ลบแล้ว
 Click to add email / phone,คลิกเพื่อเพิ่มอีเมล / เบอร์โทรศัพท์
 Click to choose a customer,คลิกเพื่อเลือกลูกค้า
 Client Reference,ข้อมูลอ้างอิงจากไคลเอนต์
@@ -3327,6 +3328,7 @@ stock.board.shelf,ตำแหน่ง
 stock.board.title,หน้าปฏิบัติงานตรวจนับ
 stock.board.unfreezeColumn,ยกเลิกการตรึงคอลัมน์
 stock.card.add,เพิ่มสต็อคการ์ด
+stock.card.cleared,ลบแล้ว
 stock.card.detail,ดูรายละเอียด
 stock.card.none,ไม่มีสต็อคการ์ด
 stock.card.title,สต็อคการ์ด
