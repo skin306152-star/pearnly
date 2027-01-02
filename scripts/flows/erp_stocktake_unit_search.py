@@ -3,7 +3,7 @@
 公司临时设成「汽车」类型（跑完由运行器还原），建一件按台物料、一台在库的车，开一份盘点。打车架号中间一段 → 下拉只有这一台、带物料名 →
 点它：录入弹窗是这件物料、数量固定 1 → 保存；库里这份盘点记的就是这一台。
 再记上同车型的另一台，CC 的盘点工具按第一台的车架号「清掉」：只作废这一台，另一台还在、这一行仍算已盘 1；再清一次清了 0 条；
-按物料代码清才整件都清（D-292）。
+按物料代码清才整件都清（D-292）。上传来的盘点里同车型两台写在两个仓名下（两行）：按车架号清不再问是哪一行，只清它那一行那一台。
 """
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ frappe.db.commit()
 print(json.dumps({{"product": product, "unit": units[0], "other": units[1], "count": made["name"],
                   "code": frappe.db.get_value("ERP Product", product, "code")}}))
 """)
-    return {**out, "part": tag, "vin": f"VIN{tag}7K", "name": f"รถ {tag}", "cases": []}
+    return {**out, "part": tag, "company": co, "vin": f"VIN{tag}7K", "other_vin": f"OTHER{tag[::-1]}8L", "name": f"รถ {tag}", "cases": []}
 
 
 def steps(params, camera_code=None):
@@ -92,6 +92,17 @@ out = {{"both": live()}}
 out["one"], out["after_one"] = clear({params['vin']!r}), live()
 out["again"], out["after_again"] = clear({params['vin']!r}), live()
 out["all"], out["after_all"] = clear({params['code']!r}), live()
+from pearnly_erp_portal.masters import company as companies
+companies.set_active_company({params['company']!r})
+sheet = count.create_count(title="flow sheet {params['part']}", snapshot=False)["name"]
+row = lambda vin, place: {{"serial_no": vin, "warehouse": place, "book_qty": 1, "counted_qty": 1}}
+out["imported"] = count.apply_import(count=sheet, rows=[row({params['vin']!r}, "Lot A"), row({params['other_vin']!r}, "Lot B")])
+rows = lambda: sorted([r.sheet_warehouse, int(r.counted)] for r in frappe.get_all("ERP Stock Count Item", filters={{"count": sheet}}, fields=["sheet_warehouse", "counted"], limit_page_length=5))
+out["sheet_before"] = rows()
+out["sheet"] = json.loads(cc_tools.stocktake_count({{"count": sheet, "code": {params['vin']!r}, "recount": True}}))
+out["sheet_after"] = rows()
+out["by_code"] = json.loads(cc_tools.stocktake_count({{"count": sheet, "code": {params['code']!r}, "recount": True}}))
+count.delete_count(sheet)
 frappe.db.commit()
 print(json.dumps(out))
 """)
@@ -101,4 +112,7 @@ print(json.dumps(out))
             {"case": "clearing the same vehicle again clears nothing", "saved": got["again"],
              "ok": got["after_again"] == left and got["again"].get("voided") == 0},
             {"case": "clearing by the product code clears every vehicle of the model", "saved": got["all"],
-             "ok": got["after_all"] == [[], [[0, 0.0]]] and got["all"].get("voided") == 1}]
+             "ok": got["after_all"] == [[], [[0, 0.0]]] and got["all"].get("voided") == 1},
+            {"case": "an uploaded count with the model on two lines: a chassis number clears its own line without asking which one", "saved": [got["sheet_before"], got["sheet"], got["sheet_after"]],
+             "ok": got["sheet_before"] == [["Lot A", 1], ["Lot B", 1]] and got["sheet"].get("voided") == 1 and got["sheet_after"] == [["Lot A", 0], ["Lot B", 1]]},
+            {"case": "the product code still asks which line of the uploaded count", "saved": got["by_code"], "ok": len(got["by_code"].get("places") or []) == 2}]
