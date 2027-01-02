@@ -356,6 +356,48 @@ def test_the_bar_shows_who_controls_and_never_takes_focus():
     assert not bar.isVisible() and len(told) == 3
 
 
+def test_the_bar_is_measured_and_centred_again_when_the_screen_scale_or_size_changes():
+    """D-302：连着时换缩放 / 分辨率，提示条原来只在连上那一刻量一次：「断开」被裁或跑到屏幕外。连着来的几个信号只重放一次；
+    收起着的不会因为换屏自己冒出来。"""
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QGuiApplication
+    from PySide6.QtTest import QTest
+
+    from companion import gui_remote_bar
+    from companion.gui_font import qt_app
+
+    app = qt_app()
+    bar = gui_remote_bar.RemoteBar(lang=lambda: "zh", disconnect=lambda: None)
+    screen, placed, place = QGuiApplication.primaryScreen(), [], bar._place
+    bar._place = lambda: (placed.append(1), place())
+
+    def whole():
+        area = screen.availableGeometry()
+        return (bar.isVisible() and bar.size() == bar.sizeHint() and bar.rect().contains(bar.button.geometry())
+                and bar.y() == area.y() and abs(bar.geometry().center().x() - area.center().x()) <= 1)
+
+    def spoil():
+        bar.resize(40, 10)
+        bar.move(5000, 300)
+
+    bar.update_from({"phone": "iPhone"})
+    assert whole() and len(placed) == 1
+    for changed in (lambda: screen.logicalDotsPerInchChanged.emit(120.0), lambda: screen.geometryChanged.emit(screen.geometry()),
+                    lambda: screen.availableGeometryChanged.emit(screen.availableGeometry()),
+                    lambda: app.sendEvent(bar, QEvent(QEvent.Type.DevicePixelRatioChange)),
+                    lambda: app.primaryScreenChanged.emit(screen)):
+        placed.clear()
+        spoil()
+        changed()
+        changed()
+        QTest.qWait(gui_remote_bar.SETTLE_MS + 150)
+        assert whole() and len(placed) == 1
+    bar.update_from(None)
+    screen.geometryChanged.emit(screen.geometry())
+    QTest.qWait(gui_remote_bar.SETTLE_MS + 150)
+    assert not bar.isVisible()
+
+
 def test_a_component_installed_by_another_windows_user_reads_as_not_enabled():
     class Parts:
         def installed_version(self): return "1.0.0"
