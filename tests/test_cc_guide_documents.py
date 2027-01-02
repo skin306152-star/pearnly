@@ -1168,6 +1168,27 @@ class LedgerEntry(Base):
         self.assertEqual(found["stage"], documents.REVIEW)
         self.assertEqual([row["doc_id"] for row in found["review"]["rows"]], ["I:1", "I:2"])
 
+    def test_choosing_another_book_on_the_card_keeps_the_card_going(self):
+        """01-02 真写第二轮：系统摆着 B1，卡上改选 B2 提交，卡片当场失效。答的就是对话此刻这一本的接着走；对话被别处换成另一本的照旧失效。"""
+        for now, alive in (("B2", True), ("B3", False)):
+            with self.subTest(now=now):
+                LEDGER["view"] = {"current": "B1", "options": [{"id": b, "label": b} for b in ("B1", "B2", "B3")], "status": "set", "placed": True}
+                self.now["ledger"] = "B1"
+                self.not_writable = {"I:1": "ledger_needed", "I:2": "ledger_needed"}
+                self.items = {"I:1": [dict(PAY)], "I:2": [dict(PAY)]}
+                choose = sys.modules["pearnly_core.assistant.ledger"].choose
+
+                def chosen(session, ledger_id, by="page"):
+                    self.now["ledger"] = now
+                    return choose(session, ledger_id, by)
+
+                with mock.patch.object(sys.modules["pearnly_core.assistant.ledger"], "choose", chosen):
+                    name, found = self.to_card()
+                    self.answer_card(name, [{"key": found["card"]["questions"][0]["key"], "value": "B2"}])
+                self.assertEqual(run._stale(run._guide(self.docs[name]), self.docs[name], self.now), "" if alive else "ledger")
+                if alive:
+                    self.assertEqual(run.view(self.docs[name])["stage"], documents.ASKING)   # 接着问付款，按新选的那本
+
     def test_a_review_holding_tickets_for_the_account_set_can_ask_it_again(self):
         LEDGER["view"] = {"current": "", "options": [{"id": "B1", "label": "T.8"}], "status": "needed"}
         self.not_writable = {"I:1": "ledger_needed"}

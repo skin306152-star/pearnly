@@ -156,6 +156,15 @@ class LedgersTests(_Books):
         for key in (self.t8, self.t9):
             choices.remember(COMPANY["name"], choices.ACCOUNT_SET, "year:2025-01-01", key, "")
             self.assertEqual(self.ledgers("2031-01")["default"], key)
+        choices.remember(COMPANY["name"], choices.ACCOUNT_SET, "year:2026-01-01", self.t8, "")   # 次年段那一年选的：以最近那一年为准
+        self.assertEqual(self.ledgers("2031-01")["default"], self.t8)
+
+    def test_a_choice_made_only_for_the_following_year_is_kept_too(self):
+        """01-02 真写第二轮：账套本年段到 2025-12、次年段到 2026-12，只在 2026 年选过。拿本年段末月去查没选过，又多问了一次。"""
+        choices.remember(COMPANY["name"], choices.ACCOUNT_SET, "year:2026-01-01", self.t9, "")
+        self.assertEqual(self.ledgers("2025-12")["default"], "")
+        self.assertEqual(self.ledgers("2026-12")["default"], self.t9)
+        self.assertEqual(self.ledgers("2027-01")["default"], self.t9)
 
     def test_books_without_a_reported_period_are_not_guessed_between(self):
         """几本都没报会计期间：分不出哪本最新，空着请人选（D-315）；只有一本照旧摆上。"""

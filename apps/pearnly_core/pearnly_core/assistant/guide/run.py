@@ -29,7 +29,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, List, Mapping
+from typing import Any, Dict, Iterable, List, Mapping
 
 import frappe
 from frappe import _
@@ -349,6 +349,14 @@ def _fill_context(doc, now: Mapping[str, Any]) -> bool:
             setattr(doc, column, str(now[column]))
             filled = True
     return filled
+
+
+def _follow_book(doc, now: Mapping[str, Any], answered: Iterable[Any]) -> None:
+    """这张卡上刚答了账套、对话此刻就是答的那本：这次引导跟着换，不算在别处改了（D-315 真写：系统先摆了一本，卡上改选另一本，卡片当场失效，
+    真正该用的那本选不了）。``answered``：这次答的值（收款的账套带菜单时是 ``账套|菜单``）。对话换成了别的一本的照旧判失效（D-201）。"""
+    book = str(now.get("ledger") or "")
+    if book and any(book in (str(value), str(value).partition("|")[0]) for value in answered if isinstance(value, str)):
+        doc.ledger = book
 
 
 def _follow_month(guide: Mapping[str, Any], doc, now: Mapping[str, Any]) -> bool:
@@ -872,6 +880,7 @@ def answer(name: str, given: Mapping[str, Any], version: int | None = None, ledg
     if changed and any(by_key[key].get("apply") for key in changed):
         now = _conversation(doc.session_id)
         _fill_context(doc, now)
+        _follow_book(doc, now, [given[key] for key in changed if by_key[key].get("apply") and key in given])
         if months.step_of(guide) in changed:
             doc.period = str(now.get("period") or "")   # 刚答的月份已写回对话，不算在别处改了
     _acted(doc)
@@ -898,7 +907,9 @@ def _answer_documents(guide: Mapping[str, Any], doc, given: Mapping[str, Any]) -
         # 这次失效落定再重开（11-25）：重开的卡要按新月份进只读判定（`check_handed`），没提交的失效与月份会让 Cowork 判定拒绝
         frappe.db.commit()
         return guide_start.start(operator.get("task") or "")
-    _fill_context(doc, _conversation(doc.session_id))  # 卡上刚答了账套题的：当场记下是哪一本，之后换了才判得出失效；只收下一部分的也记（D-201）
+    now = _conversation(doc.session_id)
+    _fill_context(doc, now)  # 卡上刚答了账套题的：当场记下是哪一本，之后换了才判得出失效；只收下一部分的也记（D-201）
+    _follow_book(doc, now, _docs().books_answered(given))
     if found.get("changed"):
         # 出题到作答之间卡变了（documents.answer）：不收这次的答案，加版本推事件，页面换成此刻的卡接着走（不停在「点了不动」）
         _log_not_taken({"event": "guide_answer_card_changed", "run": doc.name, "branch": str(found["changed"])[:200]})

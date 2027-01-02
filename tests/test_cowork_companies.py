@@ -3309,6 +3309,11 @@ class ProviderLedgerTests(unittest.TestCase):
             with mock.patch.object(current_book, "remembered",
                                    lambda workspace, company_identity, day, books: [b for b in books if b["label"] == label]):
                 self.assertEqual(self._ledgers("2030-01")["default"], self.ids[label])
+        # 只在次年段那一年选过的同样算（01-02 真写第二轮）
+        with mock.patch.object(current_book, "remembered", lambda workspace, company_identity, day, books: [
+                b for b in books if b["label"] == "T.9" and day.startswith("2026")]):
+            self.assertEqual(self._ledgers("2025-12")["default"], "")
+            self.assertEqual(self._ledgers("2027-01")["default"], self.ids["T.9"])
 
     def test_books_without_a_reported_period_are_not_guessed_between(self):
         """几本都没报会计期间：分不出哪本最新，空着请人选（D-315，同 ERP）；只有一本照旧摆上。"""

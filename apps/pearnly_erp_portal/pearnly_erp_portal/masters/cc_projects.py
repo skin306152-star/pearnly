@@ -191,10 +191,12 @@ def ledgers(ref, period, work_scope, user, mode="") -> dict | None:
                 chosen = None   # 几本都没报会计期间：分不出哪本最新，也不随便摆一本
             # 最新那一年该用哪本就是哪本（选过的、一直写的）；说不出（一直写的那本不见了、同期几本没选过）就空着请人选，不随便摆一本
             # （D-315，同 Cowork `companies.provider.ledgers`）
-            own = str((chosen or {}).get("period_end") or "")[:7]
-            if own and own != first[:7]:
-                used = (ledgers(ref, own, work_scope, user, mode) or {}).get("default")
-                chosen = next((item for item in real if item["key"] == used), None)
+            # 先看它次年段的最后一个月（今年的账套还没建、记在去年那本次年段里的，选过哪本记在今年名下），再看本年段的
+            for own in dict.fromkeys(str((chosen or {}).get(name) or "")[:7] for name in ("next_end", "period_end")):
+                there = ledgers(ref, own, work_scope, user, mode) if own and own != first[:7] else None
+                if there and any(item["covers"] for item in there["options"]):
+                    chosen = next((item for item in real if item["key"] == there["default"]), None)
+                    break
     keys = {item["key"] for item in covering}
     rest = sorted((item for item in every if item["key"] not in keys and item.get("writable")),
                   key=lambda item: str(item.get("period_start") or ""), reverse=True)

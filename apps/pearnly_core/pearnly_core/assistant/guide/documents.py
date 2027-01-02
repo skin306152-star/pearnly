@@ -189,6 +189,13 @@ def ledger_question(session: str, doc_ids: List[str], unsure: List[str] = (), re
             "count": len(doc_ids), "options": options, "preselected": "", "remember": False, "free": False, **({"detail": detail} if detail else {})}
 
 
+def books_answered(given: Mapping[str, Any]) -> List[str]:
+    """交来的答案里账套题选的那本（没答回空表）。"""
+    rows = given.get("answers") if isinstance(given, Mapping) else None
+    return [str(row.get("value") or "") for row in (rows if isinstance(rows, list) else ())
+            if isinstance(row, Mapping) and str(row.get("key") or "").startswith(LEDGER_PREFIX)]
+
+
 def _side(direction: str) -> str:
     return "sales" if direction == "sales" else "purchase" if direction in ("purchase", "expense") else ""
 
