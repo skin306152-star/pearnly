@@ -460,8 +460,9 @@ def project(task, upload_states=None, tz: str = "UTC", floor=None) -> list[dict]
         code = reason_code(item["raw"])
         unknown = item["raw"] == tasks.RESULT_UNKNOWN
         detail = reason_detail(item["raw"])
+        told = _product_said(item["raw"]) if item["state"] == "not_done" else ""   # 页面不认识产品那一套的码，只会写「需要处理」（D-253）
         value = {"state": item["state"], "docnum": str(_get(row, "docnum") or ""),
-                 "voided_docnum": str(_get(row, "voided_docnum") or ""), "reason": code, "detail": detail,
+                 "voided_docnum": str(_get(row, "voided_docnum") or ""), "reason": code, "detail": detail, **({"message": told} if told else {}),
                  **({"next": next_step(item["raw"])} if item["state"] == "not_done" and next_step(item["raw"]) else {}),
                  "level": contracts.level(code) if code else "",
                  # 这一行只管显示：两个结果不明的码都不标「失败」。待答卡按 ``unknown``：只有问人的那个码出题，另一个能【重试】
@@ -863,16 +864,20 @@ def _reason_text(code, translate) -> str:
 _BARE_CODE = re.compile(r"[a-z][a-z0-9_.]*(?::\S*)?")   # 原因码：小写，冒号后面是细节；单号、整句不是
 
 
+def _product_said(raw, code="") -> str:
+    """产品（准备、写账那一套的码）对停下原因的那句话，按当前语言；代录自己的码、结果不明、产品也说不出的回空。"""
+    code = code or reason_code(raw) or "unknown"
+    if code in contracts.REASONS or code in tasks.UNKNOWN_REASONS or code in ("stopped", "unknown") or tasks._ACK_REASON.match(str(raw or "").strip()):
+        return ""
+    said = products.reason_text(raw)   # 按当前语言说：推送、重放时已换成这段对话的语言
+    # 产品没有这个码的词条、把码原样给了回来（Cowork）：不露码
+    return "" if said == str(raw or "").strip() and _BARE_CODE.fullmatch(said) else said
+
+
 def _row_reason(raw, translate, code="") -> str:
     """单据行上记的停下原因 → 一句话。代录自己的码用代录的词；别的（产品准备、写账那一套的码）以前一律说「需要处理」，看不到具体原因
     （D-253），照产品给的说，同待答卡；产品也说不出的才是「需要处理」。"""
-    code = code or reason_code(raw) or "unknown"
-    if code in contracts.REASONS or code in tasks.UNKNOWN_REASONS or code in ("stopped", "unknown") or tasks._ACK_REASON.match(str(raw or "").strip()):
-        return _reason_text(code, translate)
-    said = products.reason_text(raw)   # 按当前语言说：推送、重放时已换成这段对话的语言
-    if said == str(raw or "").strip() and _BARE_CODE.fullmatch(said):
-        said = ""   # 产品没有这个码的词条、把码原样给了回来（Cowork）：不露码
-    return said or _reason_text(code, translate)
+    return _product_said(raw, code) or _reason_text(code or reason_code(raw) or "unknown", translate)
 
 
 def _with_next(raw, translate, code="") -> str:

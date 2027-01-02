@@ -1105,6 +1105,16 @@ class LifecycleTests(unittest.TestCase):
         self.assertTrue(any(i.startswith(f"pop_{name}_resume_") for i in ids))
         self.assertTrue(any(i.endswith("_r") and f"pop_{name}_resume_" in i for i in ids))  # 继续后那张卡收口
 
+    def test_the_step_row_carries_the_product_s_words_for_its_own_codes(self):
+        """D-253：步骤行由页面按码取词，产品写账那一套的码它不认识，只写「需要处理」：结果里带服务端的那一句。代录自己的码照旧由页面说。"""
+        name = self.tasks.create("CO-1", "2026-10")["name"]
+        self.tasks.attach(name, [{"doc_id": f"H-{n}", "status": "sent"} for n in range(1, 4)], {}, "CCD-1", None)
+        self.state["statuses"] = {"H-1": {"state": "not_done", "reason": REASONS["product"]}, "H-2": {"state": "not_done", "reason": REASONS["human"]},
+                                  "H-3": {"state": "not_done", "reason": "cc_desktop.result_unknown"}}
+        self.tasks.settle(name)
+        rows = [json.loads(e["content"][0]["text"]) for e in self.feed.project(self.tasks._own(name)) if e["type"] == "agent.tool_result" and "_drow" in e["id"]]
+        self.assertEqual([row.get("message") for row in rows], ["words:" + REASONS["product"][:20], None, None])
+
     def test_the_result_card_reads_the_same_rows_as_the_steps(self):
         """D-35：引导结果卡取任务的单据行（同步骤行、收尾那句）；没定下来的不给；别人的对话读不到。"""
         name = self.tasks.create("CO-1", "2026-10")["name"]

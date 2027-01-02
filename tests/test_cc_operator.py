@@ -231,6 +231,13 @@ const failed = parts().find((p) => p.toolCallId === `pop_${T}_dA`);
 assert.deepEqual(documentRow(JSON.stringify({ state: "not_done", reason: "push.result_unknown", result_unknown: true, elsewhere: "E-LINE" }), false, null),
   { tone: "unknown", detail: co.ledger.code.result_unknown, below: "E-LINE" });   // 录进了另一本的写明是哪本（D-252）
 assert.deepEqual(documentRow(failed.result, !!failed.isError, stepProgress(state.progress, failed)), { tone: "failed", detail: op.reason.party_missing });
+// 产品写账那一套的码页面不认识：用服务端给的一句；没给、给的像内部码才写「需要处理」（D-253）
+{
+  const row = (message?: string) => documentRow(JSON.stringify({ state: "not_done", reason: "[PERIOD_LOCKED] closed", ...(message ? { message } : {}) }), true, null).detail;
+  assert.equal(row("关账了"), "关账了");
+  assert.equal(row(), op.unknownReason);
+  assert.equal(row("already_pending"), op.unknownReason);
+}
 // 暂停（执行电脑本页合成，local- 编号）：第 2/2 张 · 电脑已锁屏；旧的不盖新的
 state = project([{ type: "pearnly.progress", id: `local-${T}_1_screen_locked`, processed_at: at(11), tool_use_id: "", done: 1, total: 2, label: "screen_locked" }], state);
 assert.equal(progressText(liveProgress(state)!), `${op.nth(2, 2)} · ${op.reason.screen_locked}`);

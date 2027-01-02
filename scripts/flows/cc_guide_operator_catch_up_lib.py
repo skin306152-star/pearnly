@@ -182,7 +182,7 @@ def steps(params, camera_code=None):
     if params["scene"] in STAYS:
         settled = ("await until(()=>/失败 \\d+ 张/.test(thread()),240); await until(()=>row()&&row().dataset.status!=='queued',160); await sleep(1500); "
                    "const seen_={...now()}; await openSteps('cc-op-row'); await sleep(400); return {...seen_, step: step()?.dataset.tone||'', stepText: step()?.innerText||'', "
-                   "ends: thread().split('\\n').filter(l=>l.includes('未完成 1 张')), reloaded: !window.__catchUp};")
+                   "ends: thread().split('\\n').filter(l=>/失败 1 张/.test(l)), reloaded: !window.__catchUp};")
         return [*base.steps(params, camera_code),
                 {"name": "停下", "shot": True, "file": "3-held", "js": JS + HELP + read + "window.__catchUp=true; " + settled},
                 {"name": "刷新", "wait_ms": 6000, "js": "setTimeout(()=>location.reload(),0); return true;"},

@@ -178,6 +178,8 @@ export type DocumentResult = {
   voided_docnum?: string;
   next?: string;
   reason?: string;
+  /** 产品准备、写账那一套的码：服务端译好的一句（页面不认识这些码）。 */
+  message?: string;
   level?: Level;
   result_unknown?: boolean;
   /** 录进了另一本账套的那张：录进了哪本、几号（服务端译好的一句，D-252）。 */

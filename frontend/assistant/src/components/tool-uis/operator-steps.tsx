@@ -82,7 +82,7 @@ export function documentRow(result: unknown, isError: boolean, progress: Progres
   // 结果不明（账本里可能有、还没核对）单独一类：显示「结果不明」，不标「失败」（主会话 11-25：标失败会让人重录、重复入账）
   if (read.result_unknown || read.reason === RESULT_UNKNOWN) return { tone: "unknown", detail: co.ledger.code.result_unknown!, ...(read.elsewhere ? { below: read.elsewhere } : {}) };
   if (isError || read.state === "not_done") {
-    const reason = reasonText(read.reason ?? read.code);
+    const reason = reasonText(read.reason ?? read.code, read.message); // message：产品那一套的码由服务端给一句（D-253）
     return { tone: "failed", detail: [reason, read.docnum, read.voided_docnum ? op.voidedNo(read.voided_docnum) : "", reasonNext(read.next ?? read.reason ?? read.code)].filter(Boolean).join(" · ") };
   }
   if (read.state === "skipped" || read.state === "cancelled") return { tone: "skipped", detail: op.doc.skipped! };
