@@ -698,7 +698,7 @@ def clean_direct_maybe_written(meta: Any) -> Dict[str, str]:
 
 def clean_operator_meta(raw: Any) -> Dict[str, Any]:
     """``meta.operator`` → 只留 ``doc_type``（短字符串）、``menu_options``（字符串列表，空白归一、去空）、``partial``
-    （半截单 {docnum, missing, empty?}）、``voided``（这张作废掉的空单号）、``held``（{computer, account_set, doc}）、``masters``（随单新建的主档）、``account_dir``（实际录进了哪本）、``written_in``（在另一本里已经录过、这次没录的）与 ``dialog``（配方外业务选择框），认不出的回空。
+    （半截单 {docnum, missing, empty?}）、``to_check``（与草稿不符、等人核对的那张的单号）、``voided``（这张作废掉的空单号）、``held``（{computer, account_set, doc}）、``masters``（随单新建的主档）、``account_dir``（实际录进了哪本）、``written_in``（在另一本里已经录过、这次没录的）与 ``dialog``（配方外业务选择框），认不出的回空。
     有这些的另留 ``batch``、``doc``（哪一批的哪张单）：Cowork 只存净化后的回执，少了它们就认不出留下的空单头、业务选择框是谁的（D-19）。"""
     if not isinstance(raw, dict):
         return {}
@@ -719,6 +719,10 @@ def clean_operator_meta(raw: Any) -> Dict[str, Any]:
                           "missing": [gap for gap in OPERATOR_PARTIAL_GAPS if gap in missing],
                           # CC 桌面版 1.12.66 起：认准了是代录自己开的、一个字没录进去的空单头，才可以让人点【作废】（D-19）
                           **({"empty": True} if partial.get("empty") is True else {})}
+    # 存进去的与草稿不符：那张完整留在账本里，单号在 ``docnum``（D-284）。净化后的再净化一遍也留得住
+    check = raw.get("docnum") if raw.get("reason") == "readback_mismatch" else raw.get("to_check")
+    if isinstance(check, str) and check.strip():
+        out["to_check"] = check.strip()[:OPERATOR_DOCNUM_MAX]
     voided = raw.get("voided")
     if isinstance(voided, list):
         numbers = [n.strip()[:OPERATOR_DOCNUM_MAX] for n in voided[:_META_MAX_LIST] if isinstance(n, str) and n.strip()]
@@ -807,6 +811,12 @@ def operator_partial_docnum(meta: Any) -> str:
     if not isinstance(meta, dict):
         return ""
     return str((clean_operator_meta(meta.get(OPERATOR_META)).get("partial") or {}).get("docnum") or "")
+
+
+def operator_left_docnum(meta: Any) -> str:
+    """没录成的这张留在账本里、要人去看的那一张的单号：半截单，或与草稿不符等人核对的那张；没有回空。只给人看，不据它收迟到的回执。"""
+    clean = clean_operator_meta(meta.get(OPERATOR_META)) if isinstance(meta, dict) else {}
+    return operator_partial_docnum(meta) or clean.get("to_check", "")
 
 
 def late_partial_success(success: Any, status: Any, stored_meta: Any, docnum: Any) -> bool:

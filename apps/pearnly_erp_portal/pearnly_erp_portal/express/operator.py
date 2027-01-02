@@ -2235,7 +2235,7 @@ def _partial_docnums(halves: dict) -> dict:
 
     from pearnly_core.cc_desktop.documents import JOB
     from pearnly_core.express_operator import left_empty as shared, written_book
-    from pearnly_core.express_rules.push.common import operator_partial_docnum
+    from pearnly_core.express_rules.push.common import operator_left_docnum
 
     names = list(set(halves.values()))
     rows = frappe.get_all(JOB, filters={"name": ["in", names]}, fields=["name", "status", "meta_json"], limit_page_length=len(names))
@@ -2249,7 +2249,7 @@ def _partial_docnums(halves: dict) -> dict:
     for index, job in halves.items():
         left = shared.reported(metas.get(job)) if job in stopped else {}
         wrote = written_book.told(metas.get(job))   # 录进了另一本的（D-252）
-        found[index] = {"docnum": operator_partial_docnum(metas.get(job)), **({"left": left} if left else {}), **({"elsewhere": wrote} if wrote else {})}
+        found[index] = {"docnum": operator_left_docnum(metas.get(job)), **({"left": left} if left else {}), **({"elsewhere": wrote} if wrote else {})}
     return found
 
 

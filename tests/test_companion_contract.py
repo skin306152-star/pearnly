@@ -868,7 +868,7 @@ class WriteCheck(unittest.TestCase):
             self.assertIn(f'"{reason}": HUMAN', core)
             self.assertIn(f'"{reason}": HUMAN', desk)
         sys.path.insert(0, str(ROOT / "apps" / "pearnly_core"))
-        from pearnly_core.express_rules.push.common import clean_operator_meta, operator_partial_docnum
+        from pearnly_core.express_rules.push.common import clean_operator_meta, late_partial_success, operator_left_docnum, operator_partial_docnum
 
         got = clean_operator_meta({"partial": {"docnum": " IV0000045 ", "missing": ["total", "journal", "x"]},
                                    "held": {"computer": "PC1", "account_set": "TEST", "pid": 1}, "evidence": "C:/x.png"})
@@ -878,6 +878,15 @@ class WriteCheck(unittest.TestCase):
         self.assertEqual(operator_partial_docnum({"operator": {"partial": {"docnum": "IV0000045"}}}), "IV0000045")
         self.assertEqual(operator_partial_docnum({"operator": {"menu_options": ["x"]}}), "")
         self.assertEqual(operator_partial_docnum(None), "")
+        # 存进去的与草稿不符（D-284）：给人看单号，净化两遍也在；不当半截单收迟到的回执。别的原因带的 docnum 不算
+        raw = {"operator": {"reason": "readback_mismatch", "docnum": " HP0000124 ", "partial": {}}}
+        kept = {"operator": clean_operator_meta(raw["operator"])}
+        for meta in (raw, kept):
+            self.assertEqual(operator_left_docnum(meta), "HP0000124")
+            self.assertFalse(late_partial_success(True, "manual", meta, "HP0000124"))
+        self.assertEqual(operator_left_docnum({"operator": {"reason": "record_locked", "docnum": "HP0000124"}}), "")
+        self.assertEqual(operator_left_docnum({"operator": {"partial": {"docnum": "IV0000045"}}}), "IV0000045")
+        self.assertEqual(operator_left_docnum(None), "")
         apps = ROOT / "apps"
         cowork = method_source_of(apps / "pearnly_cowork" / "pearnly_cowork" / "assistant" / "operator_source.py", "status")
         self.assertIn("halves[len(out)] = doc.get(\"last_push_record\")", cowork.replace("'", '"'))
