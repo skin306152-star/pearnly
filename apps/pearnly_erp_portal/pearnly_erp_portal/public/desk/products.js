@@ -289,7 +289,9 @@
 					{ fieldtype: "Data", fieldname: "file_name", label: t("product.field.importFile"), read_only: 1 },
 				], t("product.action.submit"), async (_values, d) => {
 					if (!file_url) { frappe.msgprint(__("Choose a file to import")); return; }
-					const result = await p.call(SERIALS + "api_turn_on_from_file", { product: name, file_url, kind }, "POST");
+					let result = await p.call(SERIALS + "api_turn_on_from_file", { product: name, file_url, kind }, "POST");
+					if (result.job) result = await p.import_progress(result, __("serial.opening"));
+					if (result.status === "failed") return;
 					done = true;
 					d.hide();
 					p.success(`${__("serial.track")} · ${result.registered}`, "click");
@@ -789,8 +791,10 @@
 				],
 				t("product.action.import"),
 				async (_values, d) => {
-					const result = await p.call(api + "api_import_products", { file_url }, "POST");
+					let result = await p.call(api + "api_import_products", { file_url }, "POST");
 					d.hide();
+					if (result.job) result = await p.import_progress(result, t("product.action.import"));
+					if (result.status === "failed") return list?.reload();
 					p.success(t("product.notice.imported", result.created), "click");
 					if (result.failed) {
 						frappe.msgprint({

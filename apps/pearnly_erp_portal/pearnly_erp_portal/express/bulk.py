@@ -63,7 +63,7 @@ def reserve(doctype, count) -> list:
 # 采购 / 销售…，``numbering.allocate`` 在本单事务里连续发）**不走预留、不跳号**——同类大单并发时等几秒也保持连号。
 # ``tests/test_series_lock_boundaries.py`` 断言这一条。
 ASIDE_WAIT = 2
-RESERVABLE = ("ERP Stock Entry", "ERP Stock Movement")  # 只有这两种内部编号可以先预留
+RESERVABLE = ("ERP Stock Entry", "ERP Stock Movement", "ERP Serial No", "ERP Serial Movement")  # 只有这几种内部编号（文档名）可以先预留
 _POOL = "pearnly_reserved_names"
 
 
@@ -117,8 +117,9 @@ def committed(query, values=()) -> list:
         database.close()
 
 
-def counter_aside(key, floor=0):
-    """自用计数器 ``key``（``tabSeries`` 里自己一行，不是共用的 ''）在独立短连接上加一并提交，回加完的值；至少是 ``floor + 1``
+def counter_aside(key, floor=0, count=1):
+    """自用计数器 ``key``（``tabSeries`` 里自己一行，不是共用的 ''）在独立短连接上加一（``count``：一次领几个）并提交，回加完的值；
+    领到的是最后 ``count`` 个，第一个至少是 ``floor + 1``
     （第一次用时从已有的最大号接上）。两个人同时取不会拿到同一个号，也不长时间拿锁；取了没用上只留空号。取不到回 None。"""
     database = _aside_connection()
     try:
@@ -130,7 +131,7 @@ def counter_aside(key, floor=0):
                 if not row:
                     database.sql("insert ignore into `tabSeries` (`name`, `current`) values (%s, 0)", (key,))
                     row = database.sql("select `current` from `tabSeries` where `name` = %s for update", (key,))
-                number = max(int(row[0][0] or 0), int(floor or 0)) + 1
+                number = max(int(row[0][0] or 0), int(floor or 0)) + count
                 database.sql("update `tabSeries` set `current` = %s where `name` = %s", (number, key))
                 database.commit()
                 return number

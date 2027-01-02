@@ -25,7 +25,7 @@ def function(path, name):
 class ExternalNumbersAreNeverReserved(unittest.TestCase):
     def test_only_internal_numbers_can_be_reserved_aside(self):
         bulk = (ERP / "express/bulk.py").read_text(encoding="utf-8")
-        self.assertIn('RESERVABLE = ("ERP Stock Entry", "ERP Stock Movement")', bulk)
+        self.assertIn('RESERVABLE = ("ERP Stock Entry", "ERP Stock Movement", "ERP Serial No", "ERP Serial Movement")', bulk)
         self.assertIn("if doctype not in RESERVABLE:", function(ERP / "express/bulk.py", "reserve_aside"))
 
     def test_every_caller_reserves_a_document_name_or_a_movement_name_only(self):
@@ -34,7 +34,11 @@ class ExternalNumbersAreNeverReserved(unittest.TestCase):
             for line in path.read_text(encoding="utf-8").splitlines():
                 if "def reserve_aside(" not in line:
                     calls += [(path.name, match) for match in re.findall(r"reserve_aside\(([^,)]+)", line)]
-        self.assertEqual(sorted(calls), [("documents.py", "DOCTYPE"), ("documents.py", "stock.MOVEMENT")])
+        self.assertEqual(sorted(calls), [("documents.py", "DOCTYPE"), ("documents.py", "stock.MOVEMENT"), ("serials.py", "doctype")])
+
+    def test_units_reserve_their_record_names_and_nothing_printed_on_a_document(self):
+        self.assertIn("for doctype in (DOCTYPE, MOVEMENT):\n            bulk.hold(doctype, bulk.reserve_aside(doctype, len(units)))",
+                      function(ERP / "inventory/serials.py", "_turn_on"))
 
     def test_the_document_number_is_still_allocated_in_the_documents_own_transaction(self):
         create = function(ERP / "inventory/documents.py", "create_entry")
@@ -68,11 +72,12 @@ class ProductCodesContinueFromTheLargestExisting(unittest.TestCase):
 
     def test_allocation_takes_the_counter_above_that_floor_and_still_skips_codes_in_use(self):
         allocate = function(ERP / "products/service.py", "_allocate_code")
-        self.assertIn('filters={"code": ["like", f"{contracts.CODE_PREFIX}%"]}', allocate)   # 全租户的 P- 号都算进下限
+        self.assertIn("contracts.code_of(highest_code() + 1)", allocate)   # 全租户的 P- 号都算进下限，在库里算
+        self.assertNotIn("express_company", function(ERP / "products/service.py", "highest_code"))
         self.assertIn("bulk.counter_aside(CODE_COUNTER, floor=contracts.code_number(candidate) - 1)", allocate)
         self.assertIn('not codes.holders(candidate) and not frappe.db.exists(DOCTYPE, {"code": candidate})', allocate)
         counter = function(ERP / "express/bulk.py", "counter_aside")
-        self.assertIn("number = max(int(row[0][0] or 0), int(floor or 0)) + 1", counter)
+        self.assertIn("number = max(int(row[0][0] or 0), int(floor or 0)) + count", counter)
 
 
 if __name__ == "__main__":

@@ -202,7 +202,7 @@ def template_bytes(headers) -> bytes:
 
 
 def parse_workbook(data: bytes, aliases: dict | None = None) -> tuple[list[dict], list[dict]]:
-    """xlsx 字节 → (可入库的行, 行级错误)。错误每条 `{row, error}`（行号从 2 起，表头是第 1 行）。
+    """xlsx 字节 → (可入库的行, 行级错误)。可入库的行带 `row`（表里第几行）；错误每条 `{row, error}`（行号从 2 起，表头是第 1 行）。
 
     认不出表头或整张表空时抛 `ValueError`，由调用方翻译成给用户看的提示。
     """
@@ -236,7 +236,7 @@ def parse_workbook(data: bytes, aliases: dict | None = None) -> tuple[list[dict]
             if _is_blank(row):
                 continue
             try:
-                valid.append(_record(row, columns))
+                valid.append({**_record(row, columns), "row": line_no})
             except ValueError as exc:
                 errors.append({"row": line_no, "error": str(exc)})
         if not valid and not errors:

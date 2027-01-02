@@ -143,26 +143,41 @@ def _product(row, catalog, company=None):
     return product
 
 
-def _position(row, context, *, current):
+HISTORY_CHUNK = 500
+
+
+def _history(places, *, current) -> dict:
+    """这些位置（物料 × 仓）放过的期初、有没有流水、结存，一次取齐：``{(物料, 仓): {openings, moved, balances}}``。``current``：提交时
+    读此刻的（物料已锁住，别人动不了）。"""
+    places = sorted(set(places))
+    out = {place: {"openings": [], "moved": False, "balances": []} for place in places}
     suffix = " for update" if current else ""
-    parameters = (row["product"], row["warehouse"])
-    openings = frappe.db.sql(
-        "select name, as_of_date, qty, unit_cost, posted_qty from `tabERP Stock Opening` where product=%s and warehouse=%s" + suffix,
-        parameters, as_dict=True)
-    if openings:
-        previous = openings[0]
-        if (len(openings) != 1 or str(previous.as_of_date) != context["as_of_date"]
+    for start in range(0, len(places), HISTORY_CHUNK):
+        part = places[start:start + HISTORY_CHUNK]
+        wanted = {"products": tuple({product for product, _warehouse in part}), "warehouses": tuple({warehouse for _product, warehouse in part})}
+        where = " where product in %(products)s and warehouse in %(warehouses)s"
+        for field, query in (
+                ("openings", "select product, warehouse, name, as_of_date, qty, unit_cost, posted_qty from `tabERP Stock Opening`"),
+                ("balances", "select product, warehouse, qty_on_hand, value, cost_known from `tabERP Stock Balance`")):
+            for row in frappe.db.sql(query + where + suffix, wanted, as_dict=True):  # loop-query: 每 HISTORY_CHUNK 个位置一次
+                if (row.product, row.warehouse) in out:
+                    out[row.product, row.warehouse][field].append(row)
+        for place in frappe.db.sql("select distinct product, warehouse from `tabERP Stock Movement`" + where + suffix, wanted):  # loop-query: 同上
+            if tuple(place) in out:
+                out[tuple(place)]["moved"] = True
+    return out
+
+
+def _position(row, context, history):
+    found = history[row["product"], row["warehouse"]]
+    if found["openings"]:
+        previous = found["openings"][0]
+        if (len(found["openings"]) != 1 or str(previous.as_of_date) != context["as_of_date"]
                 or contracts.d(previous.qty) != row["qty"] or contracts.d(previous.unit_cost) != row["unit_cost"]
                 or contracts.d(previous.posted_qty) != row["qty"]):
             raise ValueError(ALREADY_INITIALIZED)
         return "skipped"
-    movements = frappe.db.sql(
-        "select name from `tabERP Stock Movement` where product=%s and warehouse=%s limit 1" + suffix,
-        parameters)
-    balances = frappe.db.sql(
-        "select qty_on_hand, value, cost_known from `tabERP Stock Balance` where product=%s and warehouse=%s" + suffix,
-        parameters, as_dict=True)
-    if movements or any(contracts.d(row.qty_on_hand) or contracts.d(row.value) or row.cost_known for row in balances):
+    if found["moved"] or any(contracts.d(one.qty_on_hand) or contracts.d(one.value) or one.cost_known for one in found["balances"]):
         raise ValueError(HAS_HISTORY)
     return "ready"
 
@@ -209,7 +224,7 @@ def _unit(row, product, context, numbers):
     return True
 
 
-def _unit_positions(groups, context, *, current):
+def _unit_positions(groups, context, history):
     """一个位置（商品 × 仓）上的几台合成一笔期初：台数就是期初数量，单位成本要一样；位置能不能开账同普通行。"""
     for (product, warehouse), group in groups.items():
         live = [row for row in group if not row["error"]]
@@ -220,7 +235,7 @@ def _unit_positions(groups, context, *, current):
             if len(costs) != 1:
                 raise ValueError(INVALID_ROW)
             status = _position({"product": product, "warehouse": warehouse,
-                                "qty": Decimal(len(live)), "unit_cost": costs.pop()}, context, current=current)
+                                "qty": Decimal(len(live)), "unit_cost": costs.pop()}, context, history)
         except ValueError as error:
             for row in live:
                 row.update(status="error", error=_(str(error)))
@@ -230,7 +245,7 @@ def _unit_positions(groups, context, *, current):
 
 
 def _review(rows, context, catalog, *, current=False):
-    output, seen, numbers, groups = [], {}, {}, {}
+    output, seen, numbers, groups, places = [], {}, {}, {}, []
     for number, source in enumerate(rows, 1):
         row = {key: source.get(key) for key in ("product", "product_code", "internal_code", "barcode", "unit", "warehouse", "qty",
                                                 "unit_cost", "serial_no", "secondary_no", "color")} if isinstance(source, dict) else {}
@@ -268,11 +283,19 @@ def _review(rows, context, catalog, *, current=False):
             row["amount"] = contracts.q2(row["qty"] * row["unit_cost"])
             if row["amount"] >= Decimal("1000000000000"):
                 raise ValueError("The opening stock amount is too large")
-            row["status"] = _position(row, context, current=current)
+            row["status"] = "ready"  # 位置能不能开账在整张表读完后一起核
+            places.append(row)
         except ValueError as error:
             row.update(status="error", error=_(str(error)))
         output.append(row)
-    _unit_positions(groups, context, current=current)
+    places = [row for row in places if row["status"] != "error"]
+    history = _history([*((row["product"], row["warehouse"]) for row in places), *groups], current=current)
+    for row in places:
+        try:
+            row["status"] = _position(row, context, history)
+        except ValueError as error:
+            row.update(status="error", error=_(str(error)))
+    _unit_positions(groups, context, history)
     return output
 
 
@@ -303,7 +326,7 @@ def preview(*, warehouse, as_of_date, rows, note=None):
     return _result(_review(rows, context, _catalog(rows)), context, note)
 
 
-def _submit(*, warehouse, as_of_date, rows, note, review_token=None, legacy=False, segmented=False):
+def _submit(*, warehouse, as_of_date, rows, note, review_token=None, legacy=False, segmented=False, progress=None):
     """``segmented``（网页期初批量，12-02 取号等锁）：每个位置一笔期初 + 一笔流水都从全站共用的编号计数器取号，几千行一个事务会让
     同站点别人建单等满 50 秒——分段提交（`pearnly_core.transaction.segments`），每段提交后重新锁住剩下的物料。可续：期初按「一个位置
     只放一次」、流水按固定的 ``client_uuid``；中途失败已放的留着，重新预览时它们显示为已有（跳过），再交只放剩下的（审核签名随之变，
@@ -329,7 +352,7 @@ def _submit(*, warehouse, as_of_date, rows, note, review_token=None, legacy=Fals
         frappe.throw(_(STALE_REVIEW))
     savepoint = "opening_batch_" + frappe.generate_hash(length=12)
     frappe.db.savepoint(savepoint)
-    created, skipped, names = 0, 0, []
+    created, skipped, names, placed = 0, 0, [], 0
     # 一个位置一笔期初：普通商品一行就是一个位置；按台商品同一位置的几台合成一笔，数量 = 台数，随后逐台登记
     places = {}
     for row in reviewed:
@@ -350,8 +373,10 @@ def _submit(*, warehouse, as_of_date, rows, note, review_token=None, legacy=Fals
     try:
         for group in groups:
             if segment is not None and done[0]:
-                segment.advance()  # 上一个位置放完：到段头就提交
+                if segment.advance() and progress:  # 上一个位置放完：到段头就提交
+                    progress(placed)
             done[0] += 1
+            placed += len(group)
             row = group[0]
             qty = sum((item["qty"] for item in group), Decimal(0))
             name = contracts.position_name("OPN", row["product"], row["warehouse"])
@@ -388,9 +413,11 @@ def _submit(*, warehouse, as_of_date, rows, note, review_token=None, legacy=Fals
     return {"created": created, "skipped": skipped, "openings": names}
 
 
-def submit(*, warehouse, as_of_date, rows, review_token, note=None):
+def submit(*, warehouse, as_of_date, rows, review_token, note=None, progress=None):
+    """``progress(放到第几行)``：每过一段报一次（后台提交的进度）。"""
     require_batch_access()
-    return _submit(warehouse=warehouse, as_of_date=as_of_date, rows=rows, note=note, review_token=review_token, segmented=True)
+    return _submit(warehouse=warehouse, as_of_date=as_of_date, rows=rows, note=note, review_token=review_token, segmented=True,
+                   progress=progress)
 
 
 def upsert_one(*, product, warehouse, as_of_date, qty, unit_cost=None, note=None):

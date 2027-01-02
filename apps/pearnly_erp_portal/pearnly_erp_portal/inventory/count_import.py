@@ -10,22 +10,17 @@ import time
 import frappe
 from frappe import _
 from frappe.utils import flt, now_datetime
-from frappe.utils.background_jobs import is_job_enqueued
 
-from pearnly_core.desk import scan_codes, text_search
+from pearnly_core.desk import scan_codes, sheet_import, text_search
 from pearnly_core.transaction import conflicts
 from pearnly_erp_portal.express import bulk
 from pearnly_erp_portal.inventory import count_state
-from pearnly_erp_portal.products import codes, gs1
+from pearnly_erp_portal.products import categories, codes, gs1
 
 ROWS = 200
 # 不超过这么多行当场进，更多的排后台、显示进度。最慢的是全新物料（逐件建档）：本机约 0.016 秒一行，12-31 线上同类操作比本机慢 6–12 倍，
 # 按 0.2 秒一行算 30 行约 6 秒。耗时随行数直线上升、没有拐点，这里定的是「当场最多等几秒」；它只决定在哪儿进，不限制能传多少行
 INLINE_ROWS = 30
-TIMEOUT = 1800
-KEEP_SECONDS = 3600  # 进度与结果留多久
-STARTING_SECONDS = 5  # 刚发起时请求可能还没提交、任务还没排上
-QUIET_SECONDS = 180  # 开始后这么久没有新进度，就当后台进程已经没了（一段最多几秒）
 IMPORTING = "The sheet is still being imported"
 # 认一行商品的先后：内部编码、系统编码、条码
 CODES = ("internal_code", "product_code", "barcode")
@@ -87,6 +82,49 @@ class Codes:
         for field in codes.FIELDS:
             if product.get(field):
                 self.fresh |= _forms(product[field])
+
+
+def create_ahead(task, company, known, rows, first, tracking) -> dict:
+    """这一段里系统没有的物料先成批建好（`products.batch`，01-02：线上 883 行全新物料逐件建等了 170 秒），回 ``{第几行: 物料}``。
+
+    只拿 `count.apply_import` 走到那一行也会当场新建、而且没有疑问的；码被占着、同一段里重复、字段不合格的不在里面，走到那一行照旧
+    `create_product_here`，由它认或由它报。会提交，做完重新锁住盘点。"""
+    from pearnly_erp_portal.express import push as express_push
+    from pearnly_erp_portal.inventory import count
+    from pearnly_erp_portal.products import batch
+
+    def wanted(row):
+        return (row.get("product_name") and not (row.get("serial_no") and tracking) and known.unused(row)
+                and not any(scan_codes.web_address(row.get(key)) for key in CODES))
+
+    fresh, used = [], set()
+    for number, row in enumerate(rows, start=first):
+        if wanted(row):
+            forms = set().union(*(_forms(code) for code in _codes(row)))
+            if not forms & used:  # 同一个码换一种写法（UPC / EAN、带不带批号）前面已有：走到那一行再认，是同一件
+                fresh.append((number, row))
+            used |= forms
+    if len(fresh) < 2:
+        return {}
+    owner, records, sorts = express_push.owner(company, task.creation) or "", [], {}
+    for _number, row in fresh:
+        given = count.sheet_record(row)
+        try:
+            text = given["category"]
+            if text and text not in sorts:
+                sorts[text] = categories.accept(text)  # loop-query: 一种分类只认一次
+            records.append(count.here_record(task, company, owner=owner, **{**given, "category": sorts.get(text)}))  # loop-query: 归属已带进来，不查
+        except Exception:  # noqa: BLE001 - 不合格的留给逐件那条路报；码照样占住先后
+            frappe.clear_messages()
+            records.append({"barcode": given["code"], "internal_code": given["internal_code"]})
+    frappe.db.commit()  # 前面的行先落定：撞上别人的写（死锁）时只重来这一段，不连累已进的
+    made = conflicts.attempt(batch.create, records, owner=owner or None)
+    frappe.db.commit()
+    count_state.lock_task(task.name)
+    out = {}
+    for index, doc in made.items():
+        out[fresh[index][0]] = frappe._dict({field: doc.get(field) for field in doc.meta.get_valid_columns()})
+    return out
 
 
 class Batch:
@@ -160,26 +198,7 @@ class Batch:
                                        "user": frappe.session.user})
 
 
-# ── 后台导入：进度放缓存，页面按任务号来问 ─────────────────────────────────────
-
-
-def _key(job) -> str:
-    return f"erp-count-import:{job}"
-
-
-def _read(name):
-    return frappe.cache.get_value(_key(name), expires=True, use_local_cache=False)  # 直读 Redis，不用本次请求里读过的旧值
-
-
-def _save(job, **values) -> None:
-    held = _read(job) or {}
-    frappe.cache.set_value(_key(job), {**held, **values, "at": time.time()}, expires_in_sec=KEEP_SECONDS)
-
-
-def _live(job, held) -> bool:
-    """还在排队或在跑。进程被杀（重启、内存不够）时缓存里还写着在跑：再看任务本身在不在、多久没动静。"""
-    return held.get("status") in ("queued", "running") and is_job_enqueued(_key(job)) and (
-        held["status"] == "queued" or time.time() - held["at"] < QUIET_SECONDS)
+# ── 后台导入：排队、进度与结果走共用的 `pearnly_core.desk.sheet_import` ──────────────
 
 
 def refuse_while_importing(count, *, deleting=False) -> None:
@@ -187,18 +206,19 @@ def refuse_while_importing(count, *, deleting=False) -> None:
     不许拿半张表当账本接着盘。"""
     if not frappe.db.get_value("ERP Stock Count", count, "sheet_loading"):
         return
-    job = _read(count)
+    job = sheet_import.read(count)
     # 小表当场进、没有后台任务：看它是不是刚开始进
-    if _live(job, _read(job) or {}) if job else time.time() - (_read(f"{count}:since") or 0) < QUIET_SECONDS:
+    if sheet_import.live(job, sheet_import.read(job) or {}) if job else \
+            time.time() - (sheet_import.read(f"{count}:since") or 0) < sheet_import.QUIET_SECONDS:
         frappe.throw(_(IMPORTING))
     if not deleting:
-        frappe.throw(_("Import failed"))
+        frappe.throw(_(sheet_import.FAILED))
 
 
 def loading(count, going) -> None:
     """单上记着「表还没进完」：进完才去掉，进程被掐断的就一直留着。"""
     frappe.db.set_value("ERP Stock Count", count, "sheet_loading", int(going), update_modified=False)
-    frappe.cache.set_value(_key(f"{count}:since"), time.time() if going else 0, expires_in_sec=KEEP_SECONDS)
+    sheet_import.put(f"{count}:since", time.time() if going else 0)
 
 
 def discard(count) -> None:
@@ -206,53 +226,28 @@ def discard(count) -> None:
     from pearnly_erp_portal.inventory import count as counts
 
     frappe.db.rollback()
-    frappe.cache.delete_value(_key(f"{count}:since"))
+    frappe.cache.delete_value(sheet_import.key(f"{count}:since"))
     if frappe.db.exists(counts.COUNT, count):
         counts.delete_count(count)
     frappe.db.commit()
 
 
 def start(count, file_url, total) -> dict:
-    job = frappe.generate_hash(length=32)
-    _save(job, user=frappe.session.user, status="queued", done=0, total=total, name=count)
-    frappe.cache.set_value(_key(count), job, expires_in_sec=KEEP_SECONDS)
+    made = sheet_import.start("pearnly_erp_portal.inventory.count_import.run", total=total, held={"name": count}, count=count, file_url=file_url)
+    sheet_import.put(count, made["job"])
     loading(count, True)
-    frappe.enqueue("pearnly_erp_portal.inventory.count_import.run", queue="default", timeout=TIMEOUT, enqueue_after_commit=True,
-                   job_id=_key(job), job=job, count=count, file_url=file_url, lang=frappe.local.lang)
-    return {"job": job, "total": total}
-
-
-def state(job) -> dict:
-    held = _read(str(job or "")) or {}
-    if not held or held["user"] != frappe.session.user:
-        frappe.throw(_("Not permitted"), frappe.PermissionError)
-    if held["status"] in ("queued", "running") and time.time() - held["at"] > STARTING_SECONDS and not _live(job, held):
-        held = _read(job) or held  # 任务可能就在刚才这一下做完了
-        if held["status"] in ("queued", "running"):
-            held = {**held, "status": "failed", "error": _("Import failed")}
-    return {key: value for key, value in held.items() if key not in ("user", "at")}
+    return made
 
 
 def run(job, count, file_url, lang=None) -> None:
-    """后台任务：以发起人的身份（``frappe.enqueue`` 带着）把表并进盘点。业务上的拒绝照原话给页面，程序错误只给一句、细节进错误日志。"""
-    from pearnly_core.execution import language
+    """后台任务：把表并进盘点。没进完就出错的，把半截的盘点删掉。"""
     from pearnly_erp_portal.inventory import api, count as counts
 
-    language.settle(lang)
-    try:
+    def doing(progress):
         rows, problems = api._stock_rows(file_url)
-        _save(job, status="running")
-        done = counts.apply_import(count=count, rows=rows, progress=lambda at: _save(job, done=at))
+        done = counts.apply_import(count=count, rows=rows, progress=progress)
         loading(count, False)
-        frappe.db.commit()
-    except Exception as error:  # noqa: BLE001 - 收尾：结果一定写给页面，不让进度条一直等
-        frappe.db.rollback()
-        refused = isinstance(error, frappe.ValidationError)
-        if not refused:
-            frappe.log_error(title="Stock count import failed", reference_doctype=counts.COUNT, reference_name=count)
-            frappe.db.commit()
-        text = str(error) if refused and str(error) else _("Import failed")
-        _save(job, status="failed", error=text)  # 先标失败：在跑的盘点不许删
-        discard(count)
-        return
-    _save(job, status="done", done=len(rows), rows=done["rows"], counted=done["counted"], problems=done["problems"] + problems)
+        return {"done": len(rows), "rows": done["rows"], "counted": done["counted"], "problems": done["problems"] + problems}
+
+    sheet_import.work(job, lang, doing, title="Stock count import failed",
+                      reference={"reference_doctype": counts.COUNT, "reference_name": count}, undo=lambda: discard(count))

@@ -611,7 +611,7 @@
 						}, "POST");
 					} finally { frappe.dom.unfreeze(); }
 					d.hide();
-					if (created.job) created = { ...created, ...await import_progress(created) };
+					if (created.job) created = { ...created, ...await p.import_progress(created, t("stock.count.modeImport")) };
 					// 关了进度条或去了别的页的人，做完只告诉结果，不把人拉回来
 					const here = !created.away && frappe.get_route()[0] === root && frappe.get_route().length === 1;
 					if (created.status !== "failed") {
@@ -639,37 +639,6 @@
 				dialog.set_df_property("warehouse", "hidden", importing ? 1 : 0);
 			}
 			toggle_import();
-		}
-
-		// 大表在后台进：原生进度条，数字是真进了几行（服务端每写完一段记一次）。关掉进度条不影响导入。
-		async function import_progress({ job, total }) {
-			const title = t("stock.count.modeImport");
-			let shown, closed = false, missed = 0;
-			const draw = done => {
-				if (closed) return;
-				const bar = frappe.show_progress(title, done, total, `${p.number(done)} / ${p.number(total)}`);
-				if (bar !== shown) { shown = bar; bar.$wrapper.one("hide.bs.modal", () => { closed = true; }); }
-			};
-			draw(0);
-			try {
-				for (;;) {
-					await new Promise(resolve => setTimeout(resolve, 1000));
-					let state;
-					try {
-						state = await p.call(api + "api_stock_count_import_state", { job });
-						missed = 0;
-					} catch (error) {
-						// 断网一两下接着问；服务端明确拒绝、或一直连不上才停
-						if (error?.status && error.status < 500 || ++missed >= 10) throw error;
-						continue;
-					}
-					if (state.status === "failed") frappe.msgprint({ title, indicator: "red", message: p.escape(state.error) });
-					if (state.status === "done" || state.status === "failed") return { rows: 0, ...state, away: closed };
-					draw(state.done);
-				}
-			} finally {
-				if (!closed) frappe.hide_progress();
-			}
 		}
 
 		// 表里认不出的行逐条列出来（坏行只跳过自己，别的照进）—— 不悄悄吞掉。

@@ -229,9 +229,10 @@
 			if (!reviewed) return;
 			return run(async () => {
 				const snapshot = reviewed;
-				const result = await p.call(api + "api_submit_stock_opening",
+				let result = await p.call(api + "api_submit_stock_opening",
 					{ ...snapshot.payload, review_token: snapshot.token }, "POST");
-				if (!active()) return;
+				if (result.job) result = await p.import_progress(result, w("title"));
+				if (!active() || result.status === "failed") return;
 				p.success(w("saved", result.created, result.skipped)); back();
 			});
 		}
