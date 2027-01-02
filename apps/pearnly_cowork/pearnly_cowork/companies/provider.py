@@ -131,15 +131,15 @@ def ledgers(ref, period, work_scope, user, mode="") -> dict:
     else:
         usable = identity.writable_first(sets)
         chosen = (usable or [None])[0]  # 一本都不覆盖：最新一本可写的
-        if len(usable) > 1 and not chosen.get("period_end"):
-            chosen = None   # 几本都没报会计期间：分不出哪本最新，也不随便摆一本（同 ERP）
         # 最新那一年该用哪本就是哪本（选过的、一直写的）；说不出（一直写的那本不见了、同期几本没选过）就空着请人选，不随便摆一本（D-315）
         # 先看它次年段的最后一个月（今年的账套还没建、记在去年那本次年段里的，选过哪本记在今年名下），再看本年段的（同 ERP）
         for own in dict.fromkeys(str((chosen or {}).get(name) or "")[:7] for name in ("next_end", "period_end")):
-            there = ledgers(ref, own, work_scope, user, mode) if own and own != month else None
-            if there and any(item["covers"] for item in there["options"]):
-                chosen = next((item for item in usable if item["identity"] == there["default"]), None)
+            if own and identity.covering(sets, own):   # 那个月真有账套覆盖才去问；期间没报全的哪个月都不算覆盖，不来回问
+                used = ledgers(ref, own, work_scope, user, mode)["default"]
+                chosen = next((item for item in usable if item["identity"] == used), None)
                 break
+        else:
+            chosen = chosen if len(usable) == 1 else None   # 哪个月都说不出：只有一本才用它
     marked = {id(item) for item in covering}
     ordered = covering + [item for item in sets if id(item) not in marked and item.get("writable") is not False]
     shown = ordered[:LEDGER_OPTIONS_MAX]

@@ -187,16 +187,16 @@ def ledgers(ref, period, work_scope, user, mode="") -> dict | None:
         if chosen is None:
             real = [item for item in writable if not _blank_template(item)]
             chosen = max(real, key=lambda item: str(item.get("period_end") or ""), default=None)
-            if len(real) > 1 and not chosen.get("period_end"):
-                chosen = None   # 几本都没报会计期间：分不出哪本最新，也不随便摆一本
             # 最新那一年该用哪本就是哪本（选过的、一直写的）；说不出（一直写的那本不见了、同期几本没选过）就空着请人选，不随便摆一本
             # （D-315，同 Cowork `companies.provider.ledgers`）
             # 先看它次年段的最后一个月（今年的账套还没建、记在去年那本次年段里的，选过哪本记在今年名下），再看本年段的
             for own in dict.fromkeys(str((chosen or {}).get(name) or "")[:7] for name in ("next_end", "period_end")):
-                there = ledgers(ref, own, work_scope, user, mode) if own and own != first[:7] else None
-                if there and any(item["covers"] for item in there["options"]):
-                    chosen = next((item for item in real if item["key"] == there["default"]), None)
+                if own and _covering(ref, own, mode)[2]:   # 那个月真有账套覆盖才去问；期间没报全的哪个月都不算覆盖，不来回问
+                    used = ledgers(ref, own, work_scope, user, mode)["default"]
+                    chosen = next((item for item in real if item["key"] == used), None)
                     break
+            else:
+                chosen = chosen if len(real) == 1 else None   # 哪个月都说不出：只有一本才用它
     keys = {item["key"] for item in covering}
     rest = sorted((item for item in every if item["key"] not in keys and item.get("writable")),
                   key=lambda item: str(item.get("period_start") or ""), reverse=True)

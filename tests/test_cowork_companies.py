@@ -3317,10 +3317,11 @@ class ProviderLedgerTests(unittest.TestCase):
 
     def test_books_without_a_reported_period_are_not_guessed_between(self):
         """几本都没报会计期间：分不出哪本最新，空着请人选（D-315，同 ERP）；只有一本照旧摆上。"""
-        for row in self.rows:
-            for name in ("period_start", "period_end", "next_end"):
-                row["attributes"].pop(name, None)
-        self.assertEqual(self._ledgers("2026-10")["default"], "")
+        for names in (("period_start",), ("period_end", "next_end")):   # 先是只报了期末（不许来回问停不下来），再是都没报
+            for row in self.rows:
+                for name in names:
+                    row["attributes"].pop(name, None)
+            self.assertEqual(self._ledgers("2026-10")["default"], "")
         for row in self.rows[:2]:
             row["attributes"]["writable"] = False
         self.assertEqual(self._ledgers("2026-10")["default"], self.ids["T.9"])

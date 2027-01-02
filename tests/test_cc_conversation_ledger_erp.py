@@ -168,11 +168,11 @@ class LedgersTests(_Books):
 
     def test_books_without_a_reported_period_are_not_guessed_between(self):
         """几本都没报会计期间：分不出哪本最新，空着请人选（D-315）；只有一本照旧摆上。"""
-        def book(key):
-            return {"key": key, "path": "C:\\" + key, "label": "Same name", "writable": 1, "period_start": None, "period_end": None}
-        for listed, want in ((["k1", "k2"], ""), (["k1"], "k1")):
-            with mock.patch.object(books, "for_company", lambda *a, **k: [book(key) for key in listed]):
-                self.assertEqual(self.ledgers("2026-11")["default"], want)
+        for span in ({"period_end": None}, {"period_end": "2025-12-31", "next_end": "2026-12-31"}):   # 都没报；只报了期末（不许来回问停不下来）
+            for listed, want in ((["k1", "k2"], ""), (["k1"], "k1")):
+                found = [{"key": key, "path": "C:\\" + key, "label": "Same name", "writable": 1, "period_start": None, **span} for key in listed]
+                with mock.patch.object(books, "for_company", lambda *a, **k: found):
+                    self.assertEqual(self.ledgers("2026-11")["default"], want)
 
     def _template_and_test(self):
         # 11-28 真机：云端 Z1（TEST）与 Express 空白模板（DAT）同税号同分店同年度，这个月都不覆盖时默认落到了 DAT
