@@ -302,12 +302,12 @@ out["queued_with_user"] = [(m, kw.get("name") == failed, kw.get("by"), kw.get("e
 frappe.set_user("Administrator"); cards.update_from_entry(failed, by=STOCK)
 v = frappe.get_all("Version", filters={"ref_doctype": "ERP Product", "docname": A}, fields=["owner", "data"], order_by="creation desc", limit=1)[0]
 out["retry"] = [image(A) == p4.file_url, v.owner, json.loads(v.data)["updater_reference"]["docname"] == failed]
-# 再来两张，凑出要清的旧图；整单附件、物料接口都改不了它，物料图片不跟着变
+# 再来两张，凑出要清的旧图；整单附件不更新它，拿附件的地址到物料接口也不算换，物料图片不跟着变（清掉见 `erp_product_stock_card.py`）
 p5, p6 = photo(), photo()
 for p in (p5, p6):
     entry([(A, 1, p.name)]); settled(A, p.file_url)
 paper = photo(); entry([(A, 1, None)], attachments=json.dumps([paper.name])); time.sleep(1.5)
-frappe.set_user(ADMIN); products.update_product(A, stock_card=paper.file_url); products.update_product(A, stock_card="")
+frappe.set_user(ADMIN); products.update_product(A, stock_card=paper.file_url)
 out["only_from_lines"] = image(A) == p6.file_url and picture() == pictures
 row = frappe.db.get_value("File", p6.name, ["attached_to_doctype", "attached_to_field"])
 out["entry_keeps_its_file"] = list(row) == ["ERP Stock Entry", "stock_card"] and len([f for f in mine(A) if f.file_url == p6.file_url]) == 1
