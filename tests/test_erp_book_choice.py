@@ -4,6 +4,7 @@
 Run with Frappe installed (candidate image). No Site, database or network: 账套名单、记忆、公司行都是替身。
 """
 import json
+import re
 import unittest
 from unittest.mock import patch
 
@@ -36,7 +37,13 @@ class BookChoice(unittest.TestCase):
         self.enterContext(patch.object(choices, "chosen", side_effect=lambda company, kind, subject:
                                        self.memory.get((company, kind, subject), "")))
         self.enterContext(patch.object(choices, "years_chosen", side_effect=lambda company: [
-            (subject[5:], value) for (_company, _kind, subject), value in self.memory.items() if subject.startswith("year:")]))
+            (subject[5:], value) for (_company, kind, subject), value in self.memory.items() if kind == choices.ACCOUNT_SET]))
+        self.enterContext(patch.object(choices, "years_written", side_effect=lambda company: [
+            (subject[5:], value) for (_company, kind, subject), value in self.memory.items() if kind == choices.WRITTEN_BOOK]))
+        self.ledger = {"express_enabled": 1}
+        self.enterContext(patch.object(choices, "company_ledger", side_effect=lambda company: self.ledger))
+        self.enterContext(patch.object(target, "EXPRESS_KEY", re.compile("K.")))
+        self.enterContext(patch("pearnly_core.cc_desktop.books.find", side_effect=lambda key: next((b for b in self.books if b["key"] == key), None)))
         self.enterContext(patch.object(choices, "remember", side_effect=lambda company, kind, subject, value, label="":
                                        self.memory.__setitem__((company, kind, subject), value)))
         self.enterContext(patch.object(book_choice.push, "linked", return_value=True))
@@ -142,6 +149,72 @@ class BookChoice(unittest.TestCase):
         self.assertNotIn("choice_needed:account_set", contracts.POLL_REASONS)
         self.assertTrue(contracts.needs_person(contracts.HELD, contracts.BOOK_AWAY))      # 等的时候在「待处理」里看得见
         self.assertEqual(contracts.ledger_word(contracts.HELD, contracts.BOOK_AWAY), contracts.ENTERING)   # 自己会接着写：同「没有能写的电脑」
+
+    def test_the_book_left_does_not_stand_in_for_the_one_always_written(self):
+        """D-309：只连着 K2 时就开始写，从没被问过；后来多连了同名的 K1，K2 又不见了。原来不问就写进 K1。"""
+        company, day = frappe._dict(COMPANY), "2026-03-05"
+        self.books = [SAME_B]
+        self.assertEqual(target.pick(company, day)["book"]["key"], "K2")              # 从没写过：只有一本，照旧直接用
+        target.wrote("CO-1", "K2", day)
+        self.assertEqual(self.memory, {("CO-1", choices.WRITTEN_BOOK, "year:2026-01-01"): "K2"})
+        self.assertEqual((target.pick(company, day)["reason"], target.masters_choice(company, day)), ("", None))
+        self.books = [SAME_A]
+        held = target.pick(company, day)
+        self.assertEqual((held["book"], target.hold_of(held), held["subject"]), (None, contracts.BOOK_AWAY, "year:2026-01-01"))
+        self.assertIsNone(target.current(company, day))                                # 主档也不读剩下那本
+        self.assertIsNone(book_choice.question("CO-1", day))                           # LINE 收票前不问：存成单等它回来
+        self.assertEqual(target.pick(company, "2025-03-05")["reason"], contracts.NO_BOOK)
+        asked = json.dumps([{"kind": choices.ACCOUNT_SET, "options": held["options"]}])
+        self.assertIsNone(choices.returned(held, asked))
+        self.books = [SAME_B]                                                          # 它回来了、只有它：自己接着写
+        self.assertTrue(choices.returned(target.pick(company, day), asked))
+        self.books = [SAME_A, SAME_B]                                                  # 两本都在、没选过：等人选
+        self.assertIs(choices.returned(target.pick(company, day), asked), False)
+        self.books = [SAME_A]
+        book_choice.choose("CO-1", "K1", day)                                          # 人选了剩下那本：记住，不再问
+        self.assertEqual(target.pick(company, day)["book"]["key"], "K1")
+
+    def test_a_book_of_the_ledger_used_before_is_not_the_usual_one(self):
+        """换过账本的公司：以前那种账本的账套永远不在现在的名单里，记了会把单全拦下。"""
+        for ledger, key, noted in (({"mrerp_enabled": 1, "mrerp_connection": "M"}, "K2", False), ({"mrerp_enabled": 1, "mrerp_connection": "M"}, "1069", True),
+                                   ({"express_enabled": 1}, "1069", False), ({}, "K2", True), ({"mrerp_connection": "M"}, "K2", False)):
+            with self.subTest(ledger=ledger, key=key):
+                self.ledger, self.memory = ledger, {}
+                target.wrote("CO-1", key, "2026-03-05")
+                self.assertEqual(bool(self.memory), noted)
+
+    def test_a_document_waiting_is_never_written_into_the_book_it_was_asked_about(self):
+        """停着等 K2 的单，题里列着剩下的 K1；期间有人在对话里点名写进 K1：停着的仍不自己写进 K1（Express、MR.ERP 的巡检都带着题来问）。"""
+        company, day = frappe._dict(COMPANY), "2026-03-05"
+        self.books = [SAME_B]
+        target.wrote("CO-1", "K2", day)
+        self.books = [SAME_A]
+        asked = json.dumps([{"kind": choices.ACCOUNT_SET, "options": target.pick(company, day)["options"]}])
+        target.wrote("CO-1", "K1", day)
+        self.assertFalse(choices.returned(target.pick(company, day), asked))
+
+    def test_writing_into_the_book_left_makes_it_the_usual_one(self):
+        company, day = frappe._dict(COMPANY), "2026-03-05"
+        self.books = [SAME_A, SAME_B]
+        target.wrote("CO-1", "K2", day)
+        target.wrote("CO-1", "K1", day)                                                # 对话里点名写进 K1：最近写的是它
+        self.assertEqual(self.memory, {("CO-1", choices.WRITTEN_BOOK, "year:2026-01-01"): "K1"})
+        self.books = [SAME_A]
+        self.assertEqual(target.pick(company, day)["book"]["key"], "K1")
+        self.books = []                                                                # 写完那本就撤了：仍记在原来那一年名下
+        target.wrote("CO-1", "K2", day)
+        self.assertEqual(self.memory, {("CO-1", choices.WRITTEN_BOOK, "year:2026-01-01"): "K2"})
+
+    def test_this_years_written_book_is_missed_when_only_last_years_is_left(self):
+        company, day = frappe._dict(COMPANY), "2026-03-05"
+        self.books = [SAME_B, LAST_YEAR]
+        target.wrote("CO-1", "K2", day)
+        target.wrote("CO-1", "K0", "2025-03-05")
+        self.books = [LAST_YEAR]
+        self.assertEqual(target.hold_of(target.pick(company, day)), contracts.BOOK_AWAY)
+        self.assertEqual(target.pick(company, "2025-03-05")["book"]["key"], "K0")      # 去年的单照写去年那本
+        self.memory.pop(("CO-1", choices.WRITTEN_BOOK, "year:2026-01-01"))             # 今年还没写过、去年写的就是它（次年段）：照写
+        self.assertEqual(target.pick(company, day)["book"]["key"], "K0")
 
     def test_last_years_book_does_not_stand_in_for_this_years(self):
         """独立审查：2025 选过 C 盘副本（含次年段），2026 选的是服务器那本；夜里只剩 C 盘那本时，不问就把 2026 的单写进去。"""

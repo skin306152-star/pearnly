@@ -719,6 +719,10 @@ def _conclude(doctype, name, values, prepared, book, company):
         values = {"ledger_state": express_contracts.HELD, "ledger_reason": f"{contracts.UNKNOWN}: {contracts.MOVED_DURING_IMPORT}",
                   "ledger_needed": None, "ledger_docnum": (values.get("ledger_docnum") if written else row.ledger_docnum) or ""}
     _set(doctype, name, values)
+    if written:
+        from pearnly_erp_portal.express import own_book, target
+
+        target.wrote(company, book["key"], frappe.db.get_value(doctype, name, own_book.DATES[doctype]), book)  # 这一年写的是哪本（D-309）
     frappe.db.commit()
     return values
 
@@ -959,7 +963,7 @@ def _account_set_found(doctype):
             seen[key] = catalog.pick(row.company, key[1]) if handles(row.company) else None  # loop-query: 同公司同日期只看一次
         now_set = seen.get(key) if key else None
         # 等选过的那本的：只在那本（或人刚改选的那本）在了才写，绝不写剩下的那本（D-213）
-        if not now_set or (express_choices.returned(now_set) is not True if away else now_set["reason"] == express_contracts.NO_BOOK):  # loop-query: 只有等选过的那本的
+        if not now_set or (express_choices.returned(now_set, found.ledger_needed) is not True if away else now_set["reason"] == express_contracts.NO_BOOK):  # loop-query: 只有等选过的那本的
             continue
         try:
             now = _row(doctype, found.name, [*waiting, "ledger_reason", "ledger_needed"], for_update=True)  # loop-query: 账套刚补上的那几张

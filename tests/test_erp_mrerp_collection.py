@@ -328,6 +328,14 @@ sys.modules.setdefault("frappe.utils.password", frappe.utils.password)
 import pearnly_erp_portal.mrerp as mrerp_switch  # noqa: E402
 from pearnly_erp_portal.collection import contracts, mrerp as ledger  # noqa: E402
 from pearnly_erp_portal.mrerp import catalog as mrerp_catalog  # noqa: E402
+import pearnly_erp_portal.express  # noqa: E402,F401
+
+
+# 选账套的那份要完整的 Frappe，这里只收「写成了记下是哪本」（`express.target.wrote`，D-309）；真规则在 tests/test_erp_book_choice.py
+WROTE = []
+_target = types.ModuleType("pearnly_erp_portal.express.target")
+_target.wrote = lambda company, key, day, book=None: WROTE.append((company, key, str(day or "")[:10]))
+sys.modules["pearnly_erp_portal.express.target"] = sys.modules["pearnly_erp_portal.express"].target = _target
 
 BOOK = {"key": "15:1", "label": "TEST2026", "connection": "C1", "period_start": "2026-01-01",
         "period_end": "2026-12-31", "next_end": None, "comidyear": "15"}
@@ -581,6 +589,7 @@ class SwitchedOn(unittest.TestCase):
                          (contracts.WRITTEN, "FR1116-COL261116-AB12", ""))
         self.assertEqual(calls[0]["secrets"], {"username": USER, "password": PASSWORD})
         self.assertEqual(calls[0]["target"], {"account_set": "15:1"})
+        self.assertEqual(WROTE[-1], (saved["company"], "15:1", str(saved["doc_date"])[:10]))   # 这一年写的是哪本（D-309）
         self.assertEqual(ENQUEUED[-1][0], "pearnly_erp_portal.collection.mrerp.run_read")  # 写后按客户重读
         self.assertEqual(TOLD, ["COL261116-AB12"])
 

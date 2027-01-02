@@ -574,6 +574,11 @@ def _conclude(name, values):
         if written:
             values["written_at"] = now_datetime()
     push._set(name, values)
+    if written:
+        from pearnly_erp_portal.express import target
+
+        kept = frappe.db.get_value(DOCTYPE, name, ["company", "book_key", "doc_date"], as_dict=True)
+        target.wrote(kept.company, kept.book_key, kept.doc_date, book_row(kept.company, kept.book_key))  # 这一年写的是哪本（D-309）
     frappe.db.commit()
     return values
 

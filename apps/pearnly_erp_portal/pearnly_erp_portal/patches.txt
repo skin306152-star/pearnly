@@ -93,3 +93,5 @@ pearnly_erp_portal.patches.v1_43_choice_book
 # 认对方分「人选的」与「系统挂的」（12-27 D-139 / D-140）：还没写进账本的旧单补记用挂着的那个，不被更早的答案改掉。
 # 排在 v1_43 后面：它要看这一家以前答过什么，答案先认到各自的账套才看得到（12-30）
 pearnly_erp_portal.patches.v1_41_keep_attached_party
+# 各家各年度最近写成的是哪本账套（01-02 D-309）：没选过账套的公司，一直写的那本不见了、只剩同名的另一本时停下问，不写剩下的
+pearnly_erp_portal.patches.v1_44_written_book

@@ -265,7 +265,8 @@ def pick(company, day, wanted=None) -> dict:
                 "away": target.away_key(name, day, found, account_match.listed_keys(every))}
     subject, book, asks = target.remembered(name, day, found, account_match.listed_keys(every))
     if book is not None or not asks:
-        return {"book": book or found[0], "reason": "", "options": [], "subject": subject if len(found) > 1 else "", "recalled": book is not None}
+        return {"book": book or found[0], "reason": "", "options": [], "subject": subject if len(found) > 1 else "", "recalled": book is not None,
+                **({} if book is not None else {"usual": target.usual(name, day, found[0]["key"])})}
     return {"book": None, "reason": express_contracts.SEVERAL_BOOKS, "asks": asks, "subject": subject,
             "away": target.away_key(name, day, found, account_match.listed_keys(every)) if asks == express_contracts.BOOK_GONE else "",
             "options": [{"code": item["key"], "name": item["label"]} for item in found]}

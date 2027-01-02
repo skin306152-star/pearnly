@@ -15,7 +15,7 @@ from test_erp_express_direct import COMPANY, SUPPLIER, C, E, book, choices, doc,
 from test_erp_item_codes_by_book import FILE, HERE, OTHER, THERE, Books
 
 ROOT = Path(__file__).resolve().parents[1]
-# 函数 → 位置参数给到第几个才算说了是哪一本；没到的要写 ``book=``
+# 函数 → 位置参数给到第几个才算说了是哪一本；没到的要写 ``book=``。「选哪本」「最近写的是哪本」（ACCOUNT_SET、WRITTEN_BOOK）的值本身就是账套，不分
 PLACE = {"chosen": 4, "chosen_many": 4, "remembered": 2, "answered": 4, "under": 4, "locked_values": 4, "replace": 7, "labels_of": 4,
          "operator_dialogs": 2, "forget_several": 3, "remember": 6}
 
@@ -29,7 +29,7 @@ def without_book(path) -> list:
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name) \
                 and node.func.value.id in names and node.func.attr in PLACE:
             text = ast.unparse(node)
-            if "ACCOUNT_SET" not in text and len(node.args) < PLACE[node.func.attr] and "book" not in {key.arg for key in node.keywords}:
+            if not {"ACCOUNT_SET", "WRITTEN_BOOK"} & set(text.replace(",", ".").split(".")) and len(node.args) < PLACE[node.func.attr] and "book" not in {key.arg for key in node.keywords}:
                 found.append(f"{path.relative_to(ROOT)}:{node.lineno} {text[:120]}")
     return found
 

@@ -36,6 +36,9 @@ CHOICE = "ERP Express Choice"
 OPERATOR_DIALOG = "operator_dialog"
 OPERATOR_DIALOGS_MAX = 50
 ACCOUNT_SET = "account_set"
+# 这家这个会计年度最近一次写成的是哪本（D-309，01-02）：不是人选的，只在没选过时用来认出「剩下的那本」（`target.remembered`）。
+# 每家每年一行，写进别的那本就改这一行；由 `target.wrote` 记
+WRITTEN_BOOK = "written_book"
 PARTY = "party"
 STOCK_GROUP = "stock_group"
 
@@ -72,7 +75,7 @@ def _name(company, kind, subject, book=""):
 
 def scope(kind, book) -> str:
     """这一类的答案记在哪一本名下：``book`` 是账套键，没接账本、还没定写哪本的是空串；「用哪本」本身不分。没说是哪一本的不认（12-29）。"""
-    if kind == ACCOUNT_SET:
+    if kind in (ACCOUNT_SET, WRITTEN_BOOK):
         return ""
     if book is None:
         raise TypeError(f"an answer ({kind}) belongs to one account set: pass its key")
@@ -88,7 +91,7 @@ def _of(company, kind, book) -> dict:
 def remembered(company, book) -> dict:
     """``{kind: {subject: value}}``：这家公司在这一本里选过的（代录子菜单 ``operator_form`` 不在内：不是写账规则）。"""
     found, elsewhere = {}, None
-    for row in frappe.get_all(CHOICE, filters={**_of(company, "", book), "kind": ["not in", [OPERATOR_FORM, OPERATOR_DIALOG, ACCOUNT_SET]]},
+    for row in frappe.get_all(CHOICE, filters={**_of(company, "", book), "kind": ["not in", [OPERATOR_FORM, OPERATOR_DIALOG, ACCOUNT_SET, WRITTEN_BOOK]]},
                               fields=["kind", "subject", "value", "ledger", "modified"], limit_page_length=0):
         if row.kind == PARTY and not book:
             elsewhere = elsewhere or _other_ledger(company)  # loop-query: 有对方档答案时读一次公司行
@@ -192,26 +195,36 @@ def chosen_many(company, kind, subjects, book) -> dict:
 
 def years_chosen(company) -> list:
     """这家公司各会计年度选过的账套 ``[(年度起始日, 账套键)]``（``year:`` 开头的记法，`target.year_subject`）；换过账本的，以前那种账本的不算。"""
-    rows = frappe.get_all(CHOICE, filters={"company": company, "kind": ACCOUNT_SET, "subject": ["like", "year:%"]},  # bounded: 一家公司每个年度一行
+    return _years(company, ACCOUNT_SET)
+
+
+def years_written(company) -> list:
+    """同 :func:`years_chosen` 的样子：这家公司各会计年度最近一次写成的是哪本（:data:`WRITTEN_BOOK`）。"""
+    return _years(company, WRITTEN_BOOK)
+
+
+def _years(company, kind) -> list:
+    rows = frappe.get_all(CHOICE, filters={"company": company, "kind": kind, "subject": ["like", "year:%"]},  # bounded: 一家公司每个年度一行
                           fields=["subject", "value", "ledger", "modified"], limit_page_length=0)
     elsewhere = _other_ledger(company) if rows else None
     found = {row.subject: row.value for row in rows if row.value and not elsewhere(row)}
     current = _ASSUMED.get()
     if current and current[0] == company:  # 判定范围里临时当作选过的，同 :func:`chosen`
-        found.update({subject: value for subject, value in (current[1].get(ACCOUNT_SET) or {}).items() if value and str(subject).startswith("year:")})
+        found.update({subject: value for subject, value in (current[1].get(kind) or {}).items() if value and str(subject).startswith("year:")})
     return [(subject.partition(":")[2], value) for subject, value in found.items()]
 
 
 def returned(picked, needed="") -> bool | None:
-    """停着等选过的那本回来的单，此刻（``picked``：`target.pick` 或 `mrerp.catalog.pick` 按单据日期选的结论）：真 = 选出的正是人为这一年选过的那本（原来那本
+    """停着等选过的（没选过的，一直写的）那本回来的单，此刻（``picked``：`target.pick` 或 `mrerp.catalog.pick` 按单据日期选的结论）：真 = 选出的正是人为这一年选过的那本（原来那本
     回来了，或人刚改选了），写进它；假 = 选过的那条没了、或选出的不是人选过的，不能自己写；None = 还没回来。
-    ``needed``：停下时存的题（JSON）。上一年度选过的那本在原位置做了年结、成了今年唯一的一本，也算回来了；停下时就列在题里的是剩下的那本，不算。"""
+    ``needed``：停下时存的题（JSON）。上一年度选过的那本在原位置做了年结、成了今年唯一的一本，也算回来了；没选过的、
+    此刻唯一的一本正是一直写的那本（``usual``，D-309）也算。停下时就列在题里的是剩下的那本，不算。"""
     if picked["book"] is None:
         return False if picked.get("asks") == "unchosen" else None
     if picked.get("recalled"):
         return True
     left = {option.get("code") for item in json.loads(needed or "[]") for option in item.get("options") or ()}
-    return bool(picked.get("last_year")) and picked["book"]["key"] not in left
+    return bool(picked.get("last_year") or picked.get("usual")) and picked["book"]["key"] not in left
 
 
 def answered(company, kind, subject, book) -> tuple:

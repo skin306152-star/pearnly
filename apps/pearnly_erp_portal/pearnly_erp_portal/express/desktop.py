@@ -38,6 +38,24 @@ def stand_in(user, view) -> bool:
     return push.may_write(user, company)
 
 
+def _note_book(view):
+    """写成了（直写、代录，单据与收款同一处）：记下这家这一年写的是哪本（`target.wrote`，D-309）。作废那一件不算。"""
+    if view.get("status") != "success" or not view.get("book_key") or not view.get("source_name"):
+        return
+    from pearnly_erp_portal.express import own_book, push, stock_entry, target
+
+    doctype, name = view.get("source_doctype"), view["source_name"]
+    if doctype == "ERP Collection":
+        row = frappe.db.get_value(doctype, name, ["company", "doc_date"], as_dict=True)
+        company, day = (row.company, row.doc_date) if row else ("", "")
+    elif doctype in push.DIRECTIONS and not str(view.get("request_key") or "").startswith(stock_entry.VOID_REQUEST):
+        day = frappe.db.get_value(doctype, name, own_book.DATES[doctype])
+        company = push.company_of(doctype, name) if day else ""
+    else:
+        return
+    target.wrote(company, view["book_key"], day)
+
+
 def job_changed(view):
     if view.get("new_masters") and view.get("book_key"):
         # 电脑这一件新建的主档行（写成回执 meta.new_masters，12-05）：先并进这份账套的资料，同名 / 相似判定不等定时读回。直写只在写成时
@@ -54,6 +72,7 @@ def job_changed(view):
                 raise
             frappe.log_error(title="ERP CC receipt new masters merge failed",
                              message=frappe.get_traceback()[-3000:])
+    _note_book(view)
     if view.get("source_doctype") == "ERP Collection":
         from pearnly_erp_portal.collection import push as collection_push
 

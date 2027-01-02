@@ -6,7 +6,7 @@
 
 - 一份都没有：停下（``express.account_set_missing``），每分钟再看（电脑报了新年度账套就接着写）；
 - 同期两份：这家公司这个会计年度选过就用选的，没选过停下等人在 ERP 里选一次（``account_set``，记住复用）；选过的那份不在名单里、
-  只剩一份时同样停下问，不用剩下的那份（:func:`remembered`，D-213）；
+  只剩一份时同样停下问，不用剩下的那份（:func:`remembered`，D-213）；没选过的，这一年一直写的那份不在了也一样（D-309）；
 - 选出的那份没有一台电脑能写：停下（``express.no_writer``），每分钟再看。
 
 CC 对话 / 代录任务里（A 线 11-12）：调用方经 `conversation.wanted` 传 ``wanted``（本对话账套的账套键）：就用这家名单里的那一本，
@@ -15,6 +15,8 @@ CC 对话 / 代录任务里（A 线 11-12）：调用方经 `conversation.wanted
 会计期间（本年起 ~ 次年止）之外 → 期间不符（``express.account_period_mismatch``，不写）：Express 原生录单同样拒（Message#70），
 判据同 Cowork 推送（`account_match.conflict`）；账套没报期间的不拦。
 """
+import re
+
 import frappe
 from frappe import _
 from pearnly_core.cc_desktop import books
@@ -61,7 +63,10 @@ def remembered(company, day, found, listed) -> tuple:
     位置去掉、电脑没报上来）：要问，不拿剩下的顶替（D-213）。Express 与 MR.ERP 同一条。
 
     先看这一天所在年度选过的，再看剩下那本自己年度的：夜里只剩去年那本（次年段含这一天）时，去年选过它不等于今年也用它。只剩去年那几本、今年从没选过的，
-    照去年选的；去年选的那本不在了要问，答案记在今年名下，不改去年的。"""
+    照去年选的；去年选的那本不在了要问，答案记在今年名下，不改去年的。
+
+    从没选过、只剩一本的，再看这一年最近写成的是哪本（:func:`wrote` 记的，D-309）：就是它照写；是另一本、那本不在名单里了，同「选过的那本不见了」。
+    只连着一本时就开始写的公司从来没被问过，光看选没选过认不出剩下的那本。没写过的照旧直接用。"""
     day, here = str(day)[:10], {item["key"]: item for item in found}
     following = not str(found[0].get("period_start") or "")[:10] <= day <= (str(found[0].get("period_end") or "")[:10] or "9999")
     subject = year_subject(day, found[0])
@@ -69,6 +74,10 @@ def remembered(company, day, found, listed) -> tuple:
     if year:
         return "year:" + year, here.get(key), AWAY if away else ""
     book = here.get(choices.chosen(company, choices.ACCOUNT_SET, subject))
+    if book is None and len(found) == 1:
+        year, _key, away = account_match.chosen_for(choices.years_written(company), day, here, listed, following)
+        if away:
+            return "year:" + year, None, AWAY
     return subject, book, UNCHOSEN if book is None and len(found) > 1 else ""
 
 
@@ -84,8 +93,40 @@ def away_key(company, day, found, listed) -> str:
 AWAY, UNCHOSEN = contracts.BOOK_GONE, "unchosen"
 
 
+EXPRESS_KEY = re.compile(r"[0-9a-f]{40}")   # Express 账套键（`cc_desktop.contracts.book_key`）；MR.ERP 的是它自己的账套编号
+
+
+def of_ledger(company, key) -> bool:
+    """这个账套键是不是公司此刻接的那种账本的。换过账本（Express 改接 MR.ERP 或反过来）的，以前那种账本的账套不算「一直写的那本」：它永远不会
+    在现在的名单里，记了会把公司的单全拦下。两种都没接（断开着）的照收，接过 MR.ERP 的除外（分不出再接的是哪种）。"""
+    row = choices.company_ledger(company) or {}
+    now = choices.ledger_kind(row)
+    if not now:
+        return not row.get("mrerp_connection")
+    return (now == contracts.LEDGER_EXPRESS) == bool(EXPRESS_KEY.fullmatch(str(key)))
+
+
+def wrote(company, key, day, book=None) -> None:
+    """这家公司的一张单 / 一笔收款（日期 ``day``）写成在 ``key`` 这本：记成这个会计年度最近写的那本（给 :func:`remembered` 认剩下的那本）。已经是它的不再写。
+    ``book``：账套项（MR.ERP 的调用方自己带；Express 的按键查）。此刻已查不到这本的（刚写完就撤了），记在那天所在年度原有的那一行名下。"""
+    day = str(day or "")[:10]
+    if not company or not key or not day or not of_ledger(company, key):
+        return
+    found = book or books.find(key) or {}
+    own = None if found.get("period_start") else account_match.years_around(choices.years_written(company), day)[0]
+    subject = "year:" + own[0] if own else year_subject(day, found)
+    if choices.chosen(company, choices.WRITTEN_BOOK, subject) != key:
+        choices.remember(company, choices.WRITTEN_BOOK, subject, key, option_name(found))
+
+
+def usual(company, day, key) -> bool:
+    """没选过账套的，``key`` 就是这家这一天所在年度一直写的那本（:func:`wrote`）：停着等它的单，它回来了照写（`choices.returned`）。"""
+    own = account_match.years_around(choices.years_written(company), str(day)[:10])[0]
+    return bool(own) and own[1] == key
+
+
 def hold_of(picked) -> str:
-    """要人选账套的停下原因：选过的那本不见了的另记（:data:`contracts.BOOK_AWAY`，它回来了自己接着写）。"""
+    """要人选账套的停下原因：选过的（或一直写的）那本不见了的另记（:data:`contracts.BOOK_AWAY`，它回来了自己接着写）。"""
     return contracts.BOOK_AWAY if picked.get("asks") == AWAY else f"{contracts.CHOICE}:{choices.ACCOUNT_SET}"
 
 
@@ -118,7 +159,8 @@ def pick(company_row, day, wanted=None) -> dict:
                     "options": [{"code": item["key"], "name": option_name(item)} for item in found]}
         before = account_match.years_around(choices.years_chosen(company_row["name"]), str(day)[:10])[1]
         return {"book": found[0], "reason": "" if found[0]["writers"] else contracts.NO_WRITER, "options": [],
-                "last_year": bool(before) and before[1] == found[0]["key"]}   # 上一年度选过的就是它（`choices.returned`）
+                "last_year": bool(before) and before[1] == found[0]["key"],   # 上一年度选过的就是它（`choices.returned`）
+                "usual": usual(company_row["name"], day, found[0]["key"])}
     return {"book": book, "reason": "" if book["writers"] else contracts.NO_WRITER, "options": [], "recalled": True}
 
 
@@ -232,4 +274,4 @@ def mrerp_no_book(company, day) -> str:
 
 
 __all__ = ["books_of", "candidates", "company_no_book_text", "current", "mrerp_no_book", "named", "no_book_text", "no_book_texts",
-           "option_name", "pick", "recorded_missing_text", "year_subject"]
+           "of_ledger", "option_name", "pick", "recorded_missing_text", "wrote", "year_subject"]

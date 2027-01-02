@@ -2670,6 +2670,22 @@ class LinkStates(PushModule):
             self.push.poll()
         self.assertEqual((len(made), row["ledger_job"]), (1, "J1"))
 
+    def test_every_kind_written_notes_the_book_of_that_year(self):
+        """D-309：五种单与收款，直写、代录都从同一处收回执；写成的记下这家这一年写的是哪本。没写成的、作废那一件不记。"""
+        from pearnly_erp_portal.express import desktop, own_book, stock_entry
+        self.company()
+        documents = {**self.documents(self.AFTER), "ERP Collection": "REC-1"}
+        fake.STATE.db.table("ERP Collection")["REC-1"] = {"name": "REC-1", "company": "CO-1", "doc_date": "2026-10-24", "status": "writing"}
+        for doctype, name in documents.items():
+            if doctype != "ERP Collection":
+                fake.STATE.db.table(doctype)[name][own_book.DATES[doctype]] = "2026-10-24"
+            view = {"source_doctype": doctype, "source_name": name, "book_key": "B1", "status": "success", "request_key": f"{name}@x"}
+            for change, noted in (({}, [("CO-1", "B1", "2026-10-24")]), ({"status": "manual"}, []), ({"status": "queued"}, []),
+                                  ({"request_key": stock_entry.VOID_REQUEST + name}, [] if doctype != "ERP Collection" else [("CO-1", "B1", "2026-10-24")])):
+                with self.subTest(doctype=doctype, **change), mock.patch.object(self.push.target, "wrote") as wrote:
+                    desktop._note_book({**view, **change})
+                    self.assertEqual([tuple(str(item) for item in call.args) for call in wrote.call_args_list], noted)
+
     def test_a_document_waiting_for_the_chosen_book_is_written_into_it_alone(self):
         """D-213（主会话 12-28）：账套服务器夜里关着，LINE 进来的单停着等选过的那本；早上它回来了自动写进它。剩下的那本、从没选过的绝不自动写。"""
         self.company()

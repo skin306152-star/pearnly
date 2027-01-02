@@ -121,6 +121,13 @@ import pearnly_erp_portal.mrerp as mrerp  # noqa: E402
 from pearnly_erp_portal.mrerp import catalog, connection, contracts, push  # noqa: E402
 from pearnly_erp_portal.express import contracts as express_contracts  # noqa: E402
 
+
+# 选账套的那份要完整的 Frappe，这里只收「写成了记下是哪本」（`express.target.wrote`，D-309）；真规则在 tests/test_erp_book_choice.py
+WROTE = []
+_target = types.ModuleType("pearnly_erp_portal.express.target")
+_target.wrote = lambda company, key, day, book=None: WROTE.append((company, key, str(day or "")[:10]))
+sys.modules["pearnly_erp_portal.express.target"] = sys.modules["pearnly_erp_portal.express"].target = _target
+
 # 选账套与主档整读在公司接入一侧（`mrerp.catalog.pick` / `books_of`、`mrerp.masters.after_write`，规则与它们自己的测试在那边）：
 # 这里换成只给形状的替身——BOOKS 是每家公司的年度账套（没登记就是公司上记的那一本），CHOSEN 是「同期两本选过哪本」。
 BOOKS, CHOSEN, AFTER_WRITE = {}, {}, []
@@ -335,10 +342,12 @@ class SwitchedOn(unittest.TestCase):
         self.assertFalse(push.handles("CO-1"))
 
     def test_success_writes_the_mrerp_number_on_the_document(self):
-        doc(ledger_state="queued", ledger_target="mrerp")
+        doc(ledger_state="queued", ledger_target="mrerp", doc_date="2026-11-03")
+        WROTE.clear()
         with _Module({"status": "success", "docnum": "PG691103-000123", "menus": {}, "masters": {}}):
             push.run(PURCHASE, "PUR-1", document)
         saved = DB.table(PURCHASE)["PUR-1"]
+        self.assertEqual(WROTE, [(saved["company"], "15:1", "2026-11-03")])   # 这一年写的是哪本（D-309）
         self.assertEqual((saved["ledger_state"], saved["ledger_docnum"], saved["ledger_reason"]),
                          ("written", "PG691103-000123", ""))
         self.assertEqual(CALLS[0]["target"], {"account_set": "15:1"})
