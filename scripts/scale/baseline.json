@@ -13,10 +13,7 @@
   "api:pearnly_cowork.masters.workspace_api.parse_workspace_import",
   "api:pearnly_cowork.pearnly_cowork.doctype.cowork_bank_reconciliation.cowork_bank_reconciliation.create_from_sources",
   "api:pearnly_cowork.recon_center.sheets.recalc",
-  "api:pearnly_cowork.stocktake.desk_api.api_create_stock_count",
-  "api:pearnly_erp_portal.inventory.api.api_read_stock_opening_file",
-  "api:pearnly_erp_portal.inventory.serials.api_turn_on_from_file",
-  "api:pearnly_erp_portal.products.service.api_import_products"
+  "api:pearnly_erp_portal.inventory.api.api_read_stock_opening_file"
  ],
  "list": [
   "api:pearnly_control.account.member_api.execute",
@@ -125,7 +122,6 @@
   "api:pearnly_erp_portal.inventory.api.api_stock_count_edit_entry",
   "api:pearnly_erp_portal.inventory.api.api_stock_count_item_photos",
   "api:pearnly_erp_portal.inventory.api.api_stock_count_lookup",
-  "api:pearnly_erp_portal.inventory.api.api_stock_count_next_product_code",
   "api:pearnly_erp_portal.inventory.api.api_stock_count_recount",
   "api:pearnly_erp_portal.inventory.api.api_stock_count_review",
   "api:pearnly_erp_portal.inventory.api.api_stock_count_template",
@@ -144,9 +140,7 @@
   "api:pearnly_erp_portal.masters.cc_companies.remove_computer",
   "api:pearnly_erp_portal.masters.selection.api_choices",
   "api:pearnly_erp_portal.masters.selection.api_units",
-  "api:pearnly_erp_portal.products.service.api_create_product",
   "api:pearnly_erp_portal.products.service.api_get_product",
-  "api:pearnly_erp_portal.products.service.api_next_product_code",
   "api:pearnly_erp_portal.purchasing.api.api_post_purchase",
   "api:pearnly_erp_portal.purchasing.api.api_purchase_defaults",
   "api:pearnly_erp_portal.purchasing.api.api_recognise_purchase",
@@ -317,7 +311,6 @@
   "api:pearnly_erp_portal.integrations.api.api_open_line_intake",
   "api:pearnly_erp_portal.integrations.api.api_submit_line_intake",
   "api:pearnly_erp_portal.inventory.api.api_add_stock_entry_files",
-  "api:pearnly_erp_portal.inventory.api.api_adjust",
   "api:pearnly_erp_portal.inventory.api.api_create_stock_count",
   "api:pearnly_erp_portal.inventory.api.api_create_stock_entry",
   "api:pearnly_erp_portal.inventory.api.api_get_stock_entry",

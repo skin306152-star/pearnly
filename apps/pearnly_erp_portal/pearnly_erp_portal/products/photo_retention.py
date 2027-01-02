@@ -11,6 +11,8 @@
 """
 import frappe
 
+from pearnly_core.transaction.queue import enqueue_latest
+
 PRODUCT = "ERP Product"
 IMAGE, CARD = "image_url", "stock_card"
 ENTRY, LINE = "ERP Stock Entry", "ERP Stock Entry Line"
@@ -20,8 +22,9 @@ RETIRED = "pearnly_photo_retired"  # 只有这里能给 File 带上：`attachmen
 
 
 def queue(product) -> None:
-    """换了物料图片之后：提交成功再清，不放在保存那个事务里。"""
-    frappe.enqueue("pearnly_erp_portal.products.photo_retention.trim", queue="short", enqueue_after_commit=True, product=product)
+    """换了物料图片之后：提交成功再清，不放在保存那个事务里。同一件连着换几次，排着的只留一趟；正在清的另排一趟，不漏刚换下来的。"""
+    enqueue_latest("pearnly_erp_portal.products.photo_retention.trim", job_id=f"erp-photo-trim::{product}", queue="short",
+                   enqueue_after_commit=True, product=product)
 
 
 def trim(product) -> bool:
