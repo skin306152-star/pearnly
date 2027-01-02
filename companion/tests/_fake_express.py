@@ -30,7 +30,7 @@ from decimal import Decimal
 from typing import Dict, List, Optional
 
 from companion.express_operator import menu as M
-from companion.express_operator.desk import Hung, Refused, run
+from companion.express_operator.desk import Away, Hung, Refused, run
 from companion.express_operator.draft import Draft, Line, money
 from companion.secret_store import ExpressSettings
 
@@ -154,6 +154,8 @@ class FakeExpress:
         # 批次前就开着的别的子窗口（用户自己开的），压在当前单据窗口下面：[{"name": 标题, "editing": 有没有没存的内容}]（12-20）
         self.under: List[Dict] = []
         self.can_activate = False
+        self.holding = 0   # CC 自己那张开在哪个窗口（桌面层 ``WindowsDesk.ours``，D-291）
+        self.on_key = lambda: None   # 每个键发出去之前（一串键的中间也是）：人正好在这时动手
         self.covered = False   # 当前单据窗口被人另开的、只是在看的窗口盖住了
         self.form: Optional[str] = None
         self.editing = False
@@ -603,7 +605,24 @@ class FakeExpress:
         if not self.save_delay:
             self._save()
 
+    def ours(self, *, keys: bool = False) -> None:
+        if self.holding and not (self.holding == 800 and self.form):
+            raise Away("gone")
+        if self.holding and keys and self.covered and not self.dialogs:
+            raise Away("covered")
+
+    def close_form_by_hand(self) -> None:
+        """人关掉 CC 正在录的单据窗口，1312 按「ตกลง」丢掉没存的。"""
+        self.form, self.editing, self.grid, self.focus, self.dialogs = None, False, [], None, []
+
+    def choose_company_by_hand(self) -> None:
+        """人关掉单据窗口、点开「选公司」：停在公司列表，回车选中第一行（D-291，12-31 真机）。"""
+        self.close_form_by_hand()
+        self.dialog("companies", "", "ชื่อข้อมูล", buttons=("ตกลง", "ยกเลิก", "ค้นหา", "เรียงใหม่ <Tab>"))
+
     def _key_token(self, token: str) -> None:
+        self.on_key()
+        self.ours(keys=True)
         name = token.lstrip("+^%")
         if self.menu_active and len(name) == 1 and name.isalnum():
             self.menu.append(name)
@@ -827,6 +846,15 @@ class FakeExpress:
             if op in ("screenshot", "zoom"):
                 self.shots_while_hung += 1
                 raise Hung("express not responding, screenshot skipped")
+        if op == "front_form":
+            return {"hwnd": self.do({"do": "editing_forms", "cmd": 0})["front"]}
+        if op in ("ours", "dialog_button"):
+            self.ours()
+            if op == "ours":
+                return {}
+        if op in ("type", "paste", "press", "command", "close_form", "grid_click", "field_click", "find_document"):
+            self.on_key()
+            self.ours(keys=True)
         if op in ("us_layout", "maximize_main", "move", "mouse", "scroll", "drag"):
             return {}
         if op == "fit":

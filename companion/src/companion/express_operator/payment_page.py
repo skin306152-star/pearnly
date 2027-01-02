@@ -225,6 +225,8 @@ def _cancel(engine, docnum: str) -> bool:
     """放弃这次修改（还没存第二次）：自己弹的框逐个收掉，再按「取消」。画面不是这张就不碰。收干净了回真；账套里是什么样由调用方另读。"""
     from .engine import Crash
 
+    if engine.form_lost:   # 单据窗口被人关了：没有要取消的，弹着的框也是他的
+        return True
     settling, engine._settling = engine._settling, True  # 收尾不因人点停止、有人在点而中断（同 abandon）
     try:
         for _ in range(8):

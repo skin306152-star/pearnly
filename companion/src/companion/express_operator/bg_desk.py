@@ -153,6 +153,13 @@ class BackgroundDesk(WindowsDesk):
             raise Refused("Express has no focused field")
         return focus
 
+    def _key_target(self):
+        """键要发给哪一格：发之前核它是不是 CC 自己那张单据窗口里的（D-291）。核的和发的是同一个句柄，核完那一瞬人把窗口关掉，键也落不到别处。"""
+        self.ours()
+        focus = self._focus()
+        self.ours(focus)
+        return focus
+
     def _restore_focus(self, info):
         """别的程序抢了前台：Express 线程这时没有激活窗口、也没有焦点格。给它最后激活的那个顶层窗口（弹窗或主框架）发一条
         ``WM_ACTIVATE``，让它在自己的线程里按自己记住的位置放回焦点；不改整台电脑的前台、不把 Express 拉到前面（10-30
@@ -202,7 +209,7 @@ class BackgroundDesk(WindowsDesk):
     def _press(self, vk: int) -> None:
         if self._hung(self._main_hwnd()):  # 一串键中途 Express 无响应：余下的不投递（投递的会排队、恢复后补发）
             raise Hung("express not responding (IsHungAppWindow)")
-        focus = self._focus()
+        focus = self._key_target()
         if self.echo and vk in (VK["ENTER"], VK["TAB"]):
             self.echo.sending()
         self._post(focus, WM_KEYDOWN, vk, _key_lparam(vk, False))
@@ -217,7 +224,7 @@ class BackgroundDesk(WindowsDesk):
         self._press(VK_NUMPAD0 + int(digit))
 
     def _select_all(self) -> None:
-        focus = self._focus()
+        focus = self._key_target()
         sel = (CB_SETEDITSEL, 0, 0xFFFF0000) if self._cls(focus) == "ComboBox" else (EM_SETSEL, 0, -1)
         if not _send(focus, *sel):
             raise Hung("express not responding (select all)")
@@ -228,7 +235,7 @@ class BackgroundDesk(WindowsDesk):
         收字线程是英文输入法时发 Unicode 泰文变「?」（10-26 实机），发字线程是中文输入法时发 cp874 字节也变「?」
         （10-28 测试机，泰文字节被当成双字节字的头）。所以有非 ASCII 字时先把 Express 的界面线程切到泰文输入法再发 Unicode；
         切不过去才照旧发 cp874 字节（单字节输入法下来回原样）。"""
-        focus = self._focus()
+        focus = self._key_target()
         text.encode("cp874", "strict")  # 泰文以外的字 Express 存不下：照旧拒绝
         # 每个字都看回没回：Express 无响应时字会超时丢掉，原来不看返回值、静默丢字，读回空串又被当成「读不到」放过（12-04 706）。
         # 没送到就停下抛 Hung：引擎等 Express 恢复后整格重来（先全选再打），不接着打半截
