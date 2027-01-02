@@ -34,7 +34,8 @@ pool.put_facts(frappe.get_doc("Cowork ERP Connection", conn["name"]), "flowlw", 
     "reported_warehouses": [{{"code": "01", "name": "Main", "main": "1", "used": "1"}}, {{"code": "30", "name": "Branch", "used": "1"}}],
     "reported_products": [{{"code": "ICE01", "name": {OLD!r}, "kind": "stock"}}],
     "reported_units": [{{"code": "PC", "name": "Piece"}}],
-    "reported_customers": [], "reported_suppliers": []}},
+    "reported_customers": [], "reported_suppliers": [],
+    "catalog_fingerprint": {{"stcrd_lines": 100, "stcrd_lines_moving_stock": 100, "stock_master_count": 1}}}},  # 永续账套：没声明的行按行问物料
     device="flow", routine=False, now=frappe.utils.now_datetime())
 line = lambda name: {{"name": name, "qty": "1", "unit": "Piece", "price": "50", "subtotal": "50"}}
 fields = {{"direction": "purchase", "seller_name": "Flow seller", "seller_tax": {SELLER_TAX!r}, "buyer_tax": {MY_TAX!r},
