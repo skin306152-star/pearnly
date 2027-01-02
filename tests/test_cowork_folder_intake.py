@@ -1576,7 +1576,7 @@ class WatchedStates(unittest.TestCase):
         self.assertEqual(found["F1"]["items"][0]["history"], "H1")
         self.assertEqual(found["F3"]["items"], [])  # 票删了：不列
         self.assertEqual((found["FX"]["state"], found["FX"]["code"], found["FX"]["settled"]), ("failed", "bad", True))
-        self.assertEqual(found["F2"], workbook.status(entries[2]))
+        self.assertEqual(found["F2"], workbook.statuses([entries[2]])["F2"])
 
 
 class MachineSync(unittest.TestCase):

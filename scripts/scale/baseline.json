@@ -12,7 +12,6 @@
   "api:pearnly_core.assistant.api.preview",
   "api:pearnly_cowork.masters.workspace_api.parse_workspace_import",
   "api:pearnly_cowork.pearnly_cowork.doctype.cowork_bank_reconciliation.cowork_bank_reconciliation.create_from_sources",
-  "api:pearnly_cowork.recon_center.sheets.recalc",
   "api:pearnly_erp_portal.inventory.api.api_read_stock_opening_file"
  ],
  "list": [

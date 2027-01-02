@@ -32,11 +32,6 @@ def _filename(invoice_no, seller_tax, fallback):
 STATUS_FIELDS = ["name", "connection", "reader_device", "filename", "state", "last_code", "histories_json", "workbook_revision", "outcome_json"]
 
 
-def status(entry):
-    """一份在途文件的状态（形状见 :func:`statuses`）。"""
-    return statuses([entry])[entry.name]
-
-
 def statuses(entries):
     """给小助手的在途文件状态：``{文件号: 到哪一步、失败原因，以及已经可以取表格的发票（带版本，变了重取）}``。票的单号一次查齐。"""
     wanted = {name for entry in entries if entry.state == "done" and not contracts.is_table(entry.filename)
