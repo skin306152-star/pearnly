@@ -153,7 +153,7 @@
 					default: value("vat_applicable", 1) },
 				{ fieldtype: "Column Break" },
 				// 图片走原生附件控件（自带上传按钮、只收图片、带缩略图预览），落库的还是那个 URL。
-				{ fieldtype: "Attach Image", fieldname: "image_url", label: t("product.field.image"),
+				{ fieldtype: "Attach Image", fieldname: "image_url", item_photo: 1, label: t("product.field.image"),
 					default: value("image_url") },
 				// 库存卡：库存单明细行上附的那一张同步来（用户 01-01），只看；新建时没有
 				...(existing.name ? [{ fieldtype: "HTML", fieldname: "stock_card_view" }] : []),
@@ -560,7 +560,7 @@
 			] : []),
 			{ fieldtype: "Check", fieldname: "vat_applicable", label: t("product.field.vat"),
 				default: 1, columns: 1 },
-			{ fieldtype: "Attach Image", fieldname: "image_url", label: t("product.field.image"),
+			{ fieldtype: "Attach Image", fieldname: "image_url", item_photo: 1, label: t("product.field.image"),
 				columns: 2 },
 		];
 
@@ -838,8 +838,8 @@
 				},
 			);
 			dialog.$wrapper.find(".modal-dialog").addClass("modal-lg");
-			p.photo_thumb(dialog.fields_dict.image_url);
-			p.stock_card_view(dialog.fields_dict.stock_card_view.$wrapper, existing.stock_card);
+			p.photo_thumb(dialog.fields_dict.image_url, { url: existing.image_url, thumb: existing.image_thumb });
+			p.stock_card_view(dialog.fields_dict.stock_card_view.$wrapper, existing.stock_card, existing.stock_card_thumb);
 			// 按台管理的商品：看这件的每一台（服务端分页）
 			if (existing.track_serial && p.unit_tracking()) dialog.add_custom_action(__("serial.units"), () => open_units(existing));
 			origin_link(dialog, existing);

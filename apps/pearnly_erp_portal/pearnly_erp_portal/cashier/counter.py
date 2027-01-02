@@ -23,7 +23,7 @@ from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.cashier import terminals
 from pearnly_erp_portal.inventory import warehouses
 from pearnly_erp_portal.masters import company as companies
-from pearnly_erp_portal.products import service as products
+from pearnly_erp_portal.products import photos, service as products
 
 BALANCE = "ERP Stock Balance"
 
@@ -65,6 +65,7 @@ def products_page(*, terminal=None, search=None, limit=50, start=0) -> dict:
     for row in rows:
         row["warehouse"] = warehouse
         row["qty_on_hand"] = round(totals.get(row["name"], 0.0), 6)
+    photos.with_thumbs(rows)
     total = products.count_products(search=search)
     if search and total == 1 and len(rows) == 1:
         from pearnly_erp_portal.masters import link_search
@@ -85,5 +86,6 @@ def lookup(value, *, terminal=None) -> dict:
     if not found or found.get("ambiguous"):
         return found or {}  # 存量里撞了的码：候选交给页面让人选
     warehouse = warehouse_for(terminal)
+    photos.with_thumbs([found])
     return {**found, "warehouse": warehouse,
             "qty_on_hand": round(_on_hand(warehouse, [found["name"]]).get(found["name"], 0.0), 6)}

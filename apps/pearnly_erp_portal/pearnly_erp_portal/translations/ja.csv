@@ -1634,6 +1634,7 @@ Stock of {0} is now {1},{0} の在庫は {1} になりました
 Stock or expense for this company's documents like this?,この会社のこの種類の伝票は在庫と費用のどちらに計上しますか
 Stock quantity not enough for Item Code: {0} under warehouse {1}. Available quantity {2} {3}.,商品 {0} は倉庫 {1} の在庫が足りません。利用可能 {2} {3}
 Stop watching,ウォッチをやめる
+Storage is full. Pictures cannot be added for now.,保存容量がいっぱいのため、現在は画像を追加できません。
 Stored here for now; document numbers still come from the numbering rules,いまは記録のみ。書類番号は採番ルールで発行します
 Subcategory,サブカテゴリ
 Submit,提出
@@ -3177,6 +3178,7 @@ nav.stockCount,棚卸
 nav.stockTransfer,倉庫間移動
 none,なし
 opening,期首
+original.storageFull,保存容量がいっぱいのため、現在は画像を追加できません。
 paid,支払済み
 pending_approval,承認待ち
 person,個人

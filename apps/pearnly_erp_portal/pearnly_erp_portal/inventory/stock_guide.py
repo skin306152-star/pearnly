@@ -53,7 +53,6 @@ UNITS_MISMATCH = "stock_units_mismatch"
 UNITS_LIMIT = "stock_units_limit"
 FILES_LIMIT = "stock_files_limit"
 PHOTO_TYPE = "stock_photo_type"
-PHOTO_EDGE = 1024                  # 库存卡照片长边，同网页（`erp-originals.js` 的 ITEM_PHOTO_EDGE）
 NO_LINES = "stock_no_lines"
 REFUSED = "stock_refused"
 
@@ -755,7 +754,7 @@ def _stored_files(ctx, file_ids) -> list:
 
 
 def _with_photos(ctx, lines) -> list:
-    """各行的库存卡：对话文件编号换成登记 File 名（缩到 :data:`PHOTO_EDGE`）。同一份文件给了两行就存两条，一行一条。"""
+    """各行的库存卡：对话文件编号换成登记 File 名（压成与网页同一规格，`desk.upload.item_photo`）。同一份文件给了两行就存两条，一行一条。"""
     with _conversation(ctx):
         return [{**line, "photo": _store(ctx, line["photo"], row=index)} if line.get("photo") else line  # loop-query: 一张单带图的几行
                 for index, line in enumerate(lines, start=1)]
@@ -775,8 +774,8 @@ def _store(ctx, file_id, row=None) -> str:
     if row is not None:
         from pearnly_core.desk import upload
 
-        content, filename = upload.shrink_image(content, filename, PHOTO_EDGE)
-    stored = registered.put(original_id, filename, content)
+        content, filename = upload.item_photo(content, filename)
+    stored = registered.put(original_id, filename, content, **({"photo": True} if row is not None else {}))
     if isinstance(stored, dict):
         frappe.throw(_("Invalid file"))
     if stored is None:  # 这个站点没配原件层

@@ -108,8 +108,8 @@
 				grid: {
 					detail: t("stock.card.detail"),
 					slots: row => [
-						{ label: __("product.field.image"), photo: row.image_url, open: () => p.photo_view(row.image_url) },
-						{ label: __("stock.card.title"), photo: row.stock_card, open: () => p.photo_view(row.stock_card) },
+						{ label: __("product.field.image"), photo: row.image_url, thumb: row.image_thumb, open: () => p.photo_view(row.image_url) },
+						{ label: __("stock.card.title"), photo: row.stock_card, thumb: row.stock_card_thumb, open: () => p.photo_view(row.stock_card) },
 					],
 					lines: row => [[__("product.col.internalCode"), row.internal_code, "internal_code"], [t("stock.col.barcode"), row.barcode, "barcode"],
 						...(product_view ? [] : [[t("stock.col.warehouse"), row.warehouse_name, "warehouse_name"]]),
@@ -152,9 +152,9 @@
 					{ fieldname: "product_name", width: 300, min_width: 200, label: t("stock.col.name"),
 						format: (value, row) => [value, row.category_name, row.attribute].filter(Boolean).join(" · ") },
 					{ fieldname: "image_url", width: 64, min_width: 56, wrap: false, optional: true, label: __("product.field.image"),
-						image: true, press: row => p.photo_view(row.image_url) },
+						image: true, thumb: "image_thumb", press: row => p.photo_view(row.image_url) },
 					{ fieldname: "stock_card", width: 64, min_width: 56, wrap: false, optional: true, label: __("stock.card.title"),
-						image: true, press: row => p.photo_view(row.stock_card) },
+						image: true, thumb: "stock_card_thumb", press: row => p.photo_view(row.stock_card) },
 					{ fieldname: "internal_code", width: 96, min_width: 80, label: t("product.col.internalCode") },
 					{ fieldname: "barcode", width: 110, min_width: 84, label: t("stock.col.barcode") },
 					{ fieldname: "warehouse_name", width: 116, min_width: 92, label: t("stock.col.warehouse") },

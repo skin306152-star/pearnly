@@ -148,11 +148,11 @@ def _upload_direction(direction):
 
 
 @frappe.whitelist(methods=["POST"])
-def api_stock_upload_begin(direction, filename, byte_size, request_key):
-    """附件 / 盘点照片原件直传第一步（`recognition.originals`）；``direction`` = in / out / count。"""
+def api_stock_upload_begin(direction, filename, byte_size, request_key, photo=None):
+    """附件 / 盘点照片原件直传第一步（`recognition.originals`）；``direction`` = in / out / count；``photo``：明细行的库存卡。"""
     from pearnly_erp_portal.recognition import originals
 
-    return originals.begin(_upload_direction(direction), filename, byte_size, request_key)
+    return originals.begin(_upload_direction(direction), filename, byte_size, request_key, photo=photo in (1, "1", True))
 
 
 @frappe.whitelist(methods=["POST"])
@@ -163,11 +163,11 @@ def api_stock_upload_finish(direction, filename, byte_size, request_key):
 
 
 @frappe.whitelist(methods=["POST"])
-def api_stock_upload(direction, request_key):
+def api_stock_upload(direction, request_key, photo=None):
     """经服务器上传一份（iPhone 照片、站点没配原件层）。"""
     from pearnly_erp_portal.recognition import originals
 
-    return originals.upload(_upload_direction(direction), request_key)
+    return originals.upload(_upload_direction(direction), request_key, photo=photo in (1, "1", True))
 
 
 @frappe.whitelist()

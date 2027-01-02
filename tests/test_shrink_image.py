@@ -21,7 +21,7 @@ sys.modules["frappe"] = types.SimpleNamespace(_=lambda text: text, throw=_throw)
 
 from PIL import Image  # noqa: E402
 
-from pearnly_core.desk.upload import shrink_image  # noqa: E402
+from pearnly_core.desk.upload import ITEM_PHOTO_EDGE, item_photo, shrink_image  # noqa: E402
 
 
 def picture(size, mode="RGB", kind="PNG", color=0, **save):
@@ -42,6 +42,12 @@ class Shrink(unittest.TestCase):
     def test_a_small_one_is_returned_as_it_is(self):
         given = picture((300, 200))
         self.assertEqual(shrink_image(given, "q.png", 1024), (given, "q.png"))
+
+    def test_item_pictures_all_become_small_jpegs(self):
+        for given, name, size in ((picture((3000, 2000)), "a.png", (ITEM_PHOTO_EDGE, 683)), (picture((640, 480)), "capture.png", (640, 480)),
+                                  (picture((640, 480), kind="TIFF"), "scan.tif", (640, 480))):
+            content, filename = item_photo(given, name)
+            self.assertEqual((read(content).format, read(content).size, filename.rpartition(".")[2]), ("JPEG", size, "jpg"))
 
     def test_a_photo_taken_sideways_is_turned(self):
         exif = Image.Exif()

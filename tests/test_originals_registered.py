@@ -130,6 +130,28 @@ class Registration(unittest.TestCase):
         self.assertIsNone(registered.page_image(types.SimpleNamespace(file_name="a.pdf"), 1))
 
 
+class Thumbs(unittest.TestCase):
+    """一页图片的小图地址：只给存在甲骨文的图片；存本机的、PDF、登记读不出的不在里面，页面用大图。"""
+
+    def test_only_pictures_kept_on_oracle_have_one(self):
+        picture = dict(ENTRY, kind="image", ref=ENTRY["ref"].replace(".pdf", ".jpg"))
+        given = {"a" * 48: picture, "b" * 48: ENTRY, "c" * 48: dict(picture, ref=f"gs://bucket/{OBJECT}#5")}
+        rows = [types.SimpleNamespace(name=key[0], file_name=f"ERO-{key}.bin", file_url=f"/private/files/ERO-{key}.bin") for key in given]
+        rows.append(types.SimpleNamespace(name="gone", file_name=f"ERO-{'d' * 48}.bin", file_url=f"/private/files/ERO-{'d' * 48}.bin"))
+        rows.append(types.SimpleNamespace(name="local", file_name="a.jpg", file_url="/private/files/a.jpg"))
+        with tempfile.TemporaryDirectory() as folder:
+            import json
+
+            for key, entry in given.items():
+                with open(os.path.join(folder, f"ERO-{key}.bin"), "wb") as handle:
+                    handle.write(registered.PREFIX + json.dumps(entry).encode())
+            with mock.patch.object(registered.frappe.utils, "get_files_path", lambda name, is_private: os.path.join(folder, name)), \
+                    mock.patch.dict(os.environ, {"PEARNLY_ORIGINALS_PUBLIC_URL": "https://o.example", "PEARNLY_ORIGINALS_SIGNING_KEY": "k"}):
+                found = registered.thumbs(rows)
+        self.assertEqual(list(found), ["a"])
+        self.assertTrue(found["a"].startswith("https://o.example/t/acme.pearnly.com/originals/"))
+
+
 class Download(unittest.TestCase):
     def open(self, path, user="buyer@example.com", found=None):
         request = types.SimpleNamespace(path=path)
@@ -329,6 +351,22 @@ class ErpUpload(unittest.TestCase):
             self.assertEqual(self.originals.finish("purchase", "Bill 7.pdf", "10", "key-0001"),
                              {"name": "F9", "file_url": created.file_url, "file_name": "Bill 7.pdf"})
         create.assert_called_once_with(original_id, "Bill 7.pdf", ok)
+
+    def test_an_item_picture_goes_direct_only_when_the_page_made_it_small(self):
+        with mock.patch.object(self.originals.store, "begin_upload", return_value={"direct": 1, "url": "u"}) as begin:
+            self.assertEqual(self.originals.begin("stock_in", "a.jpg", "90000", "key-0001", photo=True)["direct"], 1)
+            self.assertEqual(begin.call_args.kwargs, {"photo": True})
+            for name, size in (("a.png", "90000"), ("a.jpg", "5000000")):  # 页面没压的经服务器压
+                self.assertEqual(self.originals.begin("stock_in", name, size, "key-0001", photo=True), {"direct": 0})
+            self.assertEqual(begin.call_count, 1)
+
+    def test_an_item_picture_needs_one_of_the_rights_to_make_or_change_items(self):
+        with mock.patch.object(self.originals.guard, "has", side_effect=lambda capability: capability == "products.create"):
+            self.originals._original_id("product", "key-0001")
+        self.originals.guard.require.assert_not_called()
+        with mock.patch.object(self.originals.guard, "has", return_value=False):
+            self.originals._original_id("product", "key-0001")
+        self.originals.guard.require.assert_called_once_with("products.manage")
 
     def test_an_upload_that_differs_from_what_was_declared_is_removed(self):
         changed = {"status": "ok", "ref": ENTRY["ref"], "md5": "m",

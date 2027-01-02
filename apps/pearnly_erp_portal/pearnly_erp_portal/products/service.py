@@ -398,6 +398,9 @@ def get_product(name: str):
     from pearnly_erp_portal.inventory import sources
 
     data["origin_open"] = sources.origin_target(doc.get("origin"), doc.get("origin_name"))
+    from pearnly_erp_portal.products import photos
+
+    photos.with_thumbs([data])
     return _labelled(_mask(data))
 
 
@@ -534,6 +537,28 @@ def api_count_products(**kwargs):
 def api_get_product(name=None, **kwargs):
     kwargs.pop("cmd", None)
     return get_product(name)
+
+
+@frappe.whitelist(methods=["POST"])
+def api_product_photo_upload_begin(filename, byte_size, request_key):
+    """物料图片直传第一步（`recognition.originals`，同库存单明细行的库存卡）。"""
+    from pearnly_erp_portal.recognition import originals
+
+    return originals.begin("product", filename, byte_size, request_key, photo=True)
+
+
+@frappe.whitelist(methods=["POST"])
+def api_product_photo_upload_finish(filename, byte_size, request_key):
+    from pearnly_erp_portal.recognition import originals
+
+    return originals.finish("product", filename, byte_size, request_key)
+
+
+@frappe.whitelist(methods=["POST"])
+def api_product_photo_upload(request_key):
+    from pearnly_erp_portal.recognition import originals
+
+    return originals.upload("product", request_key, photo=True)
 
 
 @frappe.whitelist(methods=["POST"])

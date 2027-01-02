@@ -27,10 +27,10 @@ NAME = re.compile(r"(?:CWS|ERO)-[0-9a-f]{48}\.bin")
 URL = re.compile(r"/private/files/(?:CWS|ERO)-[0-9a-f]{48}[0-9a-z]{0,12}\.bin")
 
 
-def put(original_id, filename, content, **fields):
+def put(original_id, filename, content, *, photo=False, **fields):
     """生产手上已有字节的原件（LINE 收单、对账提交的文件）：交原件层存，建登记 File 返回。没配原件层回 ``None``（调用方照旧
     存本机）；原件层的检查不收回 ``{"status": "rejected", "code"}``；存放处一时连不上抛 ``Deferred``。iPhone 照片先转 JPEG；
-    名字写成另一种图片的按内容改扩展名。"""
+    名字写成另一种图片的按内容改扩展名。``photo``：库存卡、物料图片（存放处快满时先停收这一类）。"""
     from pearnly_core.desk import heic
     from pearnly_core.originals.rules import file_extension
 
@@ -39,7 +39,7 @@ def put(original_id, filename, content, **fields):
     if heic.is_heic(local_file.head(content, 16)):  # 磁盘上的一份先看文件头，是 iPhone 照片才整份读出来转（照片小）
         content, filename = heic.to_jpeg(local_file.as_bytes(content)), heic.jpeg_name(filename)
     filename = heic.true_name(filename, local_file.head(content, 16))  # 写着 .png 的 JPEG 按内容起名（D-185）
-    stored = store.put(original_id, file_extension(filename), filename, content)
+    stored = store.put(original_id, file_extension(filename), filename, content, **({"photo": True} if photo else {}))
     if stored is None or stored["status"] != "ok":
         return stored
     return create(original_id, filename, stored, **fields)
@@ -89,14 +89,34 @@ def entries(names) -> dict:
     for row in frappe.get_all("File",  # bounded: 按调用方给的名单取
                               filters={"name": ["in", list(names) or [""]]}, limit_page_length=0,
                               fields=["name", "file_name", "file_url", "file_size", "attached_to_doctype", "attached_to_name"]):
-        found = None
-        if NAME.fullmatch(row.file_name or "") and URL.fullmatch(row.file_url or ""):
-            with open(frappe.utils.get_files_path(row.file_url.rsplit("/", 1)[1], is_private=1), "rb") as handle:
-                raw = handle.read()
-            found = json.loads(raw[len(PREFIX):]) if raw.startswith(PREFIX) else None
+        found = _registration(row)
         out[row.name] = {"attached_to": (row.attached_to_doctype, row.attached_to_name),
                          "filename": found["filename"] if found else row.file_name or "",
                          "byte_size": int(found["byte_size"] if found else row.file_size or 0), "ref": found["ref"] if found else ""}
+    return out
+
+
+def _registration(row):
+    """查出来的一行 File（``file_name``、``file_url``）的登记内容，直接读盘；不是登记文件回 ``None``。"""
+    if not (NAME.fullmatch(row.file_name or "") and URL.fullmatch(row.file_url or "")):
+        return None
+    with open(frappe.utils.get_files_path(row.file_url.rsplit("/", 1)[1], is_private=1), "rb") as handle:
+        raw = handle.read()
+    return json.loads(raw[len(PREFIX):]) if raw.startswith(PREFIX) else None
+
+
+def thumbs(rows) -> dict:
+    """一页图片的小图地址 ``{File 名: 地址}``，页面直接去存放处取，不经过这台。``rows``：查出来的 File（``name``、``file_name``、
+    ``file_url``）。没有小图的（存本机、存谷歌、不是图片、登记读不出）不在里面，页面用大图。**不判权限**：调用方先判过。"""
+    out = {}
+    for row in rows:
+        try:
+            found = _registration(row)
+        except (OSError, ValueError):
+            continue
+        url = store.thumb_url(found["ref"]) if found and found["kind"] == "image" else None
+        if url:
+            out[row.name] = url
     return out
 
 
@@ -264,4 +284,4 @@ def purge(refs):
 
 
 __all__ = ["content", "copy", "create", "discard", "entries", "entry", "filename", "page_image", "pages", "purge", "put",
-           "RegisteredFile", "redirect_download", "sha256", "stored"]
+           "RegisteredFile", "redirect_download", "sha256", "stored", "thumbs"]

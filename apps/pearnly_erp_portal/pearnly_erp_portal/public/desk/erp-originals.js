@@ -9,7 +9,8 @@
 	const API = {purchase: ["pearnly_erp_portal.purchasing.api.api_purchase_upload"],
 		sales: ["pearnly_erp_portal.sales.api.api_sale_upload"],
 		stock_in: [STOCK, "in"], stock_out: [STOCK, "out"], stock_transfer: [STOCK, "transfer"],
-		stock_adjust: [STOCK, "adjust"], stock_count: [STOCK, "count"]};
+		stock_adjust: [STOCK, "adjust"], stock_count: [STOCK, "count"],
+		product: ["pearnly_erp_portal.products.service.api_product_photo_upload"]};
 	const new_key = () => (crypto?.randomUUID ? crypto.randomUUID()
 		: `${Date.now().toString(16)}-${Math.random().toString(16).slice(2, 14)}`);
 
@@ -22,20 +23,25 @@
 		return payload.message;
 	};
 
-	p.erp_upload_original = async (file, direction) => {
+	// `photo`：库存卡、物料图片（服务端压成同一规格，存放处快满时先停收这一类）
+	p.erp_upload_original = async (file, direction, photo = false) => {
 		const [method, extra] = API[direction], request_key = new_key();
 		const meta = () => new URLSearchParams({filename: file.name, byte_size: String(file.size), request_key,
 			...(extra ? {direction: extra} : {})});
-		const begun = await post(`${method}_begin`, meta());
+		const first = meta();
+		if (photo && extra) first.set("photo", "1");
+		const begun = await post(`${method}_begin`, first);
 		if (begun.done) return begun.done;
 		if (!begun.direct) {
 			const body = new FormData();
 			body.append("file", file, file.name);
 			body.append("request_key", request_key);
 			if (extra) body.append("direction", extra);
+			if (photo && extra) body.append("photo", "1");
 			return post(method, body);
 		}
 		const put = await fetch(begun.url, {method: "PUT", body: file, headers: begun.headers});
+		if (put.status === 507 && photo) throw {status: 507, message: __("original.storageFull")};
 		if (!put.ok && put.status !== 412) throw {status: put.status};  // 412：这个键之前已经传上去了，直接去确认
 		for (let attempt = 0; attempt < 6; attempt++) {
 			const finished = await post(`${method}_finish`, meta());
@@ -47,6 +53,7 @@
 
 	// 上传失败的原因：服务端给的那句（官方报错体 `_server_messages`），没有就说「这份没存上」。
 	p.erp_upload_failure = error => {
+		if (error?.status === 507 && error.message) return error.message;
 		try {
 			for (const item of JSON.parse(error?._server_messages || "[]")) {
 				const message = JSON.parse(item)?.message;
@@ -59,15 +66,18 @@
 	};
 
 	/** 把官方上传框的「上传」换成按原件层传：每份传完照原生上传成功一样交给 `on_success`，全部成功后关框。 */
-	p.erp_upload_with = (uploader, direction, on_success, before) => {
+	p.erp_upload_with = (uploader, direction, on_success, before, photo = false) => {
+		const native = uploader.upload_files;
 		uploader.upload_files = async () => {
+			// 没有选本地文件：从文件库挑的、填链接的（只有物料图片开着这两样）照原生
+			if (!uploader.uploader.files.length) return native.call(uploader);
 			if (before) await before();
 			const files = uploader.uploader.files;
 			await Promise.all(files.map(async item => {
 				if (item.request_succeeded || item.uploading || !item.file_obj) return;
 				Object.assign(item, {uploading: true, failed: false, error_message: ""});
 				try {
-					on_success(await p.erp_upload_original(item.file_obj, direction));
+					on_success(await p.erp_upload_original(item.file_obj, direction, photo));
 					item.request_succeeded = true;
 				} catch (error) { globalThis.pearnlyCaught?.(error, "erp-originals");
 					Object.assign(item, {failed: true, error_message: p.erp_upload_failure(error)});
@@ -217,23 +227,49 @@
 		if (found?.message?.name) await frappe.call({ method: "frappe.client.delete", args: { doctype: "File", name }, type: "POST" });
 	};
 
-	/** 原生图片格（Attach Image）选好后显示缩略图：登记文件的地址是一串编号（`….bin`），不拿它当文字给人看。 */
-	p.photo_thumb = control => {
+	/** 原生图片格（Attach Image）选好后显示缩略图：登记文件的地址是一串编号（`….bin`），不拿它当文字给人看。`first`：打开时就有的那张的
+	 *  `{url, thumb}`（小图地址）。 */
+	p.photo_thumb = (control, first = {}) => {
 		const draw = control.set_input;
 		control.set_input = function (...args) {
 			const out = draw.apply(this, args);
 			const url = this.value;
 			if (url && this.$value) {
 				this.$value.find(".attached-file-link").addClass("pearnly-count-photo").empty()
-					.append(p.photo(url, this.photo_name));
+					.append(p.photo(url, this.photo_name, url === first.url ? first.thumb : ""));
 			}
 			return out;
 		};
 		if (control.value) control.set_input(control.value);
 	};
 
-	// 库存卡照片长边：库存页一页会同时加载几十张，比单据附件（2400，识别要用）小
-	const ITEM_PHOTO_EDGE = 1024;
+	// 库存卡、物料图片：库存页一页会同时加载几十张，比单据附件（2400，识别要用）小，一律转 JPEG（`pearnly_core/desk/upload.py`）
+	const shrink_item_photos = async uploader => {
+		for (const item of uploader.uploader.files) {
+			if (!item.file_obj || item.shrunk) continue;
+			const smaller = await p.shrink_photo(item.file_obj, { ...frappe.boot.pearnly_item_photo, always: true });
+			if (smaller !== item.file_obj) Object.assign(item, { file_obj: smaller, name: smaller.name });
+			item.shrunk = true;
+		}
+	};
+	/** 物料图片（物料弹窗、整页新建的表格，字段带 `item_photo`）：原生图片格不变，选的文件按原件层传；从文件库挑、填链接照原生。 */
+	const Native = frappe.ui?.form?.ControlAttachImage?.prototype;
+	if (Native) {
+		const click = Native.on_attach_click;
+		Native.on_attach_click = function () {
+			if (!this.df.item_photo) return click.call(this);
+			this.set_upload_options();
+			const options = this.upload_options, done = options.on_success;
+			options.restrictions.max_file_size = frappe.boot.pearnly_upload_max_bytes;
+			const uploader = this.file_uploader = new frappe.ui.FileUploader(options);
+			p.erp_upload_with(uploader, "product", file => {
+				if (!file?.name) return;
+				this.photo_name = file.file_name;
+				done(file);
+			}, () => shrink_item_photos(uploader), true);
+		};
+	}
+
 	/** 库存单明细行的「库存卡」（岳父 12-27 提、01-01 定去向）：原生图片格换成按原件层传（同整单附件），只收一张图，先缩小；`on_pick(File)`。
 	 *  `on_open(上传框)`：框打开时叫一次（`p.photo_draft` 在这时存单）。 */
 	p.item_photo = (control, direction, on_pick, on_open) => {
@@ -250,24 +286,17 @@
 				allow_toggle_optimize: false, on_success,
 				restrictions: { allowed_file_types: ["image/*"], max_file_size: frappe.boot.pearnly_upload_max_bytes } });
 			on_open?.(uploader);
-			p.erp_upload_with(uploader, direction, on_success, async () => {
-				for (const item of uploader.uploader.files) {
-					if (!item.file_obj || item.shrunk) continue;
-					const smaller = await p.shrink_photo(item.file_obj, ITEM_PHOTO_EDGE);
-					if (smaller !== item.file_obj) Object.assign(item, { file_obj: smaller, name: smaller.name });
-					item.shrunk = true;
-				}
-			});
+			p.erp_upload_with(uploader, direction, on_success, () => shrink_item_photos(uploader), true);
 		};
 	};
 
 	/** 物料弹窗里的「库存卡」（库存单明细行上附的同步来，只读，用户 01-01）：点开看大图；没有就写无库存卡。 */
-	p.stock_card_view = (host, url) => {
+	p.stock_card_view = (host, url, thumb) => {
 		host.addClass("form-group").empty();
 		$("<label class='control-label'>").text(__("stock.card.title")).appendTo(host);
 		const body = $("<div>").appendTo(host);
 		if (!url) { body.addClass("text-muted").text(__("stock.card.none")); return; }
-		$("<a class='pearnly-count-photo' target='_blank' rel='noopener'>").attr("href", url).append(p.photo(url)).appendTo(body)
+		$("<a class='pearnly-count-photo' target='_blank' rel='noopener'>").attr("href", url).append(p.photo(url, "", thumb)).appendTo(body)
 			.on("click", event => { event.preventDefault(); void p.photo_view(url); });
 	};
 })();

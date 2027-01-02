@@ -4,7 +4,8 @@
 # 2) 临时 mariadb（与生产同一版本）逐库导入，再从各库导出文件里记的位置接着回放改动记录 —— 恢复到最近 5 分钟
 # 3) 报告：各库表数、关键表行数、恢复到的最新时刻（离现在几分钟）；密钥包用 backup.key 解密后列目录
 # 4) 每个文件包整份解开到临时目录、逐个核文件数（用户 2026-12-27 定），解一个删一个
-# 5) 删掉临时容器、卷和下载的文件；结果发邮件（成功、失败都发）
+# 5) 原件（只存在这一台）：各站登记对原件目录，报缺几个、没人认的几个、盘用了多少；只报不删
+# 6) 删掉临时容器、卷和下载的文件；结果发邮件（成功、失败都发）
 # 生产那台的 scripts/production/restore-drill.sh 仍可在需要「与生产逐表对比」时手动跑；平时的演练在这里做，不占生产内存。
 set -uo pipefail
 ROOT=/opt/pearnly-watch; work=/var/lib/pearnly-watch/drill; drill=pearnly-restore-drill
@@ -35,6 +36,7 @@ check_files() {
     tar -xzf $f --no-same-owner -C $work/unpacked || { echo "  $site 文件包解不开"; return 1; }
     want=$(tar -tzf $f | grep -vc '/$'); got=$(find $work/unpacked ! -type d | wc -l | tr -d ' ')
     [[ $want == "$got" ]] || { echo "  $site 目录里 $want 个文件，解出来 $got 个"; return 1; }
+    python3 $ROOT/check_originals.py collect $work/unpacked >> $work/registered.tsv || { echo "  $site 登记读不出"; return 1; }
     echo "  $site 解开 $got 个文件，$(du -sh $work/unpacked | cut -f1 | tr -d ' ')"
     total=$(( total + 1 ))
   done
@@ -111,4 +113,15 @@ fi
 
 echo "== 4) 解开文件包 $(date -u +%T) UTC"
 check_files || finish "失败（文件包）"
+
+echo "== 5) 原件 $(date -u +%T) UTC"
+: > $work/live.txt; : > $work/direct.txt
+for db in $dbs; do
+  [[ $db == keycloak ]] && continue
+  q -e "SELECT file_url FROM \`$db\`.\`tabFile\` WHERE file_name REGEXP '^(CWS|ERO)-[0-9a-f]{48}[.]bin$'" >> $work/live.txt 2>/dev/null
+  q -e "SELECT storage_url FROM \`$db\`.\`tabCowork Source File\` WHERE storage_url LIKE 'oracle://%'" >> $work/direct.txt 2>/dev/null
+done
+# 这一步只报数，读不出来也不算演练失败：数据库与文件包已经核过
+python3 $ROOT/check_originals.py report ${PEARNLY_ORIGINALS:-/opt/pearnly-originals} $work/registered.tsv $work/live.txt $work/direct.txt \
+  "$(date -ud "$day" +%s)" || echo "  原件没核成  ← 检查"
 finish 成功

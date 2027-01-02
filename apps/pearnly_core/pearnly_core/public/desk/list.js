@@ -147,10 +147,10 @@
 						.map(name => p.escape(name)).join(" ");
 					// 悬浮提示默认就是格子里的字；列可以给 `title(value, row)` 换成别的（例如失败原因）。
 					const tip = typeof column.title === "function" ? column.title(value, row) || text : text;
-					// 图片列（`image: true`，值是地址）：小图，滚到才取。点它做这一列的 `press(row)`，不开整行
+					// 图片列（`image: true`，值是地址；`thumb`：放小图地址的那个字段，有就画它、取不到再取大图）：滚到才取。点它做这一列的 `press(row)`，不开整行
 					if (column.image) {
 						return text && row ? `<button type="button" class="pearnly-thumb" data-pearnly-press="${p.escape(column.fieldname)}" data-pearnly-row="${p.escape(row.name ?? "")}" title="${p.escape(__(column.label))}" aria-label="${p.escape(__(column.label))}">`
-							+ `<img loading="lazy" decoding="async" alt="" src="${p.escape(text)}"></button>` : "<span></span>";
+							+ `<img loading="lazy" decoding="async" alt="" ${row[column.thumb] ? `data-full="${p.escape(text)}" ` : ""}src="${p.escape(row[column.thumb] || text)}"></button>` : "<span></span>";
 					}
 					// 列给了 `open(row)`（回一个打开函数或空）：这一格是原生链接，点它只打开这一格指向的东西、不开整行（12-12：
 					// 收银小票的班次号）。能不能开由调用方按服务端给的标记定；开不了的格子照旧是文字
@@ -493,7 +493,9 @@
 			on("[data-pearnly-slot]", (row, el) => this.grid?.slots(row)[Number(el.dataset.pearnlySlot)]?.open?.());
 			on("[data-pearnly-press]", (row, el) => this.spec.find(col => col.fieldname === el.dataset.pearnlyPress)?.press?.(row));
 			this.$result[0]?.addEventListener?.("error", event => {
-				if (event.target?.matches?.(".pearnly-thumb img")) $(event.target).replaceWith(frappe.utils.icon("file", "sm"));
+				if (!event.target?.matches?.(".pearnly-thumb img")) return;
+				const full = event.target.dataset.full;
+				if (full) { delete event.target.dataset.full; event.target.src = full; } else $(event.target).replaceWith(frappe.utils.icon("file", "sm"));
 			}, true);
 		}
 		render_list() {

@@ -7,8 +7,7 @@
   列表与网格的小图（GET ``/t/``，长边 480，第一次有人看时画好、存在预览目录里，随原件一起删）。
   签名由生产签（``links``），这里只验；生产不经手原件字节。
 - **对生产**（:func:`route`，挂在 claude-ocr 服务的 8443 上：只放行生产 IP、钉死证书、带令牌）：上传后核对（同一份
-  ``originals.checks.inspect``，不通过就删掉）、交字节来存（LINE、CC）、删除、取回字节（表格解析、导出打包）、列一个站的原件名
-  （每月核对登记与原件）、盘用了多少。
+  ``originals.checks.inspect``，不通过就删掉）、交字节来存（LINE、CC）、删除、取回字节（表格解析、导出打包）。
 
 盘快满时（:data:`PHOTO_FULL`、:data:`FULL`）先停收库存卡与物料图片、再停收全部；先看空间再写，不留半截文件。
 
@@ -33,9 +32,8 @@ PREVIEW_VERSION = "1"  # 画法变了就加一，旧图自然不再用
 WORK_SLOTS = threading.BoundedSemaphore(int(os.environ.get("ORIGINALS_WORK_SLOTS", "3")))
 CHUNK = 1024 * 1024
 THUMB_VERSION = "1"  # 同上，小图的画法
-# 盘用到百分之几：到 PHOTO_FULL 停收库存卡、物料图片（票据照收），到 FULL 全部停收。70% 由发版预检与每月核对报出来
+# 盘用到百分之几：到 PHOTO_FULL 停收库存卡、物料图片（票据照收），到 FULL 全部停收。70% 由发版预检与每月恢复演练报出来
 PHOTO_FULL, FULL = 85, 95
-LIST_PAGE = 5000
 
 
 def root():
@@ -165,34 +163,8 @@ def put(body):
     return inspect({"object": name, "filename": filename})
 
 
-def listing(body):
-    """一个站的原件名与大小，按名字一页 :data:`LIST_PAGE` 个：``{"objects": [[对象名, 字节数, 存入时刻]], "next": 下一页从哪里起}``。
-    只回原件，不回预览。"""
-    site, after = str(body.get("site") or ""), str(body.get("after") or "")
-    if not links.valid_object(f"{site}/originals/ERO-{'0' * 48}.bin"):
-        return 400, {"error": "invalid_request"}
-    try:
-        names = sorted(name for name in os.listdir(os.path.join(root(), site, "originals"))
-                       if name > after and links.valid_object(f"{site}/originals/{name}"))
-    except FileNotFoundError:
-        names = []
-    found = []
-    for name in names[:LIST_PAGE]:
-        try:
-            stat = os.stat(os.path.join(root(), site, "originals", name))
-        except FileNotFoundError:
-            continue  # 列的时候正好被删掉
-        found.append([f"{site}/originals/{name}", stat.st_size, int(stat.st_mtime)])
-    return 200, {"objects": found, "next": names[LIST_PAGE - 1] if len(names) > LIST_PAGE else ""}
-
-
-def space(_body):
-    usage = shutil.disk_usage(root())
-    return 200, {"used_percent": round(used_percent(), 1), "free_bytes": usage.free, "photo_full": PHOTO_FULL, "full": FULL}
-
-
 ROUTES = {"/v1/originals/inspect": inspect, "/v1/originals/put": put, "/v1/originals/delete": delete,
-          "/v1/originals/fetch": fetch, "/v1/originals/list": listing, "/v1/originals/space": space}
+          "/v1/originals/fetch": fetch}
 
 
 def route(path, body):
@@ -349,4 +321,4 @@ def public_server(port, signing_key, host="127.0.0.1"):
     return ThreadingHTTPServer((host, int(port)), PublicHandler)
 
 
-__all__ = ["PublicHandler", "ROUTES", "delete", "fetch", "inspect", "listing", "preview", "public_server", "room", "route", "space", "thumb"]
+__all__ = ["PublicHandler", "ROUTES", "delete", "fetch", "inspect", "preview", "public_server", "room", "route", "thumb"]

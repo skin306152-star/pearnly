@@ -507,6 +507,22 @@ class Preflight:
             return SAT, f"{head}；差距已登记处置：" + "；".join(f"{g['version']} {g['accepted']}" for g in result["gaps"])
         return SAT, f"{head}；本提交服务端会盖的版本它都认"
 
+    def j_originals_disk(self, gate):
+        """存原件的那台盘用了多少（只读 SSH 一条 df）：到 70% 写明该定怎么扩，到 85% 那台已经在停收图片，不过。"""
+        key = Path.home() / ".ssh" / "oracle_free"
+        if self.gh.offline or self.gh.as_of or not key.exists():
+            return RELEASE, "没有连那台的钥匙，或这次只判离线的"
+        host = re.search(r"ubuntu@[0-9.]+", show(self.sha, "scripts/claude-ocr/deploy.sh") or "")
+        try:
+            got = subprocess.run(["ssh", "-i", str(key), "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host.group(0), "df --output=pcent /opt/pearnly-originals | tail -1"],
+                                 capture_output=True, text=True, timeout=30) if host else None
+        except subprocess.TimeoutExpired:
+            got = None
+        used = re.search(r"(\d+)%", got.stdout) if got and got.returncode == 0 else None
+        if not used:
+            return UNKNOWN, "连不上存原件的那台"
+        return disk_verdict(int(used.group(1)))
+
     def j_device_records(self, gate):
         """要发的提交上，地图里任何入口最新一条真机记录是「不通过」就不过，不管这次改没改到（主会话 12-23）；用户同意带着上的写在 gate["waivers"]。"""
         check = load_script("check-product-map")
@@ -686,6 +702,12 @@ def matrix_status(ref: str, results_ref=None):
 
 
 # ---------------------------------------------------------------- 输出
+
+def disk_verdict(used: int) -> tuple:
+    if used >= 85:
+        return MISS, f"盘用了 {used}%：到 85% 起停收库存卡与物料图片"
+    return SAT, f"盘用了 {used}%" + ("，**到 70% 了：找负责人定怎么扩**" if used >= 70 else "")
+
 
 def render(pf: Preflight, rows) -> str:
     head = f"发版预检：{pf.ref}（{pf.short}）" + (f"，只认 {pf.gh.as_of.isoformat()} 以前的结果" if pf.gh.as_of else "")
