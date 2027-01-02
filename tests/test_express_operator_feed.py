@@ -949,6 +949,18 @@ class DetailTests(unittest.TestCase):
         self.assertEqual(self.feed.next_step("[OPERATOR_PARTIAL_SAVED] HP1 bank ledger"), "partial_saved")
         self.assertEqual(self.feed.next_step("[OPERATOR_UNKNOWN_SCREEN] bank ledger"), "")
 
+    def test_only_what_express_shows_is_said_not_the_program_s_own_notes(self):
+        """D-288（12-31 真机，人换了公司）：对话里露出选公司那一步的内部记录；1.12.83 及以前的 CC 这样报，服务端也滤掉。"""
+        shown = "บริษัท ก (P:\\69EXP\\TEST2) by BIT"
+        for raw, said in (
+                (shown + " | {'ok': True, 'row': 43, 'search': 'skipped', 'name': '9.บริษัท ข'} | wanted P:\\69EXP\\TEST", shown),
+                (shown + " | {'ok': True, 'row': 43, 'name': '9.บริษัท", shown),   # 截断过的
+                ("book files held in another account set | {'row': 1, 'name': 'บริษัท ข'} | wanted P:\\x", ""),
+                (shown, shown)):
+            self.assertEqual(self.feed.reason_detail("[OPERATOR_COMPANY_MISMATCH] " + raw), said)
+        self.assertEqual(self.feed.reason_detail("[OPERATOR_UNKNOWN_SCREEN] express shows P:\\บัญชี | wanted P:\\x | book holders: none"), "P:\\บัญชี")
+        self.assertEqual(self.feed.reason_detail("[OPERATOR_ITEM_MISSING] A | B"), "A | B")   # 查不到的码原样给
+
     def test_an_old_computer_s_screenshot_path_is_not_shown_and_product_codes_have_no_detail(self):
         old = "[OPERATOR_UNKNOWN_SCREEN] C:\\Users\\skin3\\AppData\\Local\\CC\\operator\\b1\\need-human.png · form_open: ai: 没打开"
         self.assertEqual(self.feed.reason_detail(old), "")

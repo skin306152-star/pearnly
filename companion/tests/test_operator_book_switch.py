@@ -571,9 +571,11 @@ def test_each_document_checks_the_book_express_has_open(claimed):
         one, desk, gone = session("ACME (P:\\69EXP\\TEST) by BIT", TEST2)
         one._claim(7)
         one.attached = one.opened_by_us = True
+        one.picked = {"ok": True, "row": 43, "search": "skipped", "name": "9.ACME"}
         with pytest.raises(NeedHuman) as stopped:
             getattr(one, check)()
         assert stopped.value.reason == "company_mismatch" and one.hands_off and gone == [7]
+        assert stopped.value.detail == "ACME (P:\\69EXP\\TEST) by BIT"   # 会给用户看：只有 Express 上写着的公司与账套（D-288）
         one.close()   # 是人换的公司，他在用：不退出，只放手；记号也没了，以后不当成 CC 留下的收拾
         assert "close_express" not in desk.acts and one.pid is None
 
