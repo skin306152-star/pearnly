@@ -76,8 +76,8 @@
 			const values = waits_for(needed, item).map(value_at);
 			return !values.length || (values.every(Boolean) && (!item.when.value || values.includes(item.when.value)));
 		},
-		/** 按 Express 历史推荐的那一项（``hint``，不预选）：名称后面写明依据，沿用引导卡那一句。 */
-		why: row => (row.hint ? __("guide.why.history") : ""),
+		/** 推荐的那一项（``hint``，不预选）：名称后面写明依据。与票面同名的（``"name"``，D-271、D-290）和按 Express 历史的分开说。 */
+		why: row => (row.hint === "name" ? __("guide.why.same_name") : row.hint ? __("guide.why.history") : ""),
 		/** 选项多的题（服务端只给了 ``choice_token``，`write_precheck/choice_pages.py`）：原生 Autocomplete，打字到服务端按页取。
 		 * ``label(row)``：产品给一项的说法；``renew()``：重新取一次要选的题（令牌过期、缓存被清时自己接着搜，人看不到）。
 		 * 没有令牌的回 null，照旧用产品自己的字段。 */
@@ -88,7 +88,7 @@
 			const actions = item.options.filter(row => MARKER.test(row.code));
 			let token = item.choice_token;
 			// 推荐那一项的名称后面带着依据：在它上面改几个字再找时，依据那一段不拿去搜（代码审查 12-28）
-			const page = txt => p.call(PAGES, {token, txt: String(txt || "").replace(` · ${__("guide.why.history")}`, "")}, "POST");
+			const page = txt => p.call(PAGES, {token, txt: ["guide.why.same_name", "guide.why.history"].reduce((typed, why) => typed.replace(` · ${__(why)}`, ""), String(txt || ""))}, "POST");
 			const search_rows = async txt => {
 				let found = await page(txt);
 				if (found?.expired) {

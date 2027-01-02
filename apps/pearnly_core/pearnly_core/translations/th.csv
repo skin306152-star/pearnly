@@ -850,6 +850,7 @@ Sales documents and customer dealings,เอกสารขายและรา
 Sales returns account,บัญชีรับคืนสินค้า
 Salesperson,พนักงานขาย
 Same ID number means the same customer,เลขบัตรเดียวกันถือเป็นลูกค้าคนเดียวกัน
+Same name as on the document,ชื่อตรงกับเอกสาร
 Save,บันทึก
 Save purchase order,บันทึกเอกสารซื้อ
 Saved,บันทึกแล้ว
@@ -1567,6 +1568,7 @@ guide.why.history,ตามเอกสารเดิมใน Express
 guide.why.payment.rule,ตามประเภทเอกสาร
 guide.why.remembered,เลือกไว้ครั้งก่อนและจำไว้
 guide.why.rule,ตามกฎ
+guide.why.same_name,ชื่อตรงกับเอกสาร
 guide.why.suggested,แนะนำจากรายการที่ผ่านมา
 guide_missing_customer,ลูกค้า
 guide_missing_date,วันที่
