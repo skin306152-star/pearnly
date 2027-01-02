@@ -266,7 +266,8 @@ class WindowsDesk:
         return buf.value
 
     def _button_text(self, hwnd) -> str:
-        """按钮上的字（去掉 ``&``）。Express 正重试别人的锁时不回消息、读回空串，钮就像不在（01-02 真机，D-310）：再用不发消息的读法看一眼。"""
+        """按钮上的字（去掉 ``&``）。Express 正重试别人的锁时不回消息、读回空串，钮就像不在（01-02 真机，D-310）：再用不发消息的读法看一眼。
+        只给 :meth:`dialog_button` 用：登录框、工作日期框、选公司、找单按钮之前要先填字，填字也会超时丢掉，读不到钮就停是对的。"""
         return (self._gettext(hwnd) or self._itext(hwnd)).replace("&", "").strip()
 
     @staticmethod
@@ -947,7 +948,7 @@ class WindowsDesk:
             user32.SendMessageTimeoutW(box, 0x000C, 0, ctypes.addressof(buf), 0x2, 1000, ctypes.byref(ctypes.c_size_t()))
             ctypes.memset(buf, 0, ctypes.sizeof(buf))
         buttons = [ch for ch in self._children(hwnd) if self._cls(ch) == "Button"
-                   and self._button_text(ch) == a.get("button", "OK")]
+                   and self._gettext(ch).replace("&", "").strip() == a.get("button", "OK")]
         if len(buttons) != 1:
             raise Refused("login button not found")
         dialog, wparam, lparam = button_command(buttons[0])
@@ -978,7 +979,7 @@ class WindowsDesk:
         buf = ctypes.create_unicode_buffer(text)
         user32.SendMessageTimeoutW(edits[0], 0x000C, 0, ctypes.addressof(buf), 0x2, 1000, ctypes.byref(ctypes.c_size_t()))
         buttons = [ch for ch in kids if self._cls(ch) == "Button"
-                   and self._button_text(ch) == a.get("button", "ตกลง")]
+                   and self._gettext(ch).replace("&", "").strip() == a.get("button", "ตกลง")]
         if len(buttons) != 1:
             raise Refused(f"{len(buttons)} buttons named {a.get('button', 'ตกลง')!r}")
         dialog, wparam, lparam = button_command(buttons[0])
@@ -1004,7 +1005,7 @@ class WindowsDesk:
         time.sleep(0.3)
         searched = "skipped"
         search = [ch for ch in self._children(dialog) if self._cls(ch) == "Button"
-                  and self._button_text(ch) == a.get("search_button", "ค้นหา")]
+                  and self._gettext(ch).replace("&", "").strip() == a.get("search_button", "ค้นหา")]
         if name and len(search) == 1:
             box = self._press_and_wait(dialog, search[0], lambda w: any(
                 self._cls(ch) == "Edit" for ch in self._children(HWND(w["hwnd"]))))
@@ -1052,7 +1053,7 @@ class WindowsDesk:
         dialog = HWND(box["hwnd"])
         kids = list(self._children(dialog))
         edits = [ch for ch in kids if self._cls(ch) == "Edit"]
-        go = [ch for ch in kids if self._cls(ch) == "Button" and self._button_text(ch) == a["button"]]
+        go = [ch for ch in kids if self._cls(ch) == "Button" and self._gettext(ch).replace("&", "").strip() == a["button"]]
         shown = ""
         if len(edits) == 1 and len(go) == 1:
             raw = ctypes.create_string_buffer(number.encode("cp874", "replace"))
