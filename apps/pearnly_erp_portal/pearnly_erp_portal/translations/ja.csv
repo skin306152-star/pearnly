@@ -354,6 +354,7 @@ Clear Link,リンクを解除
 Clear cart,カートを空にする
 Clear customer,顧客をクリア
 Clear the cart?,カートを空にしますか
+Cleared,削除済み
 Click to add email / phone,メール・電話を追加
 Click to choose a customer,顧客を選んでください
 Client Reference,クライアント参照
@@ -3327,6 +3328,7 @@ stock.board.shelf,棚番
 stock.board.title,棚卸作業台
 stock.board.unfreezeColumn,列の固定を解除
 stock.card.add,在庫カードを追加
+stock.card.cleared,削除済み
 stock.card.detail,詳細を表示
 stock.card.none,在庫カードなし
 stock.card.title,在庫カード

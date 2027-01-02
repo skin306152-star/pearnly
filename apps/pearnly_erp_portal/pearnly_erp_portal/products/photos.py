@@ -1,6 +1,6 @@
 """物料图片：商品页（新建、编辑、导入、盘点里就地新建）手工换图，旧图留几张。
 
-- 商品只有一张当前图（``ERP Product.image_url``）。换下来的图仍挂在商品名下，最近 :data:`KEEP` 张留着，更早的在这次换图时顺手删掉。
+- 商品只有一张当前图（``ERP Product.image_url``）。换下来的图仍挂在商品名下，留几张、何时真删见 `photo_retention`；
   只清这里标过的（``attached_to_field = image_url``），以前没标的不动。
 - 库存单明细行上附的是库存卡，不再换商品图（用户 2027-01-01 改），见 `stock_card`。
 """
@@ -8,11 +8,10 @@ import frappe
 
 DOCTYPE = "ERP Product"
 FIELD = "image_url"
-KEEP = 5
 
 
 def attach(product, url, previous=None):
-    """``url`` 成为这件商品的当前图：挂到商品名下（读权限因此跟着商品走，不挂的话只有上传者本人看得到），清掉更早的旧图。
+    """``url`` 成为这件商品的当前图：挂到商品名下（读权限因此跟着商品走，不挂的话只有上传者本人看得到），更早的旧图排后台清。
 
     ``previous``：换之前的地址；没换图（页面保存时原样带回来）就只补挂、不算一次换图。
     同一地址可能有好几条 File（单据的、别件商品的）：只认本商品的或没挂过的，别处的不挪走，看得到的人才复制一条。外链不碰。"""
@@ -40,7 +39,7 @@ def attach(product, url, previous=None):
             frappe.db.set_value("File", name, {"attached_to_doctype": DOCTYPE, "attached_to_name": product,
                                                "attached_to_field": FIELD})
     if url != previous:
-        _retire(product, url, previous)
+        _retire(product, previous)
 
 
 def _shown(product, url, rows):
@@ -76,21 +75,15 @@ def _copy(source, product):
     return registered.copy(source, attached_to_doctype=DOCTYPE, attached_to_name=product, attached_to_field=FIELD).name
 
 
-def _retire(product, url, previous):
-    mine = {"attached_to_doctype": DOCTYPE, "attached_to_name": product}
-    if previous.startswith("/"):
-        for name in frappe.get_all("File", filters={**mine, "file_url": previous, "attached_to_field": ["is", "not set"]},  # bounded: 换下来的那张
-                                   pluck="name", limit_page_length=0):
-            frappe.db.set_value("File", name, "attached_to_field", FIELD, update_modified=False)  # loop-query: 换下来的那张，通常一条
-    older = frappe.get_all("File", filters={**mine, "attached_to_field": FIELD, "file_url": ["!=", url]}, fields=["name", "file_url"],
-                           order_by="modified desc, creation desc", limit_start=KEEP, limit_page_length=1000)
-    # 以前换图会把同一地址的 File 从一件商品挪到另一件：别件的当前图还是这个地址的不删
-    used = set(frappe.get_all(DOCTYPE, filters={"image_url": ["in", [row.file_url for row in older]]}, pluck="image_url",  # bounded: 超出上限的几张
-                              limit_page_length=0)) if older else set()
-    for row in older:
-        if row.file_url not in used:
-            # overwrite-ok: 删的是这件商品自己名下的旧图，商品行在同一事务里已锁，同一件商品的换图排队做
-            frappe.delete_doc("File", row.name, ignore_permissions=True, delete_permanently=True)  # loop-query: 超出上限的旧图，平时一张
+def _retire(product, previous):
+    if not previous.startswith("/"):
+        return
+    for name in frappe.get_all("File", filters={"attached_to_doctype": DOCTYPE, "attached_to_name": product, "file_url": previous,  # bounded: 换下来的那张
+                                                "attached_to_field": ["is", "not set"]}, pluck="name", limit_page_length=0):
+        frappe.db.set_value("File", name, "attached_to_field", FIELD, update_modified=False)  # loop-query: 换下来的那张，通常一条
+    from pearnly_erp_portal.products import photo_retention
+
+    photo_retention.queue(product)
 
 
 def update_from_entry(name, by=None) -> None:
@@ -100,4 +93,4 @@ def update_from_entry(name, by=None) -> None:
     stock_card.update_from_entry(name, by)
 
 
-__all__ = ["KEEP", "attach", "update_from_entry"]
+__all__ = ["attach", "update_from_entry"]

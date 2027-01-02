@@ -13,6 +13,7 @@ from pearnly_core.originals import registered
 
 from pearnly_erp_portal.access import guard
 from pearnly_erp_portal.inventory import documents, line_photos
+from pearnly_erp_portal.products import photo_retention
 
 DOCTYPE = "ERP Stock Entry"
 LIMIT = 10
@@ -108,12 +109,14 @@ def guard_file(doc, method=None):
     """File 的原生钩子（validate / on_trash）：「已提交只能加不能删」不能只拦产品自己的接口（验收 10-26：上传者用
     ``frappe.client.delete`` 真删掉了已提交单的附件，用 ``set_value`` 把附件挪到了别的单）。
 
-    - 挂在已提交 / 作废库存单上的附件：删不掉、挪不走；
+    - 挂在已提交 / 作废库存单上的附件：删不掉、挪不走；只有超出张数的旧库存卡由系统清（`photo_retention`，标记接口传不进来）；
     - 往库存单上挂文件只走本模块（`bind` 用 ``db_set``，不经这个钩子）：原生上传 / 改挂到库存单上的一律拒，免得绕开上限与归属核对。
     草稿单的附件照常可删（`remove`，以及删草稿单时框架连带删）。"""
     before = None if doc.is_new() else doc.get_doc_before_save()
     old = (before.attached_to_doctype, before.attached_to_name) if before else (None, None)
     if method == "on_trash":
+        if doc.flags.get(photo_retention.RETIRED) and doc.attached_to_field == line_photos.FIELD:
+            return
         if doc.attached_to_doctype == DOCTYPE and _status(doc.attached_to_name) not in (None, "draft"):
             frappe.throw(_("Not permitted"), frappe.PermissionError)
         return

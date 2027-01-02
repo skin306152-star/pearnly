@@ -191,8 +191,8 @@ def _shared(doc) -> bool:
     return bool(frappe.db.count("File", {"content_hash": doc.content_hash, "name": ["!=", doc.name]}))
 
 
-def discard(file) -> None:
-    """到期清理用（`originals.retention`）：先删存放处那份、再删 File。存放处删不掉就抛出、登记还在，下次再来；平时删附件是反过来
+def discard(file, flags=None) -> None:
+    """到期、超出张数的清理用（`originals.retention`；``flags`` 带给这条 File 的删除，产品自己的钩子凭它放行）：先删存放处那份、再删 File。存放处删不掉就抛出、登记还在，下次再来；平时删附件是反过来
     （先删登记、排任务删存放处），任务失败就再也找不到那份。别的登记还指着时只删这条登记。还有 Link 字段指着就抛 ``LinkExistsError``，
     要在删存放处**之前**查：`delete_doc` 自己也查，但那时图已经没了。"""
     from frappe.model.delete_doc import check_if_doc_is_dynamically_linked, check_if_doc_is_linked
@@ -204,7 +204,7 @@ def discard(file) -> None:
     alone = bool(found) and not _shared(doc)
     if alone:
         store.delete([found["ref"]])  # 已经删了：`RegisteredFile.on_trash` 不再排任务
-    frappe.delete_doc("File", doc.name, ignore_permissions=True, delete_permanently=True, flags={"original_deleted": alone})
+    frappe.delete_doc("File", doc.name, ignore_permissions=True, delete_permanently=True, flags={**(flags or {}), "original_deleted": alone})
 
 
 class RegisteredFile:

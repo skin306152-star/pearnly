@@ -97,7 +97,7 @@
 				: [p.trade.lines(t, { stock: true, cost: true, readonly: true, locked_price: !priced,
 					line_warehouses: !transfer && !defaults.single,
 					data: doc.lines || [] }),
-					...((doc.lines || []).some(row => row.photo_url) ? [{ fieldtype: "HTML", fieldname: "line_photos" }] : [])]),
+					...((doc.lines || []).some(row => row.photo_url || row.photo_cleared) ? [{ fieldtype: "HTML", fieldname: "line_photos" }] : [])]),
 			// 用途（录制问题 #14）：入库是退库，出库是内部领用 / 报损；可以不填。调拨没有用途。
 			// 只读时官方 Select 显示的是原值（other / internal_use），已提交的单改用文字框显示译文
 			{ fieldtype: "Section Break" },
@@ -326,15 +326,16 @@
 			dialog.$wrapper.find(".modal-title").after(pill.addClass("ml-2 align-self-center"));
 		}
 
-		// 只读查看：各行附的库存卡排在明细下面，点开看大图（同盘点照片的排法）
+		// 只读查看：各行附的库存卡排在明细下面，点开看大图（同盘点照片的排法）。只留最近几张，清掉的写「已清理」（`photo_retention.py`）
 		function show_photos(dialog, rows) {
 			const host = dialog.fields_dict.line_photos?.$wrapper;
 			if (!host) return;
 			$("<label class='control-label'>").text(__("stock.card.title")).appendTo(host.empty());
 			const strip = $("<div class='pearnly-count-photos'>").appendTo(host);
-			for (const row of rows.filter(line => line.photo_url)) {
+			for (const row of rows.filter(line => line.photo_url || line.photo_cleared)) {
 				const cell = $("<div class='pearnly-count-photo'>").appendTo(strip);
-				$("<a>").attr({ href: row.photo_url, target: "_blank", rel: "noopener" })
+				if (row.photo_cleared) $("<span class='pearnly-photo-file text-muted'>").text(__("stock.card.cleared")).appendTo(cell);
+				else $("<a>").attr({ href: row.photo_url, target: "_blank", rel: "noopener" })
 					.append(p.photo(row.photo_url, row.product_name || "")).appendTo(cell);
 				$("<span class='text-muted'>").text(row.product_name || row.product).appendTo(cell);
 			}
