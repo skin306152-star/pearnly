@@ -165,7 +165,7 @@ def test_cut_again_after_the_empty_one_was_already_gone(rig):
     with pytest.raises(_Killed):
         rig.send("t2", void=number)
     rig.first = False
-    assert rig.doc().past_void and rig.left.editing
+    assert [one["docnum"] for one in rig.doc().issues if one["kind"] == "past_void"] == [number] and rig.left.editing
     rig.left.book["APTRN"][0]["USERID"] = "BIT9"
     H.mark_opened(rig.root, PID, "b1", "", str(rig.root / "book"))
     rig.restart()

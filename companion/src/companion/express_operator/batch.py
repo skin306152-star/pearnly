@@ -40,6 +40,9 @@ EVENTS_SHOWN = 12
 ASIDE = "@"   # 批次文件名里：这一份是同一批在另一本账套里的记录
 
 
+PAST_VOID = "past_void"   # :meth:`Runner._past_void`
+
+
 @dataclass
 class DocState:
     doc_id: str
@@ -77,8 +80,6 @@ class DocState:
     # 「已写入 + 原单号」（服务端只收这一种迟到终态）。补报成功或放手时没存完就清空。旧批次文件没有，按空读
     late_ack: str = ""
     late_profile: str = ""
-    # 人点了【作废】的那张空单已经了结（作废了、或早被人删掉），这张开始从头录了：这之后断掉，编辑中的是 CC 自己的新单（D-284）。旧批次文件没有，按否读
-    past_void: bool = False
 
 
 @dataclass
@@ -401,7 +402,6 @@ class Runner:
             return d
         if d.status in (K.WAITING, K.SKIPPED, K.VOIDED):
             d.draft, d.doc_type, d.reason, d.detail, d.menu_options = asdict(draft), draft.doc_type, "", "", []
-            d.past_void = False
             if (d.recheck or d.placeholders or d.partial) and d.counts_before:
                 # 账套里可能已有这张的行（保存后出事、留了半截单 / 空单头）：开录前行数留着，先读这之后新增的行，
                 # 已完整回单号、半截带单号交人，确认一行都没有才从头录（11-13 设计要点 3：半截单再交不出第二张）
@@ -532,6 +532,12 @@ class Runner:
         if alive:
             self._note_voided(d, want)
         return found
+
+    @staticmethod
+    def _past_void(d: DocState, draft) -> bool:
+        """人点了【作废】的那张空单已经了结（作废了、或早被人删掉）、这张开始从头录过了：这之后断掉，编辑中的是 CC 自己的新单（D-284）。记在内部
+        记录里，不给批次文件加栏：退回上一版 CC 也要读得了。"""
+        return any(one.get("kind") == PAST_VOID and one.get("docnum") == draft.void_empty for one in d.issues)
 
     def _clear_left_bank_lines(self, d: DocState, draft) -> None:
         """从头重录之前：上次那张半截单若已在 Express 里作废、户头上还挂着它的流水，收掉（``payment.clear_left_bank_line``）。收不了的只记
@@ -935,7 +941,7 @@ class Runner:
             self.engine.begin(draft)
             self.engine._before = d.counts_before or None
             self.engine.mine = True   # 上次录到一半的就是它；不是的由下面认出来，不碰
-            if draft.void_empty and draft.void_empty not in d.voided and not d.past_void:
+            if draft.void_empty and draft.void_empty not in d.voided and not self._past_void(d, draft):
                 self.engine._hands_off = True   # 停在作废那一步：还没开过新单，编辑中的是人的
                 self.users_own = self._surely_editing()
             elif self._someone_elses(draft):
@@ -1311,7 +1317,9 @@ class Runner:
                     before = None
                 if self._stopped_before_entry(d):
                     return False
-                d.status, d.counts_before, d.past_void = K.ENTERING, before, bool(getattr(draft, "void_empty", ""))
+                d.status, d.counts_before = K.ENTERING, before
+                if getattr(draft, "void_empty", "") and not self._past_void(d, draft):
+                    d.issues.append({"kind": PAST_VOID, "docnum": draft.void_empty})   # 空单已经了结，从头录了
             elif self._stopped_before_entry(d):
                 return False
             self._set(current=d.doc_id)
