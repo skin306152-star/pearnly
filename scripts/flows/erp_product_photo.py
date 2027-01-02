@@ -71,7 +71,10 @@ const go=all('.page-head .primary-action, .page-head .btn-primary',pageOf('pearn
         {"name": "收银台", "shot": True, "js": HELP + f"""
 frappe.set_route('pearnly-cashier'); const box=await until(()=>all('.items-selector .search-field input')[0],30000); if(!box) return {{error:'no search box'}}; await idle(); await sleep(1000);
 box.value={js_value(params['tag'])}; box.dispatchEvent(new Event('input',{{bubbles:true}})); await sleep(1500); await idle();
-const img=await until(()=>{{const i=all('.item-wrapper img.item-img')[0];return i&&i.naturalWidth&&i;}},20000); return {{width:img&&img.naturalWidth,lazy:img&&img.loading,cards:all('.item-wrapper').length}};"""},
+const img=await until(()=>{{const i=all('.item-wrapper img.item-img')[0];return i&&i.naturalWidth&&i;}},20000); const width=img&&img.naturalWidth, small=!!img&&/\\/t\\//.test(img.getAttribute('src')); let full=null;
+// 小图地址过期：浏览器报取不到，应换成大图再取（接了原件存放处的站点才有小图）
+if(small) {{ img.dispatchEvent(new Event('error')); full=!!await until(()=>img.isConnected&&img.getAttribute('src').startsWith('/private/files/')&&img.naturalWidth===1024,20000); }}
+return {{width,small,full,lazy:img&&img.loading,cards:all('.item-wrapper').length}};"""},
     ]
 
 
@@ -84,7 +87,7 @@ def judge(params, results, camera_code=None):
         {"case": "弹窗里换两次图，打开时看得到原来那张（有小图的先出小图）", "seen": [one, two],
          "ok": all(row.get("before") in (1024, 480) and row.get("after") == 1024 and row.get("saved") is True for row in (one, two))},
         {"case": "整页表格的图片格也能传", "seen": page, "ok": page.get("value") is True and page.get("saved") is True},
-        {"case": "收银台商品卡出这张图，滚到才取", "seen": pos, "ok": pos.get("width") in (1024, 480) and pos.get("lazy") == "lazy"},
+        {"case": "收银台商品卡出这张图，滚到才取；小图取不到时换大图", "seen": pos, "ok": pos.get("width") == (480 if pos.get("small") else 1024) and pos.get("lazy") == "lazy" and pos.get("full") is not False},
     ]
 
 
