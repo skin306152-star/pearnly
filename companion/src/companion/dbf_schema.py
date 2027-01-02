@@ -41,6 +41,8 @@ import contextvars as _cvars
 import sys as _sys
 import tempfile as _tempfile
 import threading as _threading
+from collections import deque as _deque
+from itertools import count as _count
 
 READ_BUDGET_CALLS = 200
 READ_BUDGET_BYTES = 16 * 1024 * 1024
@@ -50,8 +52,22 @@ READ_BUDGET_BYTES = 16 * 1024 * 1024
 # early-date：退货判重遇到早于水位起点的日期（大账套补录很早的退货，水位按数量丢掉了那段）整表读
 EXPECTED_PURPOSES = ("docno", "repair", "new-code", "snapshot", "report", "history", "early-date")
 # 只许一遍的用途：整件重算（``stock_settle``）要把这张单动到的货今年的每一行都读到，热门货的行散在整张库存卡里（12-31：34 万行的账套，一件货
-# 要读 34 MB）。次数照预算管；字节到表的大小为止，多于一遍就是重复读，照样判超
+# 要读 34 MB）。次数照预算管；字节不设上限，但同一段不许从文件读第二遍（2027-01-02；原来只管总字节不超过整张表，读两遍小半张表看不出来）：记下每次
+# 读的是哪一段，重复的超过 ``REPEAT_BYTES``、又超过读到的一成（几件货的行挨着，分段预取会带上一点）就判超。只留最近 ``SPANS_KEPT`` 段，长开着也不越积越多；
+# 一张单读的段数比它还多时，退回按整张表的大小管。写入撞上别人刚改的格要整张重新计划、再读此刻的文件，那不算重复：只在同一次计划里判（:func:`another_plan`）
 ONE_PASS_PURPOSES = ("whole-item",)
+REPEAT_BYTES = 1024 * 1024
+SPANS_KEPT = 4096
+_SPANS: dict = {}   # (表, 模块, 用途) → [一共记过几段, 最近的几段 (哪一次计划, 从, 到)]
+_plan: "_cvars.ContextVar[int]" = _cvars.ContextVar("pearnly_read_plan", default=0)
+_PLANS = _count(1)
+
+
+def another_plan() -> None:
+    """重新算一张单的写入清单（``shared_write.recording`` 每进一次）：之后的读与前面的不算同一遍。"""
+    _plan.set(next(_PLANS))
+
+
 METER: dict = {}   # (表, 打开它的模块, 用途) → [读次数, 字节, 文件大小]
 _METER_LOCK = _threading.Lock()
 _purpose: "_cvars.ContextVar[str]" = _cvars.ContextVar("pearnly_read_purpose", default="")
@@ -106,7 +122,7 @@ def _local_copy(filename) -> bool:
         return False
 
 
-def _note_read(table: str, module: str, nbytes: int, size: int, calls: int = 1) -> None:
+def _note_read(table: str, module: str, nbytes: int, size: int, calls: int = 1, at: int = None) -> None:
     key = (table, module, _purpose.get() or _MODULE_PURPOSE.get(module, ""))
     with _METER_LOCK:
         cell = METER.get(key)
@@ -116,6 +132,24 @@ def _note_read(table: str, module: str, nbytes: int, size: int, calls: int = 1) 
         cell[1] += nbytes
         if size > cell[2]:
             cell[2] = size
+        if at is not None and nbytes:
+            spans = _SPANS.setdefault(key, [0, _deque(maxlen=SPANS_KEPT)])
+            spans[0] += 1
+            spans[1].append((_plan.get(), at, at + nbytes))
+
+
+def _repeated(key: tuple, since: int) -> Optional[int]:
+    """第 ``since`` 段以后读的里头，有多少字节前面已经读过；段数多得记不下回 None。"""
+    with _METER_LOCK:
+        count, spans = _SPANS.get(key, (0, ()))
+        fresh = list(spans)[len(spans) - (count - since):] if count - since <= len(spans) else None
+    if fresh is None:
+        return None
+    once, plan, end = 0, None, 0
+    for which, start, stop in sorted(fresh):
+        plan, end = which, end if which == plan else 0
+        once, end = once + max(0, stop - max(start, end)), max(end, stop)
+    return sum(stop - start for _which, start, stop in fresh) - once
 
 
 class _Metered:
@@ -124,14 +158,19 @@ class _Metered:
     def __init__(self, raw, table: str, module: str, size: int):
         self._raw, self._table, self._module, self._size = raw, table, module, size
 
+    def _at(self) -> Optional[int]:
+        return self._raw.tell() if _purpose.get() in ONE_PASS_PURPOSES else None   # 只问句柄，不去文件
+
     def read(self, *args):
+        at = self._at()
         data = self._raw.read(*args)
-        _note_read(self._table, self._module, len(data), self._size)
+        _note_read(self._table, self._module, len(data), self._size, at=at)
         return data
 
     def readinto(self, buffer):
+        at = self._at()
         count = self._raw.readinto(buffer)
-        _note_read(self._table, self._module, count or 0, self._size)
+        _note_read(self._table, self._module, count or 0, self._size, at=at)
         return count
 
     def __enter__(self):
@@ -269,19 +308,21 @@ def Table(*args, **kwargs):
 
 def meter_snapshot() -> dict:
     with _METER_LOCK:
-        return {key: list(cell) for key, cell in METER.items()}
+        return {key: [*cell, _SPANS[key][0]] if key in _SPANS else list(cell) for key, cell in METER.items()}
 
 
 def meter_since(before: dict = None) -> dict:
-    """``before``（:func:`meter_snapshot`）之后新增的读：「表@模块[#用途]」→ {reads, bytes, size}，只列有读的。"""
+    """``before``（:func:`meter_snapshot`）之后新增的读：「表@模块[#用途]」→ {reads, bytes, size}，只列有读的；只许一遍的用途另带 ``repeated``
+    （重复读了几字节，记不下的是 None）。"""
     before = before or {}
     out = {}
-    for key, (calls, nbytes, size) in meter_snapshot().items():
+    for key, (calls, nbytes, size, *spans) in meter_snapshot().items():
         old = before.get(key, [0, 0, 0])
         if calls - old[0] or nbytes - old[1]:
             table, module, use = key
             out[f"{table}@{module}" + (f"#{use}" if use else "")] = {"reads": calls - old[0], "bytes": nbytes - old[1],
-                                                                       "size": size}
+                                                                       "size": size,
+                                                                       **({"repeated": _repeated(key, old[3] if len(old) > 3 else 0)} if spans else {})}
     return out
 
 
@@ -293,7 +334,15 @@ def over_budget(before: dict = None) -> dict:
             if key.endswith("#" + DIRECT_ITERATION)
             or (key.rsplit("#", 1)[-1] not in EXPECTED_PURPOSES
                 and (cell["reads"] > READ_BUDGET_CALLS
-                     or cell["bytes"] > (max(READ_BUDGET_BYTES, cell["size"]) if key.rsplit("#", 1)[-1] in ONE_PASS_PURPOSES else READ_BUDGET_BYTES)))}
+                     or (_read_again(cell) if key.rsplit("#", 1)[-1] in ONE_PASS_PURPOSES else cell["bytes"] > READ_BUDGET_BYTES)))}
+
+
+def _read_again(cell: dict) -> bool:
+    """只许一遍的用途：同一段又从文件读了一遍。"""
+    repeated = cell.get("repeated")
+    if repeated is None:
+        return cell["bytes"] > max(READ_BUDGET_BYTES, cell["size"])
+    return repeated > max(REPEAT_BYTES, (cell["bytes"] - repeated) // 10)
 
 
 # ── 大表逐行扫的提速与计数（12-06 极端测试）────────────────────────────────────────────────────────────────────────────

@@ -561,7 +561,7 @@ def test_items_and_vouchers_of_one_document_are_asked_of_the_index_once(start, m
 @METHODS
 def test_the_rows_of_an_item_are_read_once_for_the_whole_calculation(start, method, by_place, monkeypatch):  # noqa: F811
     """整件重算要把一件货今年的每一行都读到，热门货一遍就是几十 MB（``dbf_schema.ONE_PASS_PURPOSES`` 按这个理由单独登记）：写一张、作废一张，
-    每件货都只许去盘上问一遍。计量那边只管总字节不超过整张表，读两遍小半张表看不出来，靠这里守。"""
+    每件货都只许去盘上问一遍。计量那边按读过的段判重复（01-02 起），这里守的是连问都只问一次。"""
     from companion import cdx_lookup
 
     _stocked(start, method, by_place)
