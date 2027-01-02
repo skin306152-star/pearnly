@@ -49,9 +49,9 @@ await until(()=>frappe.get_route()[1]==='opening', 15000);
 const page=await until(()=>pageOf('pearnly-inventory'), 20000);
 const head=await until(()=>page.querySelector('[data-fieldname="warehouse"] input'), 15000); if(!head) return {{error:'no warehouse field'}};
 await idle(); await sleep(800); await idle(); setInput(head, {js_value(params['warehouse'])}); await sleep(1200); await idle();
-const pick=page.querySelector('[data-fieldname="pick_file"] button')||[...page.querySelectorAll('button')].filter(b=>b.offsetParent).find(b=>b.innerText.trim()===t('stock.opening.import'));
-if(!pick) return {{error:'no upload button on the page', buttons:[...page.querySelectorAll('button')].filter(b=>b.offsetParent).map(b=>b.innerText.trim())}};
-pick.click(); await sleep(500);
+const picker=page.querySelector('[data-fieldname="pick_file"] button')||[...page.querySelectorAll('button')].filter(b=>b.offsetParent).find(b=>b.innerText.trim()===t('stock.opening.import'));
+if(!picker) return {{error:'no upload button on the page', buttons:[...page.querySelectorAll('button')].filter(b=>b.offsetParent).map(b=>b.innerText.trim())}};
+picker.click(); await sleep(500);
 const sure=document.querySelector('.modal.show .btn-modal-primary, .modal.show .btn-primary'); if(sure&&!document.querySelector('.modal.show input[type=file]')) sure.click();
 {put_file(params['xlsx'], 'opening.xlsx')}
 await sleep(1500); await idle(); await sleep(800); await idle();
