@@ -2295,6 +2295,20 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.express.walkin-stopped"
+title = "ERP：散客票被电脑以「记哪个客户定不了」停下，单据上【Express】弹窗当场选客户、不用先点重试，选了换一件重新写（D-253）"
+module = "scripts/flows/erp_express_walkin_stopped.py"
+start = "/desk/pearnly-sales/{doc}"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+camera = false
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/api.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/prepare.py",
+]
+
+[[flow]]
 id = "cowork.intake.review"
 title = "Cowork 录入复核：对方与税费两节的分栏、明细单位、改分店号与单位保存落库（11-01 表单排版整改、12-24 单位）"
 module = "scripts/flows/cowork_intake_review.py"
