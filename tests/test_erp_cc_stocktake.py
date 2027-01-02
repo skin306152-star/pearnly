@@ -229,6 +229,18 @@ class Behaviour(unittest.TestCase):
         count.lookup_count = _record("lookup_count", {"product": {"name": "P-B"}, "rows": [], "track_serial": True})
         run("stocktake_count", count="SC-1", code="B", recount=True)  # 只清掉已盘的，不记新数：照旧可以
         self.assertEqual([call[0] for call in CALLS], ["lookup_count", "recount_product"])
+        self.assertNotIn("serial", CALLS[1][2])
+        # 码是某一台的号：只作废这一台（D-292）
+        CALLS.clear()
+        count.lookup_count = _record("lookup_count", {"product": {"name": "P-B"}, "rows": [], "track_serial": True, "unit": {"name": "U-7", "serial_no": "VIN7"}})
+        run("stocktake_count", count="SC-1", code="VIN7", recount=True)
+        self.assertEqual((CALLS[1][0], CALLS[1][2]["serial"]), ("recount_product", "U-7"))
+        # 上传的表里同车型写了几行：认到台就是它那一行，不再问是哪一行
+        CALLS.clear()
+        count.lookup_count = _record("lookup_count", {"product": {"name": "P-B"}, "from_sheet": True, "track_serial": True, "unit": {"name": "U-7"},
+                                                      "unit_row": "R2", "rows": [{"name": "R1"}, {"name": "R2"}]})
+        run("stocktake_count", count="SC-1", code="VIN7", recount=True)
+        self.assertEqual([(call[0], call[2].get("item")) for call in CALLS[1:]], [("recount_product", "R2")])
         count.lookup_count = _record("lookup_count", {"product": {"name": "P-B"}, "from_sheet": True, "rows": [{"name": "R1"}, {"name": "R2"}]})
         out = run("stocktake_count", count="SC-1", code="B", qty=4, row="R2")
         self.assertEqual([call[0] for call in CALLS][-1], "add_entry")

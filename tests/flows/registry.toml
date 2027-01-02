@@ -3122,6 +3122,7 @@ covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stocktake-entry.js",
   "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/count.py",
   "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/api.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/cc_tools.py",
 ]
 
 [[flow]]

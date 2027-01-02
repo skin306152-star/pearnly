@@ -106,7 +106,8 @@ def stocktake_create(tool_input) -> str:
 
 
 def stocktake_count(tool_input) -> str:
-    """按物料代码或条码记一笔实盘数（同扫码录入：同一物料多笔累加）；recount 先把这件物料已记的数作废再记。"""
+    """按物料代码或条码记一笔实盘数（同扫码录入：同一物料多笔累加）；recount 先把这件物料已记的数作废再记；
+    码是某一台的号（车架号）时只作废这一台的记录，同车型别的台不动（D-292）。"""
     counts = _counts()
     count = str(tool_input.get("count") or "")
     code = str(tool_input.get("code") or "").strip()
@@ -125,14 +126,15 @@ def stocktake_count(tool_input) -> str:
         # 按台的要在盘点页逐台扫；先说清，不能先把已盘的作废了再记不进去
         return _json({"status": "not_saved", "reason": frappe._(counts.UNIT_BY_UNIT)})
     product = (found.get("product") or {}).get("name")
-    item = str(tool_input.get("row") or "") or None
+    unit = (found.get("unit") or {}).get("name")
+    item = (found.get("unit_row") if unit else str(tool_input.get("row") or "")) or None  # 认到台：就是它那一行，不问（同网页录入框）
     places = [{"row": row["name"], "warehouse": row.get("warehouse_name") or "", "unit": row.get("unit") or "", "book_qty": row.get("book_qty")} for row in found.get("rows") or ()]
-    if found.get("from_sheet") and len(places) > 1 and item not in [place["row"] for place in places]:
+    if found.get("from_sheet") and not unit and len(places) > 1 and item not in [place["row"] for place in places]:
         # 上传的表里分几个仓名写的同一件货：交回各行让用户选
         return _json({"status": "not_saved", "reason": "the sheet lists this product in several places: ask the user which one, then "
                                                        "call again with its row", "places": places})
     if tool_input.get("recount"):
-        cleared = _call(counts.recount_product, count=count, product=product, item=item)
+        cleared = _call(counts.recount_product, count=count, product=product, item=item, **({"serial": unit} if unit else {}))
         if cleared.get("status") == "not_saved" or tool_input.get("qty") is None:
             return _json(cleared)
     if tool_input.get("qty") is None:
@@ -304,7 +306,8 @@ TOOLS = [
      "description": "Record a counted quantity for a product by code or barcode, like scanning on the page: entries for "
                     "the same product add up. Warehouse defaults to the product's book warehouse; give it when it was "
                     "found in another warehouse, and location (the shelf) when the user says where it was found. recount true voids that product's earlier counts first and then "
-                    "records qty. For a count with from_sheet = 1 the answer may list places: the sheet has this product on several "
+                    "records qty; when code is one unit's own number (a VIN), only that unit's count is voided, and voided in the answer "
+                    "is how many records were cleared. For a count with from_sheet = 1 the answer may list places: the sheet has this product on several "
                     "lines; ask the user which one and call again with row.",
      "input_schema": {"type": "object", "properties": {
          "count": {"type": "string"}, "code": {"type": "string"}, "qty": {"type": "number", "minimum": 0},

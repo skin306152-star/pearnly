@@ -452,15 +452,21 @@ def listed_units(count) -> dict:
     return {name: unit["item"] for unit in sheet_units(count) for name in unit["names"]}
 
 
-def counted_already(count, serial, *, restoring=False) -> bool:
-    """这一台在这份盘点里记过没有。上传来的按车架号（同一台作废重登的不能记两次）；在线盘点按登记记录，过账要按它移台；
-    恢复一条作废的记录（``restoring``）两种都按车架号。"""
+def _same_unit(count, serial, *, by_number=False) -> list:
+    """这一台在这份盘点里可能记在哪几条登记上。上传来的按车架号（同一台作废重登的算同一台）；在线盘点按登记记录，过账要按它移台；
+    ``by_number`` 两种都按车架号。"""
     from pearnly_erp_portal.inventory import serials
 
     names = [serial]
-    if restoring or is_sheet(count):
+    if by_number or is_sheet(count):
         unit = frappe.db.get_value(serials.DOCTYPE, serial, ["company", "serial_no"], as_dict=True)
         names += [row.name for rows in _records_of([unit] if unit else []).values() for row in rows if _number(row) == _number(unit)]
+    return names
+
+
+def counted_already(count, serial, *, restoring=False) -> bool:
+    """这一台在这份盘点里记过没有；恢复一条作废的记录（``restoring``）按车架号认（:func:`_same_unit`）。"""
+    names = _same_unit(count, serial, by_number=restoring)
     return bool(frappe.db.exists(ENTRY, {"count": count, "serial": ["in", names], "voided": 0}))
 
 
@@ -1742,20 +1748,22 @@ def edit_entry(*, entry, qty=None, voided=None, version=None, photos=None, locat
             "qty": flt(doc.qty, 3), "version": doc.version}
 
 
-def recount_product(*, count, product, item=None):
+def recount_product(*, count, product, item=None, serial=None):
     """Explicit recount preserves old observations as voided audit rows. 上传来的盘点给了 ``item`` 就只重盘那一行（同一件货在表里
-    可以按仓名有几行）；在线盘点照旧整件一起重盘。"""
+    可以按仓名有几行）；在线盘点照旧整件一起重盘。给了 ``serial``（认到台）就只作废这一台的记录，同车型别的台不动（D-292）。"""
     guard.require("count.write")
     count_state.lock_task(count)
     stock_service.lock_products([product])
     only = {"name": item} if item and is_sheet(count) else {}
     items = frappe.get_all(ITEM, filters={"count": count, "product": product, **only}, pluck="name")
-    for row in frappe.get_all(ENTRY, filters={"count": count, "product": product, "voided": 0, "item": ["in", items or [""]]},
-                              fields=["name", "version"]):
+    one = {"serial": ["in", _same_unit(count, serial)]} if serial else {}
+    rows = frappe.get_all(ENTRY, filters={"count": count, "product": product, "voided": 0, "item": ["in", items or [""]], **one},
+                          fields=["name", "version"])
+    for row in rows:
         edit_entry(entry=row.name, voided=1, version=row.version)
     for item in items:
         _recount_item(item, count)
-    return {"ok": True}
+    return {"ok": True, "voided": len(rows)}
 
 
 def list_entries(*, count, item=None, limit=50, start=0, items=None) -> list[dict]:

@@ -2,6 +2,8 @@
 
 公司临时设成「汽车」类型（跑完由运行器还原），建一件按台物料、一台在库的车，开一份盘点。打车架号中间一段 → 下拉只有这一台、带物料名 →
 点它：录入弹窗是这件物料、数量固定 1 → 保存；库里这份盘点记的就是这一台。
+再记上同车型的另一台，CC 的盘点工具按第一台的车架号「清掉」：只作废这一台，另一台还在、这一行仍算已盘 1；再清一次清了 0 条；
+按物料代码清才整件都清（D-292）。
 """
 from __future__ import annotations
 
@@ -27,13 +29,18 @@ frappe.set_user("admin@erp.regression")
 companies.set_active_company({co!r})
 product = products.create_product(product_name="รถ {tag}", unit="คัน", unit_price=500000, default_cost=400000)["name"]
 serials.turn_on(product, kind="vehicle")
-unit = frappe.get_doc({{"doctype": "ERP Serial No", "company": {co!r}, "product": product, "serial_no": "VIN{tag}7K", "secondary_no": "ENG{tag}",
-                       "serial_kind": "vehicle", "status": serials.IN_STOCK, "warehouse": {warehouse!r}}})
-unit.flags.serial_service = True
-unit.insert(ignore_permissions=True)
+units = []
+for vin, engine in (("VIN{tag}7K", "ENG{tag}"), ("OTHER{tag[::-1]}8L", "MOTOR{tag[::-1]}")):
+    unit = frappe.get_doc({{"doctype": "ERP Serial No", "company": {co!r}, "product": product, "serial_no": vin, "secondary_no": engine,
+                           "serial_key": serials.key({co!r}, vin), "serial_tail": serials.tail(vin),
+                           "serial_kind": "vehicle", "status": serials.IN_STOCK, "warehouse": {warehouse!r}}})
+    unit.flags.serial_service = True
+    unit.insert(ignore_permissions=True)
+    units.append(unit.name)
 made = api.api_create_stock_count(title="flow unit {tag}", warehouse={warehouse!r})
 frappe.db.commit()
-print(json.dumps({{"product": product, "unit": unit.name, "count": made["name"]}}))
+print(json.dumps({{"product": product, "unit": units[0], "other": units[1], "count": made["name"],
+                  "code": frappe.db.get_value("ERP Product", product, "code")}}))
 """)
     return {**out, "part": tag, "vin": f"VIN{tag}7K", "name": f"รถ {tag}", "cases": []}
 
@@ -69,4 +76,29 @@ def verify(lab, manifest, params, camera_code=None):
 print(json.dumps(frappe.get_all("ERP Stock Count Entry", filters={{"count": {params['count']!r}, "voided": 0}}, fields=["serial", "product", "qty"], limit_page_length=5)))
 """)
     return [{"case": "the count holds one record, for exactly this vehicle", "saved": got,
-             "ok": got == [{"serial": params["unit"], "product": params["product"], "qty": 1.0}]}]
+             "ok": got == [{"serial": params["unit"], "product": params["product"], "qty": 1.0}]}, *clear_one(lab, manifest, params)]
+
+
+def clear_one(lab, manifest, params):
+    """CC 里说清掉一台车：同车型已盘的另一台不动（D-292）。"""
+    got = lab.python(manifest["site"], f"""
+from pearnly_erp_portal.inventory import cc_tools, count
+frappe.set_user("admin@erp.regression")
+live = lambda: [sorted(frappe.get_all("ERP Stock Count Entry", filters={{"count": {params['count']!r}, "voided": 0}}, pluck="serial", limit_page_length=5)),
+                [[int(r.counted), float(r.counted_qty)] for r in frappe.get_all("ERP Stock Count Item", filters={{"count": {params['count']!r}, "product": {params['product']!r}}}, fields=["counted", "counted_qty"], limit_page_length=5)]]
+clear = lambda code: json.loads(cc_tools.stocktake_count({{"count": {params['count']!r}, "code": code, "recount": True}}))
+count.add_entry(count={params['count']!r}, qty=1, serial={params['other']!r}, request_id="d292-" + frappe.generate_hash(length=8))
+out = {{"both": live()}}
+out["one"], out["after_one"] = clear({params['vin']!r}), live()
+out["again"], out["after_again"] = clear({params['vin']!r}), live()
+out["all"], out["after_all"] = clear({params['code']!r}), live()
+frappe.db.commit()
+print(json.dumps(out))
+""")
+    left = [[params["other"]], [[1, 1.0]]]
+    return [{"case": "clearing one vehicle's count through CC leaves the other vehicle of the same model counted", "saved": got,
+             "ok": got["both"] == [sorted([params["unit"], params["other"]]), [[1, 2.0]]] and got["after_one"] == left and got["one"].get("voided") == 1},
+            {"case": "clearing the same vehicle again clears nothing", "saved": got["again"],
+             "ok": got["after_again"] == left and got["again"].get("voided") == 0},
+            {"case": "clearing by the product code clears every vehicle of the model", "saved": got["all"],
+             "ok": got["after_all"] == [[], [[0, 0.0]]] and got["all"].get("voided") == 1}]
