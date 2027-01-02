@@ -151,6 +151,14 @@ class LedgersTests(_Books):
         self.assertTrue(all(not item["covers"] for item in found["options"]))
         self.assertEqual(len(found["options"]), 3)
 
+    def test_books_without_a_reported_period_are_not_guessed_between(self):
+        """几本都没报会计期间：分不出哪本最新，空着请人选（D-315）；只有一本照旧摆上。"""
+        def book(key):
+            return {"key": key, "path": "C:\\" + key, "label": "Same name", "writable": 1, "period_start": None, "period_end": None}
+        for listed, want in ((["k1", "k2"], ""), (["k1"], "k1")):
+            with mock.patch.object(books, "for_company", lambda *a, **k: [book(key) for key in listed]):
+                self.assertEqual(self.ledgers("2026-11")["default"], want)
+
     def _template_and_test(self):
         # 11-28 真机：云端 Z1（TEST）与 Express 空白模板（DAT）同税号同分店同年度，这个月都不覆盖时默认落到了 DAT
         def book(key, path, label):
@@ -227,6 +235,38 @@ class WantedTests(_Conversation):
         self.filed = "CO-OTHER"
         self.pin = {"status": "set", "id": self.t8, "label": "T.8", "options": []}
         self.assertEqual(conversation.recorded_for(row, COMPANY), "")   # 任务挂的不是这家
+
+    def test_a_book_nobody_chose_asks_when_the_date_would_use_another_wherever_it_is_prepared(self):
+        """D-315：系统按对话月份摆上的 T.8，这张的日期该用的不是它 → 停下问，不写、也不改投；人选过的照写。对话里、代录任务、离开对话后按任务
+        重新准备（单上没记账套的代录单）、表单整份复制后再判，都是同一个结论。"""
+        import copy
+
+        from pearnly_core.assistant import ledger
+        days = []
+        placed = {"status": "set", "id": self.t8, "label": "T.8", "options": [], "placed": {"project": COMPANY["name"]}}
+        row = {"ledger_book": None, "ledger_book_from": "", "ledger_task": "TK1"}
+        with mock.patch.object(ledger, "fits", lambda found, day: days.append(str(day)) or str(day) == "2026-06-15", create=True):
+            for where in ("conversation", "task", "recorded", "copied"):
+                for pin, day, want in ((placed, "2026-06-15", (self.t8, "")), (placed, "2026-03-01", (None, conversation.LEDGER_NEEDED)),
+                                       ({**placed, "placed": None}, "2026-03-01", (self.t8, ""))):
+                    with self.subTest(where=where, day=day, placed=bool(pin["placed"])):
+                        self.pin = pin
+                        frappe.local.pearnly_assistant = {"session_id": "sesn_1"} if where == "conversation" else None
+                        if where == "task":
+                            with conversation.for_task("TK1"):
+                                wanted = conversation.wanted_for(COMPANY)
+                        elif where == "conversation":
+                            wanted = conversation.wanted_for(COMPANY)
+                        else:
+                            kept = conversation.recorded_for(row, COMPANY)
+                            body = {E.CONVERSATION_BOOK: kept}
+                            wanted = conversation.wanted_for(COMPANY, (copy.deepcopy(body) if where == "copied" else body)[E.CONVERSATION_BOOK])
+                        picked = target.pick(COMPANY, day, wanted)
+                        self.assertEqual(((picked["book"] or {}).get("key"), picked["reason"]), want)
+            # 期间外的日期照旧说期间不符，不问账套
+            self.pin = placed
+            self.assertEqual(target.pick(COMPANY, "2027-01-05", conversation.recorded_for(row, COMPANY))["reason"], E.PERIOD_OUTSIDE)
+        self.assertNotIn("2027-01-05", days)
 
     def test_a_background_write_carried_from_a_guide_confirm_uses_that_conversation(self):
         # 引导「确定」时提交、排进后台的那件（`push.queue` 带来的对话）：后台没有请求上下文，照样按那段对话的本对话账套
@@ -719,6 +759,17 @@ class RecordedBookPushTests(base.PushModule):
     def test_a_document_built_in_a_conversation_records_its_account_set_when_queued(self):
         self.inside = True
         self.assertEqual(self.queue(), {"ledger_state": E.QUEUED, "ledger_book": "K-1", "ledger_book_from": "conversation"})
+
+    def test_a_book_nobody_chose_is_recorded_only_when_the_date_uses_it(self):
+        """D-315：不合适的不记在单上——记了，离开对话后重试会当成人选的写进去。"""
+        from pearnly_core.assistant import ledger
+        self.inside = True
+        self.pin = {"status": "set", "key": "K-1", "label": "T.7", "options": [], "placed": {"project": "CO-1"}}
+        self.table["PUR-1"]["doc_date"] = "2026-12-20"
+        for fits, book in ((False, None), (True, "K-1")):
+            with mock.patch.object(ledger, "fits", lambda found, day: fits, create=True):
+                self.assertEqual(self.queue()["ledger_book"], book)
+                self.assertIs(self.push.fits(self.pin, "Purchase Document", "PUR-1"), fits)
 
     def test_a_conversation_account_set_no_longer_connected_is_still_the_one_recorded(self):
         """12-04 O2：对话选的那本此刻没连上（`pinned` 的 ``missing``）：单上记的仍是它，不是剩下的那本；之后对话外的重试、名单变化

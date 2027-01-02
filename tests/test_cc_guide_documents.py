@@ -1077,6 +1077,7 @@ class LedgerEntry(Base):
         def choose(session, ledger_id, by="page"):
             self.chosen.append(ledger_id)
             LEDGER["view"] = {**LEDGER["view"], "current": ledger_id, "status": "set"}
+            LEDGER["view"].pop("placed", None)   # 会话上记成人选的
             self.not_writable = {}   # 定了账套，判定不再报「未选账套」
             return {"status": "set"}
 
@@ -1140,6 +1141,27 @@ class LedgerEntry(Base):
         self.assertNotIn(book["key"], [q["key"] for q in found["card"]["questions"]])
         pay = found["card"]["questions"][0]
         found = self.answer_card(name, [{"key": pay["key"], "value": "cash"}])
+        self.assertEqual(found["stage"], documents.REVIEW)
+        self.assertEqual([row["doc_id"] for row in found["review"]["rows"]], ["I:1", "I:2"])
+
+    def test_an_account_set_nobody_chose_is_asked_for_the_tickets_it_does_not_fit_and_only_once(self):
+        """D-315：账套是系统自动摆上的（``placed``），其中一张的日期该用的不是它：出账套题，只说这一张、不预选；人选了（哪怕就是摆着的那本）
+        不再问，几张都能写。人选过的、或几张都合适的不出这一题。"""
+        options = [{"id": "B1", "label": "LGA", "covers": True}, {"id": "B2", "label": "LGB"}]
+        LEDGER["view"] = {"current": "B1", "options": options, "status": "set", "placed": True}
+        self.assertIsNone(documents.ledger_question("S1", ["I:1", "I:2"]))
+        self.assertIsNotNone(documents.ledger_question("S1", ["I:1", "I:2"], ["I:1"]))
+        LEDGER["view"] = {"current": "B1", "options": options, "status": "set"}
+        self.assertIsNone(documents.ledger_question("S1", ["I:1", "I:2"], ["I:1"]))
+        LEDGER["view"] = {"current": "B1", "options": options, "status": "set", "placed": True}
+        self.not_writable = {"I:1": "ledger_needed"}
+        self.items = {"I:1": [dict(PAY)], "I:2": [dict(PAY)]}
+        name, found = self.to_card()
+        book = found["card"]["questions"][0]
+        self.assertEqual((book["key"], book["docs"], book["preselected"]), (documents.LEDGER_PREFIX + "S1", ["I:1"], ""))
+        pay = found["card"]["questions"][1]
+        found = self.answer_card(name, [{"key": book["key"], "value": "B1"}, {"key": pay["key"], "value": "cash"}])
+        self.assertEqual(self.chosen, ["B1"])
         self.assertEqual(found["stage"], documents.REVIEW)
         self.assertEqual([row["doc_id"] for row in found["review"]["rows"]], ["I:1", "I:2"])
 

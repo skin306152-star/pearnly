@@ -140,9 +140,10 @@ def pinned(company_row, task=None) -> dict | None:
 
 
 class Placed(str):
-    """:func:`wanted` 回的账套键，是系统按对话月份自动摆上的、没人选过（D-315）：`target.pick` 写之前按单据日期再核一次（:meth:`fits`）。"""
+    """:func:`wanted` 回的账套键，是系统按对话月份自动摆上的、没人选过（D-315）：`target.pick` 写之前按单据日期再核一次（:meth:`fits`）。
+    它会随单据内容带着走（`contracts.CONVERSATION_BOOK`），表单判定要整份复制，复制出来的仍是它。"""
 
-    def __new__(cls, key, pin):
+    def __new__(cls, key, pin=None):
         made = super().__new__(cls, key)
         made.pin = pin
         return made
@@ -205,7 +206,7 @@ def recorded_for(row, company_row) -> str:
     if not task:
         return ""
     pin = pinned(company_row, task)
-    return str(pin["key"]) if pin and pin.get("status") == "set" and pin.get("key") else ""
+    return key_of(pin) if pin and pin.get("status") == "set" and pin.get("key") else ""
 
 
 def wanted_for(company_row, recorded_key="", task=None):
@@ -215,7 +216,7 @@ def wanted_for(company_row, recorded_key="", task=None):
     found = wanted(company_row, task)
     if found is not None:
         return found
-    return str(recorded_key) if recorded_key else None
+    return recorded_key or None   # 原样给：代录任务那段对话里系统摆上的那本仍是 :class:`Placed`，写之前还要按单据日期核
 
 
 __all__ = ["Placed", "began", "key_of", "FROM_CONVERSATION", "LEDGER_NEEDED", "NONE", "NO_LEDGER", "carried", "for_session", "for_task", "handing_in", "none",

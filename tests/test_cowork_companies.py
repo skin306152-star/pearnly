@@ -3302,6 +3302,16 @@ class ProviderLedgerTests(unittest.TestCase):
         self.assertEqual(found["default"], self.ids["T.9"])
         self.assertNotIn(self.ids["T.8"], [item["id"] for item in found["options"]])  # 选项只给可写的（覆盖的除外）
 
+    def test_books_without_a_reported_period_are_not_guessed_between(self):
+        """几本都没报会计期间：分不出哪本最新，空着请人选（D-315，同 ERP）；只有一本照旧摆上。"""
+        for row in self.rows:
+            for name in ("period_start", "period_end", "next_end"):
+                row["attributes"].pop(name, None)
+        self.assertEqual(self._ledgers("2026-10")["default"], "")
+        for row in self.rows[:2]:
+            row["attributes"]["writable"] = False
+        self.assertEqual(self._ledgers("2026-10")["default"], self.ids["T.9"])
+
     def test_books_with_the_same_name_carry_their_year_folder_then_their_place(self):
         """12-03 testcowork：一家 8 本都叫「9.ข้อมูลทดสอบเวอร์ชั่น 1」，下拉与胶囊只写名字分不清。先带年度文件夹（同 LINE），
         还同名的再带位置（同 ERP 账套下拉）。"""

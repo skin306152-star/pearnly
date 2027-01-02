@@ -167,7 +167,7 @@ def _ledger_refusal(document, row) -> dict | None:
     if mrerp_push.handles(row.company):
         return None
     pin = conversation.pinned({"name": row.company})
-    if not pin or pin["key"]:
+    if not pin or (pin["key"] and _usable(pin, document)):
         return None
     if conversation.none(pin):
         # 这家这个月一本可选的都没有（12-05）：如实报没有账套，与给 CC 的公司说明（`ledger.NONE_NOTE`）同一口径——不回空名单叫它问
@@ -177,6 +177,14 @@ def _ledger_refusal(document, row) -> dict | None:
             "note": LEDGER_NEEDED_NOTE, "company": row.company,
             "allowed_account_sets": [{"label": item.get("label") or "",
                                       "covers": bool(item.get("covers"))} for item in pin["options"][:LEDGER_SHOWN]]}
+
+
+def _usable(pin, document) -> bool:
+    """本对话账套能不能写这张：人选过的能；系统自动摆上的，要正是这张日期该用的那本（D-315，同 `target.pick`）。"""
+    from pearnly_erp_portal.express import conversation
+
+    kind, name = _parse(document)
+    return not kind or push.fits(pin, kind.doctype, name)
 
 
 def _refused(document, row, reason) -> dict:

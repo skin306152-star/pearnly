@@ -182,8 +182,10 @@ def ledgers(ref, period, work_scope, user, mode="") -> dict | None:
         wanted = choices.chosen(row.name, choices.ACCOUNT_SET, FALLBACK_SUBJECT)
         chosen = next((item for item in writable if item["key"] == wanted), None)
         if chosen is None:
-            chosen = max((item for item in writable if not _blank_template(item)),
-                         key=lambda item: str(item.get("period_end") or ""), default=None)
+            real = [item for item in writable if not _blank_template(item)]
+            chosen = max(real, key=lambda item: str(item.get("period_end") or ""), default=None)
+            if len(real) > 1 and not chosen.get("period_end"):
+                chosen = None   # 几本都没报会计期间：分不出哪本最新，也不随便摆一本
             # 它自己那几个月说不出用的是它（一直写的那本不见了、同期几本没选过）：也不拿它当默认（D-315，同 Cowork `companies.provider.ledgers`）
             own = str((chosen or {}).get("period_end") or "")[:7]
             if own and own != first[:7] and (ledgers(ref, own, work_scope, user, mode) or {}).get("default") != chosen["key"]:

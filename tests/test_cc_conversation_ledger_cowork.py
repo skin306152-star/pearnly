@@ -113,6 +113,49 @@ class R2_5ReplayTests(_Ledger):
         self.assertEqual(self.submitted, [])
 
 
+class PlacedTests(_Ledger):
+    """D-315：本对话账套是系统按对话月份自动摆上的（``placed``），没人选过。"""
+
+    def setUp(self):
+        super().setUp()
+        self.ledger = {**CHOSEN_T8, "placed": {"project": "CO-T"}}
+        ledger = sys.modules["pearnly_core.assistant.ledger"]
+        ledger.fits = lambda found, day: not found.get("placed") or day == "2026-06-15"
+
+    def test_a_document_of_a_month_that_uses_another_book_asks_and_is_not_written(self):
+        vars(self.doc).update(invoice_date="2026-12-20")
+        for given in ({}, {"connection": "EXP1", "account_set_key": T8}):
+            out = self._pushed(**given)
+            self.assertEqual((out["status"], out["reason"]), ("failed", write_scope.LEDGER_NEEDED), given)
+            self.assertEqual([item["label"] for item in out["allowed_account_sets"]], ["T.8", "T.9", "T.7"])
+        self.assertEqual(write_scope.aim(None, None, "", "", day="2026-12-20")["reason"], write_scope.LEDGER_NEEDED)
+        self.assertEqual(self.submitted, [])
+        self.assertEqual(self.failures, [])
+
+    def test_the_operator_hand_in_asks_too(self):
+        self.task_ledgers["T1"] = self.ledger
+        self.assertEqual(write_scope.aim(None, None, "", "", company="CO-T", task="T1", day="2026-12-20")["reason"], write_scope.LEDGER_NEEDED)
+        self.assertEqual(write_scope.aim(None, None, "", "", company="CO-T", task="T1", day="2026-06-15")["key"], T8)
+
+    def test_the_month_that_uses_it_and_a_book_someone_chose_are_written(self):
+        self._pushed()
+        self.assertEqual(self.submitted[0][5], T8)
+        self.submitted.clear()
+        self.ledger = dict(CHOSEN_T8)
+        vars(self.doc).update(invoice_date="2026-12-20")
+        self._pushed()
+        self.assertEqual(self.submitted[0][5], T8)
+
+    def test_a_date_outside_the_period_is_left_to_the_express_check_but_asked_for_mrerp(self):
+        """Express 推送有期间判据，照它说；MR.ERP 推送没有，系统摆上的那个年度不问就写进去了。"""
+        for adapter, want in (("express", T8), ("mrerp", None)):
+            sets = [{**item, "adapter": adapter, "period_start": "2026-01-01", "period_end": "2026-12-31"} for item in BOOKS]
+            with self.subTest(adapter=adapter), mock.patch.dict(base.SETS, {"CO-T": sets}):
+                found = write_scope.aim(None, None, "", "", day="2027-01-05")
+                self.assertEqual(found.get("key"), want)
+                self.assertEqual(found.get("reason"), None if want else write_scope.LEDGER_NEEDED)
+
+
 class UndecidedTests(_Ledger):
     def setUp(self):
         super().setUp()

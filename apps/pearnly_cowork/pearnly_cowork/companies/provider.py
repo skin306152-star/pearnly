@@ -129,7 +129,10 @@ def ledgers(ref, period, work_scope, user, mode="") -> dict:
         left = covering if _left_over(ref, row, month, covering[0], mode) or _elsewhere(ref, month, covering[0], mode) else ()
         chosen = None if left else covering[0]   # 名字带上位置，看得出是另一处的（D-297）
     else:
-        chosen = (identity.writable_first(sets) or [None])[0]  # 一本都不覆盖：最新一本可写的
+        usable = identity.writable_first(sets)
+        chosen = (usable or [None])[0]  # 一本都不覆盖：最新一本可写的
+        if len(usable) > 1 and not chosen.get("period_end"):
+            chosen = None   # 几本都没报会计期间：分不出哪本最新，也不随便摆一本（同 ERP）
         # 它自己那几个月说不出用的是它（一直写的那本不见了、同期几本没选过）：也不拿它当默认（D-315）
         own = str((chosen or {}).get("period_end") or "")[:7]
         if own and own != month and ledgers(ref, own, work_scope, user, mode)["default"] != chosen["identity"]:

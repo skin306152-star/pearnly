@@ -103,7 +103,7 @@ def _pinned(company=None, task="") -> dict | None:
         return {**found, "connection": "", "key": "", "identity": "", "places": [], "status": status}
     places = _places(book)
     return {**found, "connection": places[0][0], "key": places[0][1], "identity": _identity(book), "places": places,
-            "status": found["status"], "period": {name: book.get(name) for name in ("period_start", "period_end", "next_end")}}
+            "status": found["status"], "adapter": str(book.get("adapter") or ""), "period": {name: book.get(name) for name in ("period_start", "period_end", "next_end")}}
 
 
 _UNREAD = {**dict.fromkeys(("id", "label", "connection", "key", "identity"), ""), "status": "needed", "options": [], "places": []}
@@ -245,13 +245,15 @@ def aim(connection, account_set_key, doc_connection="", doc_account_set="", *, c
 
 
 def _unsure(pin, day) -> bool:
-    """本对话账套是系统自动摆上的、按票日期该用的不是它（共用 `assistant.ledger.fits`，D-315）：照「未定」停下问。票日期不在这本的会计期间里的不算，
-    由推送的期间判据说（`account_match.conflict`）。"""
+    """本对话账套是系统自动摆上的、按票日期该用的不是它（共用 `assistant.ledger.fits`，D-315）：照「未定」停下问。票日期不在这本的会计期间里的：
+    Express 由推送的期间判据说（`account_match.conflict`）；那道判据不管 MR.ERP，这里就停下问，不写进没人选过的年度账套。"""
     from pearnly_core.assistant import ledger
     from pearnly_core.express_rules.targets import account_match
 
-    if not pin.get("placed") or account_match.conflict("express", {"attributes": pin.get("period") or {}}, fields={"date": day}):
+    if not pin.get("placed"):
         return False
+    if account_match.conflict("express", {"attributes": pin.get("period") or {}}, fields={"date": day}):
+        return pin.get("adapter") == "mrerp"
     return not ledger.fits(pin, day)
 
 
