@@ -347,7 +347,6 @@
   "api:pearnly_erp_portal.mrerp.api.records",
   "api:pearnly_erp_portal.products.service.api_create_product",
   "api:pearnly_erp_portal.products.service.api_import_products",
-  "api:pearnly_erp_portal.products.service.api_update_product",
   "api:pearnly_erp_portal.purchasing.api.api_create_purchase",
   "api:pearnly_erp_portal.purchasing.api.api_delete_purchase_drafts",
   "api:pearnly_erp_portal.purchasing.api.api_get_purchase",

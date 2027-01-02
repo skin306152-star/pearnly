@@ -276,7 +276,7 @@ match = '\.exports\.'
 class = 2
 why = "后台导入"
 kind = ["job"]
-match = 'count_import'
+match = 'count_import|\.run_(import|stock_opening|turn_on|create_stock_count)$'
 
 [[rule]]
 class = 5

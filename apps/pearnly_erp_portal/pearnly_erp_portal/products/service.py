@@ -155,10 +155,12 @@ def _assert_unique(code, barcode, *, exclude: str | None = None, owner: str | No
     在用，没给是本人的当前公司。编码、内部编码是自己编的，照旧全租户不重（内部编码在库里就是唯一的）。"""
     for value in (code, internal):
         if value:
-            codes.assert_free(value, owner=owner, exclude=exclude)
+            codes.assert_free(value, owner=owner, exclude=exclude)  # loop-query: 一件物料至多两个码
+    if not owner and not company and (barcode or qr):
+        company = codes.active_company()
     for value in (barcode, qr):
         if value:
-            codes.assert_free(value, owner=owner, exclude=exclude, company=None if owner else company or codes.active_company())
+            codes.assert_free(value, owner=owner, exclude=exclude, company=None if owner else company)  # loop-query: 同上
 
 
 def store(doc, save, *, owner=None) -> None:
@@ -167,7 +169,7 @@ def store(doc, save, *, owner=None) -> None:
         return
     for value in (doc.code, doc.internal_code):
         if value:
-            codes.assert_free(value, owner=owner, exclude=doc.name, lock=True)
+            codes.assert_free(value, owner=owner, exclude=doc.name, lock=True)  # loop-query: 至多两个码，只在撞了唯一键时
     frappe.throw(_(codes.TAKEN))
 
 

@@ -57,6 +57,7 @@ ENQUEUES = {"enqueue", "enqueue_once", "enqueue_latest", "enqueue_doc"}
 SHARED_EXPORT = {"pearnly_core.exports.service.deliver", "pearnly_core.exports.service.enqueue",
                  "pearnly_core.exports.service.give", "pearnly_core.exports.stepped.enqueue"}
 LEDGER_JOB = {"pearnly_core.cc_desktop.jobs.enqueue"}
+SHARED_IMPORT = {"pearnly_core.desk.sheet_import.start"}   # 大表导入共用的启动函数：第一个参数就是后台跑的函数，任务名与时限由它给
 PAGING = {"start", "limit_start", "page", "page_length", "limit_page_length", "offset", "cursor", "after", "before", "limit"}
 PAGE_KEYS = PAGING - {"after", "before", "start", "page"}
 
@@ -374,12 +375,13 @@ def jobs(code: Code, repo, pm) -> list[Entry]:
     """代码里排的后台任务：按被排的函数一条；目标是变量、认不出的按「排它的函数」一条，不丢。"""
     found = {}
     for full, (module, node) in code.functions.items():
-        if "enqueue" not in module.text:
+        if "enqueue" not in module.text and "sheet_import" not in module.text:
             continue
         constants = {t.id: n.value for n in module.tree.body if isinstance(n, ast.Assign) for t in n.targets if isinstance(t, ast.Name)}
         for call in code.loops.calls_in(node):
             name = code.loops._dotted(call.func)
-            if name.rpartition(".")[2] not in ENQUEUES or not is_queue_call(name, code.target(module, call.func)):
+            called = code.target(module, call.func)
+            if called not in SHARED_IMPORT and (name.rpartition(".")[2] not in ENQUEUES or not is_queue_call(name, called)):
                 continue
             if full.startswith("pearnly_core.transaction.queue."):
                 continue   # 共用的排队函数本身
