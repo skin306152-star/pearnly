@@ -45,3 +45,10 @@
 | `erp.inventory.opening.row-warehouse` | 手工录入通过；Excel 带仓库列导入没测到 | 两行（一行空着用表头仓、一行另选）预览、提交后各落各的仓；期初页没改 |
 
 另点验：删中间一行只删那一行，段号接上，提交落库就是剩下两行；按台管理的物料不出库存卡，「删除」位置不变。
+
+真机（三星，LINE 里打开；和物料弹窗库存卡合成一个头起的测试栈，含本分支头 `59118a427d`）：
+
+真机记录 | erp.desk.pearnly-stock-in | 2027-01-02 | 59118a427dbd47037e7c412da4ddf21acd9b5d4c | 三星 SM-A146P · ERP-TEST · 测试机 1 | 通过 | LINE 富菜单进网页 → 入库 → 新建：一行一块，每行末尾一条线；真相机拍库存卡出缩略图；加到三行、删中间一行只少那一行；转整页两行都在，提交 IR2570-000002，读回两行、库存卡只在第一行；已作废
+真机记录 | erp.desk.pearnly-stock-out | 2027-01-02 | 59118a427dbd47037e7c412da4ddf21acd9b5d4c | 三星 SM-A146P · ERP-TEST · 测试机 1 | 通过 | 同上进出库 → 新建：行版面同入库，没提交
+真机记录 | erp.desk.pearnly-stock-transfer | 2027-01-02 | 59118a427dbd47037e7c412da4ddf21acd9b5d4c | 三星 SM-A146P · ERP-TEST · 测试机 1 | 通过 | 同上进调拨 → 新建：单头两个仓，行上没有仓库，没提交
+真机记录 | erp.desk.pearnly-stock-adjust | 2027-01-02 | 59118a427dbd47037e7c412da4ddf21acd9b5d4c | 三星 SM-A146P · ERP-TEST · 测试机 1 | 通过 | 同上进物料调整 → 新建：行版面同入库，没提交
