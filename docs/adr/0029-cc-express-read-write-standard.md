@@ -25,6 +25,7 @@ CC 读写客户的 Express 账套，以后只有一个读的口子、一个写�
   （`cdx_lookup.find_many / find_prefix / find_key`）；按行号区间一次预取（`prefetch`）；一个入口调用内同一份文件只读一次（写单入口写盘即清）。
 - **写**：只经过 runner（`shared_write.commit` → APPLY / UNDO：探独占、共享加锁追加 / 改行、索引随写随更、读回不符按撤销日志撤回）。
   开发回落（读写方式打开表直接改）只在测试里用。
+- **写入层闸门**（`companion/tests/test_write_layer.py`，2027-01-02）：改表（按可写打开、删除标记、叫写入程序 `APPLY` / `UNDO`）只许 `shared_write`；别的模块凡写文件的，都要在这条用例里登记写的是什么，新写法要改账本走 `shared_write`，不加名字。登记了却不再写的也红。
 - **静态闸门**（`companion/tests/test_read_layer.py`、`test_no_direct_table_scan.py`）：读取层以外出现 `dbf.Table(`、以二进制读方式 `open(…, "rb")`、
   `os.open(`、直接逐行迭代打开的表，测试即红。白名单只放不读 Express 表的模块（用户上传 / 文件夹 / 云端隧道传输的文件、锁文件）。
 - **直接逐行迭代按语义判，不按写法**（12-11：按变量名、按写法的正则漏过 `for r in (按码 if x else t)`，small 回归 TEST70 读 STMAS 578 次；
