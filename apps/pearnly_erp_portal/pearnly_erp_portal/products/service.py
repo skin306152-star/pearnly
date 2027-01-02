@@ -500,8 +500,10 @@ def update_product(name: str, **changes):
         doc.stock_card = card[cards.FIELD]
     store(doc, doc.save, owner=owner)
     if card:
+        # overwrite-ok: 交来库存卡时开头就锁了这件物料，读写都在锁里
         frappe.db.set_value(DOCTYPE, doc.name, cards.AT, card[cards.AT], update_modified=False)  # 不经 `doc.save()`：它不进改动记录
     if "image_url" in changes:
+        # overwrite-ok: 物料行刚保存过、还锁着；没挂过的那张图在 `attach` 里加锁复核过
         photos.attach(doc.name, doc.image_url, previous_image)
     frappe.db.commit()
     return {"name": doc.name}
