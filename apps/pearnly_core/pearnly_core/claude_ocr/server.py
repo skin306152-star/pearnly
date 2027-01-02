@@ -47,9 +47,11 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, {"ok": True, "held": True}) if self.path == "/healthz" else self._send(404, {"error": "not_found"})
 
     def authorized(self):
-        """验令牌并定下通道（识别与原件接口共用这一处）。两个令牌每次都比完再判断，不让耗时透露对上了哪一个。"""
+        """验令牌并定下通道（识别与原件接口共用这一处）。两个令牌每次都比完再判断，不让耗时透露对上了哪一个。
+        线上令牌为空（配置坏了）时一律拒绝：空对空也算相等，不能当成对上了。"""
         given = self.headers.get("Authorization", "").removeprefix("Bearer ").encode()
-        live = hmac.compare_digest(given, os.environ["CLAUDE_OCR_TOKEN"].encode())
+        token = os.environ.get("CLAUDE_OCR_TOKEN", "")
+        live = hmac.compare_digest(given, token.encode()) and bool(token.strip())
         test = hmac.compare_digest(given, self.test_token.encode())
         self.lane = "live" if live else "test" if test and self.test_client is not None else ""
         return bool(self.lane)
@@ -188,9 +190,12 @@ def open_test_lane(handler, connect):
     token, key = (os.environ.get(name, "").strip() for name in ("CLAUDE_OCR_TEST_TOKEN", "ANTHROPIC_TEST_API_KEY"))
     if not token and not key:
         return
-    if not token or not key:
+    live = os.environ.get("CLAUDE_OCR_TOKEN", "").strip()
+    if not live:
+        reason = "CLAUDE_OCR_TOKEN is empty"
+    elif not token or not key:
         reason = "CLAUDE_OCR_TEST_TOKEN and ANTHROPIC_TEST_API_KEY must both be set"
-    elif hmac.compare_digest(token.encode(), os.environ["CLAUDE_OCR_TOKEN"].strip().encode()):
+    elif hmac.compare_digest(token.encode(), live.encode()):
         reason = "CLAUDE_OCR_TEST_TOKEN is the same as CLAUDE_OCR_TOKEN"
     elif hmac.compare_digest(key.encode(), os.environ["ANTHROPIC_API_KEY"].strip().encode()):
         reason = "ANTHROPIC_TEST_API_KEY is the same as ANTHROPIC_API_KEY"  # 开了也还是花线上的，日志却写 test

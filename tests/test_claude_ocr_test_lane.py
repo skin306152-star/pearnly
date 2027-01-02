@@ -152,6 +152,19 @@ class LaneOff(Base):
                 self.assertLiveOnly()
 
 
+class EmptyLiveToken(Base):
+    def test_every_request_is_refused(self):
+        for empty in ("", "  "):
+            for test in ({}, TEST, {**TEST, "CLAUDE_OCR_TEST_TOKEN": ""}):
+                with self.subTest(repr(empty), test=test):
+                    self.start({**test, "CLAUDE_OCR_TOKEN": empty})
+                    for token in (None, "", "  ", "live-token-value", "test-token-value"):
+                        for path in ("/v1/read", "/v1/originals/delete"):
+                            self.assertEqual(self.post(token, path)[0], 403, (token, path))
+                    self.assertEqual(self.used, [])
+                    self.assertNoSecrets()
+
+
 class Main(unittest.TestCase):
     def test_main_builds_one_client_per_key(self):
         handler = type("H", (server.Handler,), {})
