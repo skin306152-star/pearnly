@@ -515,6 +515,30 @@ class ChangeSyncTests(unittest.TestCase):
         self.assertEqual(entry["seq"], 900, "车辆组照现有规则：整组重读落地前水位不动")
         self.assertTrue(entry["dirty_since"])
 
+    def test_a_page_that_cannot_be_read_once_is_read_again_in_a_small_page(self):
+        """ris 订车单 2026-12-21、12-22：整页偶发读不懂，改读小页就补得到，不用等凌晨全量。"""
+        self.store.state = self.baseline(**{CARS: {"seq": 900, "dirty_since": 0}})
+        log = FakeEventLog({CARS: {"rows": [row(902, CARS), row(901, CARS)]}}, history={CARS: 900})
+        whole = log._post_text
+        cut = lambda path, data: whole(path, data)[:-40] if data.get("sdtamt") == "200" else whole(path, data)
+        limits = self.sync.EventLogLimits()
+        with patch.object(log, "_post_text", side_effect=cut), self.assertLogs(self.sync.logger, "WARNING") as logs:
+            events, newest, complete = self.sync._new_events(log, CARS, cursor=900, limits=limits, head=902,
+                                                             usage=self.sync.eventlog_reader.Usage(limits))
+
+        self.assertEqual(([event.seq for event in events], newest, complete), ([902, 901], 902, True))
+        self.assertIn("cut off", logs.output[0])
+        self.assertEqual([call[1]["sdtamt"] for call in log.calls], ["200", str(self.sync.REREAD_ROWS)])
+
+    def test_a_small_page_that_misses_the_watermark_is_still_incomplete(self):
+        rows = [row(seq, CARS) for seq in range(960, 901, -1)] + [row(901, CARS, account="")]
+        log = FakeEventLog({CARS: {"rows": rows}}, history={CARS: 900})
+        limits = self.sync.EventLogLimits()
+        events, newest, complete = self.sync._new_events(log, CARS, cursor=900, limits=limits, head=960,
+                                                         usage=self.sync.eventlog_reader.Usage(limits))
+
+        self.assertEqual((len(events), newest, complete), (self.sync.REREAD_ROWS + 1, 960, False))
+
     def test_a_transport_failure_on_an_older_page_keeps_the_old_watermark(self):
         self.store.state = self.baseline(**{CARS: {"seq": 900, "dirty_since": 0}})
         log = FakeEventLog({CARS: {"rows": [row(901, CARS)]}},

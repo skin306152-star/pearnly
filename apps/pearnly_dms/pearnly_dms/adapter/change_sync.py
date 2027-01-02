@@ -80,6 +80,8 @@ PULL_SECONDS = 6.0
 PULL_REQUESTS = 90
 #: 追水位最多翻几页；翻不完就是积压太多，交整组重读。
 MAX_NEW_PAGES = 4
+#: 第 1 页整页读不懂时改读这么多行再试一次（`_new_events`）。
+REREAD_ROWS = 25
 #: 客户代码认不出时（新客户对读档会话的隐身期、读取超时等），之后每轮再试多久才交给凌晨全量。
 PENDING_SECONDS = 1800
 #: 同时挂着重试的客户代码最多几个（每个每轮最多一次搜索 + 一次读表单）。
@@ -730,7 +732,7 @@ def _note_dirty(endpoint, dataset, entry, now, actor):
     return now if _request_refresh(endpoint, dataset, actor=actor) else since
 
 
-def _new_events(client, module, *, cursor, limits, usage, head=0):
+def _new_events(client, module, *, cursor, limits, usage, head=0, pages=MAX_NEW_PAGES):
     """游标之后的新事件（按流水号从新到旧、去重）。返回 `(事件, 见到的最新流水号, 是否完整)`。
 
     "完整"＝**第 1 页**里就碰到了流水号不大于游标的行。对方按日期时间排、同一秒先后不定，分页又是按偏移
@@ -741,15 +743,24 @@ def _new_events(client, module, *, cursor, limits, usage, head=0):
     往回翻时某页**内容读不懂**（例如一行缺账号，挤出最新几行后还会在这 200 行里停很久）：同样算不完整，
     最新流水号至少记到 `head`（这个模块此刻最新一行），交整组重读 —— 以前异常被上层吞掉，
     这个模块就永远停在旧水位、每轮白翻一遍。连不上等其他错误照旧往上抛（保留旧水位，下一轮重来）。
+
+    第 1 页读不懂先只读最上面 `REREAD_ROWS` 行再试一次（2027-01-02：ris 订车单 12-21、12-22 偶发三次，下一轮又能读）：
+    整页 200 行里只要有一处读不懂就全不要，而新改动平时就在最上面几行。小页读得懂又碰到游标就是完整的；
+    小页也读不懂、或没碰到游标，照旧按不完整。只换读法，不放宽校验。
     """
     events, seen, newest = [], set(), cursor
-    for number in range(1, MAX_NEW_PAGES + 1):
+    for number in range(1, pages + 1):
         try:
             rows, usage = eventlog_reader.page(client, module, page_number=number,
                                                limits=limits, usage=usage)
         except DmsClientError as exc:
             if not _unreadable(exc):
                 raise
+            if number == 1 and limits.page_size > REREAD_ROWS:
+                logger.warning("[dms changes] 使用记录第 1 页读不懂（模块 %s），改读 %s 行：%s", module, REREAD_ROWS, exc)
+                rows, newest, complete = _new_events(client, module, cursor=cursor, usage=usage, head=head, pages=1,
+                                                     limits=dataclasses.replace(limits, page_size=REREAD_ROWS))
+                return rows, newest if complete else max(newest, head or 0), complete
             logger.warning("[dms changes] 使用记录第 %s 页读不懂（模块 %s），按不完整交整组重读：%s",
                            number, module, exc)
             return _newest_first(events), max(newest, head or 0), False

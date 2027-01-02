@@ -264,19 +264,25 @@ def page(client, module, *, page_number=1, limits=None, usage=None):
     parser = _EventRows()
     parser.feed(head[len("dt::"):])
     parser.close()
-    # 统计原始属性个数：解析器漏掉一行（例如尾部被截断）会与记录数不等。`dt::` 却一行都没有也不是原生形状。
-    if (parser.invalid or parser.level or parser.record is not None or not parser.records
-            or len(parser.records) != len(re.findall(r"\bdata-val\s*=", body, re.I))):
-        _fail("row shape changed")
+    # 几种读不懂分开说（2027-01-02：线上偶发，原来都是一句 row shape changed，分不出是哪种）；都不带正文。
+    found = len(re.findall(r"\bdata-val\s*=", body, re.I))
+    if parser.record is not None or parser.level > 0 or parser.in_p or parser.in_span:
+        _fail(f"page cut off after {len(parser.records)} rows")
+    # 统计原始属性个数：解析器漏掉一行会与记录数不等。`dt::` 却一行都没有也不是原生形状。
+    if parser.invalid or not parser.records or len(parser.records) != found:
+        _fail(f"row shape changed ({len(parser.records)} of {found} rows)")
     events = []
     for identity, (columns, values) in zip(re.findall(r'<div data-val="([^"]*)"', body),
                                            parser.records):
         matched = _IDENTITY.fullmatch(identity)
-        if matched is None or len(values) != len(columns):
-            _fail("row shape changed")
+        if matched is None:
+            _fail("row number changed")
+        if len(values) != len(columns):
+            _fail(f"row has {len(values)} columns instead of {len(columns)}")
         event = dict(zip(columns, values))
-        if not all(event[key] for key in ("account", "date", "time", "module", "action")):
-            _fail("row shape changed")
+        missing = [key for key in ("account", "date", "time", "module", "action") if not event[key]]
+        if missing:
+            _fail("row without " + ", ".join(missing))
         if event["module"] != module:
             # 过滤器没被遵守 —— 继续会把别的模块的变化记到错的游标上。
             _fail("row module does not match the requested module")

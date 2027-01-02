@@ -157,6 +157,13 @@ class EventLogReaderTests(unittest.TestCase):
         for name, body in cases.items():
             with self.subTest(name=name), self.assertRaises(DmsClientError):
                 reader.page(FakeClient(body), CUSTOMERS)
+        said = {"unparsed_tail": "cut off after 2 rows", "missing_span": "6 columns instead of 7",
+                "bad_identity": "row number", "empty_cell": "row without account", "empty_action": "row without action",
+                "new_mixed_span": "row shape changed"}   # 几种读不懂在日志里分得开，且不带正文
+        for name, words in said.items():
+            with self.subTest(name=name), self.assertRaisesRegex(DmsClientError, words) as caught:
+                reader.page(FakeClient(cases[name]), CUSTOMERS)
+            self.assertNotIn("dmstest", str(caught.exception))
         with self.subTest(name="page_out_of_bounds"), self.assertRaises(DmsClientError):
             reader.page(FakeClient(PAGE), CUSTOMERS, page_number=21)
 
