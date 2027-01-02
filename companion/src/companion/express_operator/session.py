@@ -479,6 +479,8 @@ class Session:
         """Express 此刻开着的是哪本：``ok`` 就是这本 / ``other`` 看得出是别的 / 空串说不准。状态栏读得到就按它；读不到、或写着的路径既认不出
         相同也断定不了不同（断网时映射盘换不成网络路径；``self.odd_path`` 记着它）的，再看进程占用（``ask_holders``，云端查一次约 6 秒）。"""
         self.holder_verdict = self.holder_error = self.odd_path = ""
+        if self._choosing():
+            return "other"
         found = _STATUS.match(_plain(self.status_line()))
         if found:
             path = found.group(2).strip()
@@ -491,6 +493,10 @@ class Session:
             return ""
         self.holder_verdict = self._held_by_me()
         return self.holder_verdict if self.holder_verdict in ("ok", "other") else ""
+
+    def _choosing(self) -> bool:
+        """单据窗口都关了，停在登录、选公司、工作日期这几步：人正在换公司（D-291）。这时状态栏还写着原来那家，不能照它当没换。"""
+        return not self._in_company(self._windows()) and self.stage() in ("login", "company", "work_date")
 
     def still_here(self) -> None:
         """每一张动手之前先看一眼状态栏（D-252）：开着以后被人换到别的公司的，菜单都不点。看不出的留给 :meth:`confirm_company`。"""

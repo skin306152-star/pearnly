@@ -1199,6 +1199,7 @@ def express_factory(state, store, settings, root: Path, notify, member=None):
     engine = Engine(desk, recipe, book, presence=presence, evidence=evidence.save,
                     helper=ComputerUseHelper(transport, batch=state.id) if transport else None,
                     menus=MenuMemory(probes, account_key, recipe.version), confirm_book=lambda: session.confirm_company())
+    engine.taken_over = lambda: session.taken_over()
     engine.on_user_form = lambda: mark_user_form(root, session.pid, engine)
     if trail is not None:
         trail.engine = engine

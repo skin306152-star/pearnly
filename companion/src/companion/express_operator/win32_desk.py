@@ -20,7 +20,7 @@ import time
 import zlib
 from typing import Dict, List, Optional, Sequence
 
-from .desk import CC_INPUT_MARK, Hung, Refused, run, work_date_text
+from .desk import CC_INPUT_MARK, Away, Hung, Refused, run, work_date_text
 from .program import is_express_name
 
 PROCESS = "expressi.exe"  # 服务器版的名字；认程序一律用 program.is_express_name（云端叫 ExpressI-Cloud.exe）
@@ -202,6 +202,8 @@ def png(width: int, height: int, rgb_rows: Sequence[bytes]) -> bytes:
 
 class WindowsDesk:
     """在当前 Windows 用户的交互会话里操作 Express。``express_exe`` 是配置里的服务器版 Express 程序（只认它的进程名）。"""
+
+    holding = 0  # CC 自己那张开在哪个单据窗口（句柄）：引擎每次交代动作时设，见 :meth:`ours`
 
     def __init__(self, express_exe: str = ""):
         if not IS_WIN:
@@ -453,6 +455,43 @@ class WindowsDesk:
                 best, area = w, size
         return best
 
+    def _focus_hwnd(self):
+        """Express 界面线程此刻的光标格（只问系统，不给 Express 发消息）。"""
+        main = self.main_window()
+        info = GUITHREADINFO(cbSize=ctypes.sizeof(GUITHREADINFO))
+        if not main or not user32.GetGUIThreadInfo(user32.GetWindowThreadProcessId(HWND(main["hwnd"]), None), ctypes.byref(info)):
+            return None
+        return info.hwndFocus
+
+    def ours(self, focus=None) -> None:
+        """要按下去的这一刻，CC 自己那张单据窗口（``holding``）还在，光标不在别的单据窗口里；不是就抛 :class:`Away`（D-291：人关掉单据窗口、
+        点开「选公司」，接着发的回车会选中公司列表第一家）。只问系统、不给 Express 发消息，每个键都核也不慢。光标在弹出的框里（选物料、单位）照放。"""
+        if not self.holding:
+            return
+        if not user32.IsWindow(HWND(self.holding)) or self._cls(user32.GetParent(HWND(self.holding))) != "MDIClient":
+            raise Away("gone")
+        at = focus
+        for _ in range(32):
+            if not at:
+                return
+            above = user32.GetParent(at)
+            if above and self._cls(above) == "MDIClient":
+                if self._hid(at) != self.holding:
+                    raise Away("covered")
+                return
+            at = above
+
+    def front_form(self) -> int:
+        main, form = self.main_window(), self._hid(self.active_form())
+        return form if main and form != main["hwnd"] else 0
+
+    def _ours_in_front(self) -> None:
+        """命令、点格子落在激活的那个单据窗口上：它得是 CC 自己的。"""
+        self.ours()
+        front = self.front_form() if self.holding else 0
+        if front and front != self.holding:   # 0 = 没读到（Express 忙）：窗口还在，照发
+            raise Away("covered")
+
     def activate(self) -> Dict:
         w = self.main_window()
         if not w:
@@ -484,6 +523,8 @@ class WindowsDesk:
         self._send([INPUT(1, _U(ki=KEYBDINPUT(vk, 0, flags, 0, 0)))])
 
     def _tap(self, vk: int, mods=()) -> None:
+        if self.holding:
+            self.ours(self._focus_hwnd())
         for m in mods:
             self._key_event(m, False)
         self._key_event(vk, False)
@@ -1147,11 +1188,14 @@ class WindowsDesk:
     GATED = frozenset({"keys", "key", "type", "paste", "command", "dialog_button", "menu", "close_form", "grid_click",
                        "box_active", "click", "drag", "scroll", "mouse", "find_document", "field_click", "press", "activate_form"})
 
+    ON_FORM = frozenset({"command", "close_form", "grid_click", "field_click", "find_document"})  # 落在激活的单据窗口上的
+
     # ── 动作分发 ────────────────────────────────────────────────────────────
     def do(self, a: Dict) -> Dict:
         op = a.get("do")
         if op in self.GATED:
             self._gate()
+            (self._ours_in_front if op in self.ON_FORM else self.ours)()
         if op == "responsive":
             return self.responsive()
         return self._do(a)
@@ -1163,6 +1207,8 @@ class WindowsDesk:
                   "activate": self.activate,
                   "cursor": lambda: {"pos": self.cursor()},
                   "fields": self.fields,
+                  "front_form": lambda: {"hwnd": self.front_form()},
+                  "ours": lambda: self.ours() or {},
                   "fit": self.fit,
                   "close_express": self.close_express}
         if op in simple:

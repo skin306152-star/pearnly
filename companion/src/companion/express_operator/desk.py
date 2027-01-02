@@ -15,7 +15,11 @@ Windows 上的实现是 ``win32_desk.WindowsDesk``；测试里用假 Express（�
 - 画面：``screenshot``（缩到给定大小的 PNG，base64）、``zoom``；
 - 菜单：``menu``（``path`` 每项是编号或菜单文字，``name`` 是单据名，找法见 ``menu.resolve``）、``menu_tree``（只读，各层文字 /
   命令号 / 是否子菜单 / 是否灰，深度 3）；
+- 认窗口：``front_form``（只读：此刻激活的单据窗口句柄，没有回 0）、``ours``（只核一次下面说的那个窗口还在不在）；
 - 其他：``wait``、``close_express``、``responsive``（只读：Express 是不是无响应，``{"hung": bool}``）。
+
+``desk.holding``（引擎每次交代动作时设）：CC 自己那张开在哪个单据窗口。设了它，每一个键、每一次点击和命令发出去之前都核：窗口没了、或光标在
+别的单据窗口里，就不发，那一项结果带 ``away``（:class:`Away`，D-291）。
 
 回复另带 ``hung``（真）：这一批里 Express 无响应过（``IsHungAppWindow``，或读字 / 读工具栏的消息超时），读到的字不可信；
 某个动作因 Express 无响应没发出去时，那一项结果带 ``hung``（:class:`Hung`）。
@@ -95,6 +99,15 @@ class Hung(Refused):
         self.partial, self.rest = partial, rest
 
 
+class Away(Refused):
+    """要按的这一下落不到 CC 自己那张单据窗口上（D-291）：``how`` = ``gone`` 那个窗口已经没了（人关掉了，接着可能换公司），``covered`` 光标在人的
+    另一个单据窗口里。**没有发出去**，后面的也不发。"""
+
+    def __init__(self, how: str):
+        super().__init__(f"the document window is {how}")
+        self.how = how
+
+
 class MenuAmbiguous(Exception):
     """菜单路径落到子菜单，里面有不止一个可用命令（同一种单分几套单号，11-05 测试机）：不猜，带上候选文字（去掉编号）
     与走到这个子菜单的路径，由引擎按载荷的选择定一项。"""
@@ -121,7 +134,7 @@ def run(do, actions: List[Dict]) -> List[Dict]:
             results.append({"ok": True, **(do(action) or {})})
         except Refused as error:
             failed = True
-            extra: Dict = {}
+            extra: Dict = {"away": error.how} if isinstance(error, Away) else {}
             if isinstance(error, Hung):
                 extra = {"hung": True, **({"partial": True} if error.partial else {}),
                          **({"rest": error.rest} if error.rest is not None else {})}
