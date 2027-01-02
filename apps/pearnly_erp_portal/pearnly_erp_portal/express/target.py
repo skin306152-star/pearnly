@@ -152,6 +152,8 @@ def pick(company_row, day, wanted=None) -> dict:
             return {"book": None, "reason": contracts.NO_BOOK, "options": [], "missing": True, "away": wanted}
         if account_match.conflict("express", {"attributes": book}, fields={"date": day}):
             return {"book": book, "reason": contracts.PERIOD_OUTSIDE, "options": []}
+        if isinstance(wanted, conversation.Placed) and not wanted.fits(day):
+            return {"book": None, "reason": conversation.LEDGER_NEEDED, "options": []}   # 没人选过、按这张的日期该用的不是它：停下问（D-315）
         return {"book": book, "reason": "" if book["writers"] else contracts.NO_WRITER, "options": []}
     found = candidates(company_row, day)
     listed = _listed(company_row)

@@ -130,6 +130,10 @@ def ledgers(ref, period, work_scope, user, mode="") -> dict:
         chosen = None if left else covering[0]   # 名字带上位置，看得出是另一处的（D-297）
     else:
         chosen = (identity.writable_first(sets) or [None])[0]  # 一本都不覆盖：最新一本可写的
+        # 它自己那几个月说不出用的是它（一直写的那本不见了、同期几本没选过）：也不拿它当默认（D-315）
+        own = str((chosen or {}).get("period_end") or "")[:7]
+        if own and own != month and ledgers(ref, own, work_scope, user, mode)["default"] != chosen["identity"]:
+            chosen = None
     marked = {id(item) for item in covering}
     ordered = covering + [item for item in sets if id(item) not in marked and item.get("writable") is not False]
     shown = ordered[:LEDGER_OPTIONS_MAX]

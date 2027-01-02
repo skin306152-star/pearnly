@@ -103,7 +103,7 @@ def _pinned(company=None, task="") -> dict | None:
         return {**found, "connection": "", "key": "", "identity": "", "places": [], "status": status}
     places = _places(book)
     return {**found, "connection": places[0][0], "key": places[0][1], "identity": _identity(book), "places": places,
-            "status": found["status"]}
+            "status": found["status"], "period": {name: book.get(name) for name in ("period_start", "period_end", "next_end")}}
 
 
 _UNREAD = {**dict.fromkeys(("id", "label", "connection", "key", "identity"), ""), "status": "needed", "options": [], "places": []}
@@ -232,7 +232,7 @@ def aim(connection, account_set_key, doc_connection="", doc_account_set="", *, c
     pin = pinned(company, task)
     if not pin:
         return None
-    if not pin.get("key"):
+    if not pin.get("key") or _unsure(pin, day):
         return needed(found, pin)
     if connection or account_set_key:
         refused = _judged(found, pin, connection or pin["connection"], account_set_key or pin["key"], day)
@@ -242,6 +242,17 @@ def aim(connection, account_set_key, doc_connection="", doc_account_set="", *, c
         return refusal(found, NOT_THIS_COMPANY, day, pin)
     connection, key = place(pin, task=task, computer=computer)
     return {"connection": connection, "key": key, "label": pin.get("label") or pin["key"]}
+
+
+def _unsure(pin, day) -> bool:
+    """本对话账套是系统自动摆上的、按票日期该用的不是它（共用 `assistant.ledger.fits`，D-315）：照「未定」停下问。票日期不在这本的会计期间里的不算，
+    由推送的期间判据说（`account_match.conflict`）。"""
+    from pearnly_core.assistant import ledger
+    from pearnly_core.express_rules.targets import account_match
+
+    if not pin.get("placed") or account_match.conflict("express", {"attributes": pin.get("period") or {}}, fields={"date": day}):
+        return False
+    return not ledger.fits(pin, day)
 
 
 def _operator_computer(task="") -> str | None:

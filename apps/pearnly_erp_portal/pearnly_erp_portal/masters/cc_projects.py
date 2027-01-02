@@ -173,14 +173,21 @@ def ledgers(ref, period, work_scope, user, mode="") -> dict | None:
         return None  # 账本是 MR.ERP（`mrerp.push.handles` 要求没勾 Express）或纯 ERP 公司
     if covering:
         # 选过的那本不在名单里、只剩一本：不拿剩下的当默认，请人选（同写单 `target.pick`，D-213）
-        _subject, chosen, asks = target.remembered(row.name, first, covering, account_match.listed_keys(every))
-        chosen = None if asks else chosen or covering[0]
+        # Express 自带的空白模板没人往里录：旁边另有一本时不算「同期几本」，不为它问人（同下面不当默认）
+        real = [item for item in covering if not _blank_template(item)] or covering
+        _subject, chosen, asks = target.remembered(row.name, first, real, account_match.listed_keys(every))
+        chosen = None if asks else chosen or real[0]
     else:
         writable = [item for item in every if item.get("writable")]
         wanted = choices.chosen(row.name, choices.ACCOUNT_SET, FALLBACK_SUBJECT)
-        chosen = next((item for item in writable if item["key"] == wanted), None) or max(
-            (item for item in writable if not _blank_template(item)),
-            key=lambda item: str(item.get("period_end") or ""), default=None)
+        chosen = next((item for item in writable if item["key"] == wanted), None)
+        if chosen is None:
+            chosen = max((item for item in writable if not _blank_template(item)),
+                         key=lambda item: str(item.get("period_end") or ""), default=None)
+            # 它自己那几个月说不出用的是它（一直写的那本不见了、同期几本没选过）：也不拿它当默认（D-315，同 Cowork `companies.provider.ledgers`）
+            own = str((chosen or {}).get("period_end") or "")[:7]
+            if own and own != first[:7] and (ledgers(ref, own, work_scope, user, mode) or {}).get("default") != chosen["key"]:
+                chosen = None
     keys = {item["key"] for item in covering}
     rest = sorted((item for item in every if item["key"] not in keys and item.get("writable")),
                   key=lambda item: str(item.get("period_start") or ""), reverse=True)

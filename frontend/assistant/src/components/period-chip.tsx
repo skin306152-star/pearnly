@@ -106,7 +106,7 @@ export const LedgerChip: FC<{ entry: LedgerView | null; onChoose: (id: string) =
       <DropdownMenu.Portal>
         <DropdownMenu.Content side={side} align="start" sideOffset={menuOffset()} className="cc-menu min-w-(--cc-menu-w-sm) [--cc-menu-max:var(--cc-menu-max-list)]">
           {entry.options.map((item) => (
-            <Choice key={item.id} chosen={item.id === entry.current} onSelect={() => item.id !== entry.current && onChoose(item.id)}>
+            <Choice key={item.id} chosen={item.id === entry.current} onSelect={() => (item.id !== entry.current || entry.placed) && onChoose(item.id)}>
               {item.label}
             </Choice>
           ))}

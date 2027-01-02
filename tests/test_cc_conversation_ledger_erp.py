@@ -144,9 +144,10 @@ class LedgersTests(_Books):
         self.assertEqual(found["default"], self.t7)
         self.assertEqual([item["covers"] for item in found["options"]], [True, False, False])
 
-    def test_no_book_covering_the_month_falls_back_to_the_newest_writable(self):
+    def test_no_book_covering_the_month_does_not_guess_between_two_of_the_newest_year(self):
+        """最新那一年有两本、没选过：说不出用哪本，空着请人选（D-315；原来随便摆一本，直接传那一年的票就写了进去）。只剩一本可写的照旧摆上。"""
         found = self.ledgers("2031-01")
-        self.assertIn(found["default"], (self.t8, self.t9))
+        self.assertEqual(found["default"], "")
         self.assertTrue(all(not item["covers"] for item in found["options"]))
         self.assertEqual(len(found["options"]), 3)
 

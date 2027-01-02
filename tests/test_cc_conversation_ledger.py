@@ -351,16 +351,52 @@ class LedgerTests(unittest.TestCase):
         options = [{"id": T8, "label": "T.8", "covers": True}, {"id": T9, "label": "T.9", "covers": True}]
         self.provider.ledgers = lambda ref, period, scope, user, *mode: {"options": options, "default": defaults[period]}
         with mock.patch.object(self.sessions, "owned", lambda sid, allow_archived=False: self.row):
-            for start, stored, to, want in (("2027-01", T9, "2026-10", ""),      # 自动摆上的：新月份没有默认 → 未定，请人选
-                                            ("2027-01", T9, "2026-09", T8),      # 自动摆上的：新月份有默认 → 用它
-                                            ("2027-01", T8, "2026-10", T8),      # 人点过的：仍可选就留着
-                                            ("2026-10", T9, "2026-09", T9),      # 那个月没有默认，存着的只会是人点的
-                                            ("2027-01", T9, "2027-01", T9)):     # 月份没变
-                with self.subTest(start=start, stored=stored, to=to):
-                    self.row.update(period=start, project_scope="", project_ledger=stored)
+            for start, stored, by, to, want, whose in (
+                    ("2027-01", T9, "system", "2026-10", "", ""),            # 自动摆上的：新月份没有默认 → 未定，请人选
+                    ("2027-01", T9, "system", "2026-09", T8, "system"),      # 自动摆上的：新月份有默认 → 用它，仍是系统摆的
+                    ("2027-01", T9, "person", "2026-10", T9, "person"),      # 人点过的：仍可选就留着，恰好是原来那个月的默认也留着
+                    ("2026-10", T9, "system", "2026-09", T8, "system"),      # 摆上以后那个月的默认变了（账套名单变过）：照旧算系统摆的
+                    ("2027-01", T9, "", "2026-10", "", ""),                  # 以前的对话没记谁定的：是原来那个月的默认 = 系统摆的
+                    ("2027-01", T8, "", "2026-10", T8, "person"),            # 同上：不是默认 = 人点的
+                    ("2027-01", T9, "system", "2027-01", T9, "system")):     # 月份没变
+                with self.subTest(start=start, stored=stored, by=by, to=to):
+                    self.row.update(period=start, project_scope="", project_ledger=stored, project_ledger_by=by)
                     self.assertEqual(self.sessions.move("sesn_abc001", "co_abc1", period=to, scope="")["ledger"], want)
-            self.row.update(period="2026-10", project_ledger="")
+                    self.assertEqual(self.db.writes[-1][1]["project_ledger_by"], whose)
+            self.row.update(period="2026-10", project_ledger="", project_ledger_by="")
             self.assertEqual(self.ledger.resolved(self.row)["status"], "needed")
+
+    def test_a_ledger_nobody_chose_is_checked_against_the_month_of_the_document(self):
+        """D-315（01-02 真写）：对话停在当月，自动摆上 T.9；直接传别的月份的票。按票的月份该用的正是它才写，否则停下问；人选过的照写。"""
+        defaults = {"2027-01": T9, "2026-12": "", "2026-11": T8, "2026-09": T9, "2020-01": T9}
+        self.provider.ledgers = lambda ref, period, scope, user, *mode: None if period == "2026-08" else {
+            "options": [{"id": item, "label": item[-4:], "covers": period[:4] == "2026"} for item in (T8, T9)], "default": defaults[period]}
+        self.row.update(period="2027-01", project_scope="", project_ledger=T9, operator_task="")
+        reuse = types.SimpleNamespace(once=lambda key, work: work())
+        patcher = mock.patch.dict(sys.modules, {"pearnly_core.express_rules": types.ModuleType("pearnly_core.express_rules"),
+                                                "pearnly_core.express_rules.push": types.SimpleNamespace(reuse=reuse)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        for by, day, fits in (("system", "2026-12-20", False),    # 那个月说不出用哪本
+                              ("system", "2026-11-20", False),    # 那个月该用另一本：也不自己改投
+                              ("system", "2026-09-20", True),     # 那个月就是它
+                              ("system", "2020-01-05", True),     # 那个月没有账套覆盖：由会计期间判据停下
+                              ("system", "2026-08-05", False),    # 那个月的账套读不出来
+                              ("system", "", True), ("person", "2026-12-20", True), ("", "2026-12-20", False)):
+            with self.subTest(by=by, day=day):
+                self.row["project_ledger_by"] = by
+                found = self.ledger.resolved(self.row)
+                self.assertEqual((found["status"], found["id"]), ("set", T9))
+                self.assertIs(self.ledger.fits(found, day), fits)
+        # 卡上、CC 工具选了一次（哪怕选的就是摆着的那本）：算人选的，不再问
+        self.row.update(project_ledger_by="system", engine_code=base.CLAUDE)
+        self.assertEqual(self.ledger.choose("sesn_abc001", T9, by="guide")["status"], "set")
+        self.assertEqual((self.db.writes[-1][1]["project_ledger"], self.db.writes[-1][1]["project_ledger_by"]), (T9, "person"))
+
+    def test_who_chose_the_ledger_of_a_new_conversation(self):
+        for chosen, picked, by in ((T8, False, "system"), (T8, True, "person"), (T9, False, "person"), ("", False, "")):   # 默认是 T.8
+            with self.subTest(chosen=chosen, picked=picked):
+                self.assertEqual(self.ledger.started_by("co_abc1", "2026-09", "", self.OWNER, chosen, picked=picked), by)
 
     def test_the_page_reads_the_options_without_writing(self):
         self.row["project_ledger"] = ""

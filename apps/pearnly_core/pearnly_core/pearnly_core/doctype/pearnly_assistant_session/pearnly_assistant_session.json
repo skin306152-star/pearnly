@@ -21,6 +21,7 @@
   "period",
   "project_scope",
   "project_ledger",
+  "project_ledger_by",
   "business",
   "business_at",
   "project_noted",
@@ -132,6 +133,13 @@
    "fieldtype": "Data",
    "label": "Account Set",
    "length": 400,
+   "read_only": 1
+  },
+  {
+   "fieldname": "project_ledger_by",
+   "fieldtype": "Data",
+   "label": "Account Set Source",
+   "length": 10,
    "read_only": 1
   },
   {

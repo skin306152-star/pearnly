@@ -6275,7 +6275,7 @@ class ProjectTests(unittest.TestCase):
                          {"project": 140, "period": 7, "project_scope": 40, "project_noted": 64})
         self.assertEqual(fields["project"].get("search_index"), 1)
         api_source = (CORE / "assistant/api.py").read_text(encoding="utf-8")
-        for snippet in ('def create(project=None, period=None, scope=None, ledger=None):', 'def move(session_id, project="", '
+        for snippet in ('def create(project=None, period=None, scope=None, ledger=None, ledger_picked=0):', 'def move(session_id, project="", '
                         'period=None, scope=None, ledger=None):', "def projects():", "def ledgers(session_id):"):
             self.assertIn(snippet, api_source)
         imports = " ".join(re.findall(r"(?m)^from pearnly_core\.assistant import (.+)$",

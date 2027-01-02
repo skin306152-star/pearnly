@@ -50,7 +50,7 @@ GROUP_SCAN = 300  # 第一页一次最多读这么多条归在组里的对话，
 ORDERED_MAX = 300  # 第一页按组里手排的先后一并给的最多这么多条
 FIELDS = ["name", "session_id", "title", "title_source", "starred", "archived", "creation", "modified",
           "remote_ids", "context_tokens", "pending_carry", "project", "period", "project_scope", "project_noted",
-          "operator_task", "project_ledger", "business", "business_at"]
+          "operator_task", "project_ledger", "project_ledger_by", "business", "business_at"]
 LIST_FIELDS = ["name", "session_id", "title", "starred", "archived", "creation", "modified", "project", "period",
                "project_scope", "operator_task", "project_ledger", "business", "business_at"]
 UNFILED = ["is", "not set"]  # 「最近」：project 为空（新加的字段，旧行是 NULL）
@@ -442,18 +442,18 @@ def _route(remote: str) -> None:
         frappe.log_error(title="Assistant route not recorded")
 
 
-def create(project=None, period=None, scope=None, mode=None, ledger=None) -> dict:
+def create(project=None, period=None, scope=None, mode=None, ledger=None, picked=False) -> dict:
     """新对话；`project` / `period` / `scope`：建在哪家、处理哪个月、哪个范围（产品不认这家或这个人不能用，照常建在
     「最近」；产品不收月份、范围的丢掉）。
     `mode="operator"`（统一对话框架 14.8）：同一事务里建代录任务并互相指上（`tasks.create`）；要有公司和月份，产品不允许这个人
     对这家代录就拒（不悄悄建成直写）。
     `ledger`：新建页选的本对话账套（`ledger_options` 列的那几本，测试机1 11-12）；要在这家这个月可选的里，不在按请求错误拒绝
-    （同 `move`），没给照函数算（`ledger.initial`）。"""
+    （同 `move`），没给照函数算（`ledger.initial`）。``picked``：那一本是人点的，不是页面照默认摆上的（D-315，`ledger.started_by`）。"""
     mode = requested_mode(mode)
     if mode not in (None, "", *MODES):
         frappe.throw(_("Invalid request"))
     if mode == "operator":
-        return _create_operator(project, period, scope, ledger)
+        return _create_operator(project, period, scope, ledger, picked)
     steps = timing.Steps(TURN_LOG)
     user, product = _user(), config.product()
     project, period, scope = _guard(projects.placement, project, period, scope, user)
@@ -468,7 +468,8 @@ def create(project=None, period=None, scope=None, mode=None, ledger=None) -> dic
     _route(sid)
     doc = frappe.get_doc({"doctype": SESSION, "session_id": sid, "user": user, "product": product,
                           "engine_code": config.engine_code(), "title": "", "project": project, "period": period,
-                          "project_scope": scope, "project_ledger": chosen}).insert(ignore_permissions=True)
+                          "project_scope": scope, "project_ledger": chosen,
+                          "project_ledger_by": ledger_by(project, period, scope, user, chosen, picked=picked)}).insert(ignore_permissions=True)
     sidebar.changed(user, "created", sid)
     steps.done("store")
     steps.log("conversation create")
@@ -484,6 +485,11 @@ def ledger_initial(project, period, scope, user, wanted=None) -> str:
     return ledger.initial(project, period, scope, user, wanted)
 
 
+def ledger_by(*args, **kwargs) -> str:
+    """新建时存的那本是谁定的（`ledger.started_by`；`create` 里 ``ledger`` 是参数名，经这里调）。"""
+    return ledger.started_by(*args, **kwargs)
+
+
 def ledger_options(project, period=None, scope=None, mode=None) -> dict:
     """新建页（还没有会话，直写、代录同一个）右栏账套行要的：这家这个月（该分店）的默认与可选（`ledger.offered`，只读不存）。
     ``mode="operator"``：代录模式的新建页，不出不能代录的账套（12-22）。
@@ -495,7 +501,7 @@ def ledger_options(project, period=None, scope=None, mode=None) -> dict:
     return ledger.offered(target, period, scope, user, mode=ledger.OPERATOR if requested_mode(mode) == "operator" else "")
 
 
-def _create_operator(project, period, scope, wanted=None) -> dict:
+def _create_operator(project, period, scope, wanted=None, picked=False) -> dict:
     from pearnly_core.express_operator import products, tasks
 
     user = _user()
@@ -514,6 +520,8 @@ def _create_operator(project, period, scope, wanted=None) -> dict:
         chosen = _guard(ledger.initial, ref, checked_period or period, checked_scope, user, wanted, ledger.OPERATOR)
     title = (projects._view([ref], user).get(ref) or {}).get("title") or ""
     made = tasks.create(ref, period, title, scope=scope or "", ledger=chosen)
+    if chosen and picked:
+        frappe.db.set_value(SESSION, {"session_id": made.get("session_id") or "", "user": user}, "project_ledger_by", ledger.PERSON, update_modified=False)
     row = frappe.db.get_value(SESSION, {"session_id": made.get("session_id") or "", "user": user}, FIELDS, as_dict=True)
     if not row:
         frappe.throw(_("Invalid request"))
@@ -534,13 +542,14 @@ def open_operator(task, scope="", ledger_id="") -> str:
         scope = contracts.project_scope(scope) if scope else ""
     except contracts.ContractError:
         scope = ""
+    chosen = ledger_id or ledger.initial(task.company, task.period, scope, task.owner, mode=ledger.OPERATOR)
     title = contracts.title_from(task.get("title") or task.get("company_title") or task.get("company") or "")
     frappe.get_doc({"doctype": SESSION, "session_id": sid, "user": task.owner, "product": config.product(),
                     "engine_code": code, "title": title, "title_source": titles.PLACEHOLDER,
                     "starred": 1 if task.get("starred") else 0,
                     "project": task.company, "period": task.period, "project_scope": scope,
-                    "project_ledger": ledger_id or ledger.initial(task.company, task.period, scope, task.owner,
-                                                                  mode=ledger.OPERATOR),
+                    "project_ledger": chosen,
+                    "project_ledger_by": ledger.started_by(task.company, task.period, scope, task.owner, chosen, mode=ledger.OPERATOR),
                     "operator_task": task.name, "remote_ids": "[]"}).insert(ignore_permissions=True)
     sidebar.changed(task.owner, "created", sid)
     return sid
@@ -654,6 +663,7 @@ def move(session_id, project, period=None, scope=None, ledger_id=None) -> dict:
     if wanted and not target:
         frappe.throw(_("Not Permitted"), frappe.PermissionError)
     kept = _guard(ledger.kept, row, target, period, scope, ledger_id)
+    by = ledger.kept_by(row, period, scope, kept, ledger_id)
 
     def write(locked):
         if wanted != (locked.get("project") or ""):
@@ -664,7 +674,7 @@ def move(session_id, project, period=None, scope=None, ledger_id=None) -> dict:
             # 代录会话的月份就是任务的月份：交给任务改（只在准备中能改，交单后拒），会话跟着记
             tasks.update(locked.operator_task, period=period)
         frappe.db.set_value(SESSION, locked.name, {"project": target, "period": period, "project_scope": scope,
-                                                   **({} if kept is None else {"project_ledger": kept})},
+                                                   **({} if kept is None else {"project_ledger": kept, "project_ledger_by": by})},
                             update_modified=False)
 
     _write(session_id, write)

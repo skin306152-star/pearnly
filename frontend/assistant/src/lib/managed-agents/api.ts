@@ -50,15 +50,15 @@ export type Filing = { project: string; period: string; scope: string };
 
 /** 新对话；filing：开在哪家公司、处理哪个月、哪个分店（公司已被删时服务端照常建在最近，月份分店随之丢弃）。
  *  mode = operator：代录会话（服务端在同一事务里建代录任务并互相指上；产品不允许代录就拒，不悄悄建成直写）。
- *  ledger：新建页选的本对话账套（getLedgerOptions 列的那几本；不给服务端照函数算）。 */
-export function createSession(filing?: Partial<Filing>, mode: ListMode = "chat", ledger = ""): Promise<ListedSession> {
+ *  ledger：新建页选的本对话账套（getLedgerOptions 列的那几本；不给服务端照函数算）；picked：它是人点的，不是照默认摆上的（D-315）。 */
+export function createSession(filing?: Partial<Filing>, mode: ListMode = "chat", ledger = "", picked = false): Promise<ListedSession> {
   const operator = mode === "operator" ? { mode } : {};
   if (!filing?.project) return post("create", operator);
   return post("create", {
     project: filing.project,
     ...(filing.period ? { period: filing.period } : {}),
     ...(filing.scope ? { scope: filing.scope } : {}),
-    ...(ledger ? { ledger } : {}),
+    ...(ledger ? { ledger, ...(picked ? { ledger_picked: 1 } : {}) } : {}),
     ...operator,
   });
 }
@@ -79,7 +79,9 @@ export function fileFirst(sessionId: string, project: string, period: string): P
 export type LedgerOption = { id: string; label: string; covers: boolean };
 /** 右栏账套下拉（GET，只读）：current 是本对话账套的编号（"" = 未定）；这家没有本对话账套时 options 为空。 */
 /** status：set 已定 / needed 没定 / none 这家这个月一本可选的都没有（12-05，text 是服务端翻好的「没有账套」）；旧服务端没有。 */
-export type LedgerView = { current: string; options: LedgerOption[]; status?: "set" | "needed" | "none" | ""; text?: string };
+export type LedgerView = { current: string; options: LedgerOption[]; status?: "set" | "needed" | "none" | ""; text?: string;
+  /** current 是系统按月份自动摆上的，没人选过（D-315）；旧服务端没有。 */
+  placed?: boolean };
 
 export function getLedgers(sessionId: string): Promise<LedgerView> {
   return get("ledgers", { session_id: sessionId });

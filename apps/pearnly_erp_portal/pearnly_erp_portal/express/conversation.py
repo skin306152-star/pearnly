@@ -135,8 +135,27 @@ def pinned(company_row, task=None) -> dict | None:
     if found.get("status") == NONE:
         return {"status": NONE, "key": "", "label": "", "options": []}
     key = str(found.get("id") or "") if found.get("status") == "set" else ""
-    return {"status": "set" if key else "needed", "key": key, "label": str(found.get("label") or ""),
-            "options": list(found.get("options") or ())}
+    return {"status": "set" if key else "needed", "key": key, "id": key, "label": str(found.get("label") or ""),
+            "options": list(found.get("options") or ()), **({"placed": found["placed"]} if found.get("placed") else {})}
+
+
+class Placed(str):
+    """:func:`wanted` 回的账套键，是系统按对话月份自动摆上的、没人选过（D-315）：`target.pick` 写之前按单据日期再核一次（:meth:`fits`）。"""
+
+    def __new__(cls, key, pin):
+        made = super().__new__(cls, key)
+        made.pin = pin
+        return made
+
+    def fits(self, day) -> bool:
+        from pearnly_core.assistant import ledger
+
+        return ledger.fits(self.pin, day)
+
+
+def key_of(pin) -> str:
+    """:func:`pinned` 的账套键；系统自动摆上的包成 :class:`Placed`。"""
+    return Placed(pin["key"], pin) if pin.get("key") and pin.get("placed") else pin["key"]
 
 
 def none(pin) -> bool:
@@ -149,7 +168,7 @@ def wanted(company_row, task=None):
     pin = pinned(company_row, task)
     if pin is None:
         return None
-    return NO_LEDGER if none(pin) else pin["key"]
+    return NO_LEDGER if none(pin) else key_of(pin)
 
 
 def began(company_row, task=None):
@@ -199,7 +218,7 @@ def wanted_for(company_row, recorded_key="", task=None):
     return str(recorded_key) if recorded_key else None
 
 
-__all__ = ["began", "FROM_CONVERSATION", "LEDGER_NEEDED", "NONE", "NO_LEDGER", "carried", "for_session", "for_task", "handing_in", "none",
+__all__ = ["Placed", "began", "key_of", "FROM_CONVERSATION", "LEDGER_NEEDED", "NONE", "NO_LEDGER", "carried", "for_session", "for_task", "handing_in", "none",
            "operator_handing_in", "pinned", "recorded", "recorded_for", "session", "task", "wanted", "wanted_for"]
 
 

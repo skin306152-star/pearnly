@@ -3296,7 +3296,7 @@ class ProviderLedgerTests(unittest.TestCase):
         self.assertEqual(found["default"], self.ids["T.8"])
 
     def test_no_book_covering_the_month_falls_back_to_the_newest_writable(self):
-        self.assertEqual(self._ledgers("2030-01")["default"], self.ids["T.8"])
+        self.assertEqual(self._ledgers("2030-01")["default"], "")  # 最新那一年有两本、没选过：说不出用哪本，空着请人选（D-315）
         self.rows[1]["attributes"]["writable"] = False  # T.8 写不进：最新一本可写的是 T.9
         found = self._ledgers("2030-01")
         self.assertEqual(found["default"], self.ids["T.9"])

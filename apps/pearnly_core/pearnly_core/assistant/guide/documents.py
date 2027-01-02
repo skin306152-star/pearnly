@@ -157,9 +157,10 @@ def reason_text(code: str) -> str:
 # ── 卡前两题 ─────────────────────────────────────────────────────────────────
 
 
-def ledger_question(session: str, doc_ids: List[str]) -> Dict[str, Any] | None:
+def ledger_question(session: str, doc_ids: List[str], unsure: List[str] = ()) -> Dict[str, Any] | None:
     """本对话账套还没定：卡最前面一道「做不做」题（A 线接缝约定，docs/work/2026-11-12-cc-book-identity.md「账套题改由引导卡承担」）。
-    候选就是共用层 ``ledger.view`` 那一份（同右栏、同 pearnly_conversation_ledger），不预选；已定、或产品没有本对话账套的不出。"""
+    候选就是共用层 ``ledger.view`` 那一份（同右栏、同 pearnly_conversation_ledger），不预选；已定、或产品没有本对话账套的不出。
+    ``unsure``：产品判成「未定」的那几张——账套是系统自动摆上的、按这几张的日期该用的不是它（`ledger.fits`，D-315）：照样出，答了就是人选的。"""
     if not session:
         return None
     from pearnly_core.assistant import ledger
@@ -168,8 +169,9 @@ def ledger_question(session: str, doc_ids: List[str]) -> Dict[str, Any] | None:
         found = ledger.view(session)
     except frappe.DoesNotExistError:
         return None
-    if found.get("current") or not found.get("options"):
+    if found.get("current") and not (unsure and found.get("placed")) or not found.get("options"):
         return None
+    doc_ids = list(unsure) if found.get("current") else doc_ids
     options = [{"code": item["id"], "name": item.get("label") or item["id"],
                 **({"note": _text("guide.why.covers", {})} if item.get("covers") and _text("guide.why.covers", {}) else {})}
                for item in found["options"]]
@@ -214,7 +216,7 @@ def card_for(company: str, doc_ids: List[str], session: str, business: str, hint
     if mismatch:
         built["questions"].insert(0, mismatch)
         built["counts"]["questions"] += 1
-    book = ledger_question(session, doc_ids)
+    book = ledger_question(session, doc_ids, [str(fact.get("doc_id")) for fact in found.get(card_contracts.NOT_WRITABLE) or () if _ledger_needed(fact)])
     if book:
         built["questions"].insert(0, book)
         built["counts"]["questions"] += 1
@@ -387,7 +389,7 @@ def record(card: Mapping[str, Any], company: str, doc_ids: List[str], rows: List
 
         session = book["key"][len(LEDGER_PREFIX):]
         if not chosen or ledger.choose(session, chosen, by="guide").get("status") != ledger.SET:
-            kept_back = list(doc_ids)
+            kept_back = list(book.get("docs") or doc_ids)
         # 选的账套当场提交：下面交产品记答案要先判卡片，产品「只是看」的回滚会把没提交的账套冲掉（11-19 回滚审计 P1）
         frappe.db.commit()
     answered_mismatch = ""

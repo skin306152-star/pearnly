@@ -32,10 +32,11 @@ def listing(archived=0, after=None, check=None, grouped=0, group=None):
                             grouped=frappe.utils.cint(grouped) == 1, group=group)
 
 
-# ledger：新建页选的本对话账套（ledger_options 列的那几本，不给照函数算）
+# ledger：新建页选的本对话账套（ledger_options 列的那几本，不给照函数算）；ledger_picked：它是人点的，不是照默认摆上的（旧页面不带）
 @frappe.whitelist(methods=["POST"])
-def create(project=None, period=None, scope=None, ledger=None):
-    return sessions.create(project=project or None, period=period or None, scope=scope or None, ledger=ledger or None)
+def create(project=None, period=None, scope=None, ledger=None, ledger_picked=0):
+    return sessions.create(project=project or None, period=period or None, scope=scope or None, ledger=ledger or None,
+                           picked=frappe.utils.cint(ledger_picked) == 1)
 
 
 # 新建页（还没有会话）账套行：这家这个月（该分店）的 {default, options}（只读）

@@ -18,6 +18,7 @@ A purchase document needs at least one line,采购单至少需要一行明细
 A task holds up to {0} files. Start a new task for the rest.,一个任务最多 {0} 份文件，其余请新建任务上传。
 Account,账号
 "Account ""{0}"" already has a default connection ({1}); clear that one's default first",账号「{0}」已有默认连接（{1}），请先取消该连接的默认设置
+Account Set Source,账套来源
 Account With Write Access,有修改权限的账号
 Account balance,账户余额
 Account created for this operator on this site. LINE only; not used for web sign-in and needs no password.,本站点为该操作员创建的账号。仅用于 LINE，不用于网页登录，无需密码。

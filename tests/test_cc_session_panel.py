@@ -208,7 +208,7 @@ class PanelStylesSourceTests(unittest.TestCase):
         self.assertIn("<ConnectButton />", row)
         self.assertIn('<DropdownMenu.Trigger className="cc-panel-row" data-slot="cc-company-ledger" title={label}>', row)
         self.assertIn("<Marquee className=\"min-w-0 flex-1 truncate\">{co.accountSets}</Marquee>", row)   # 沿用已有词条，不加新文案
-        self.assertIn("onSelect={() => item.id !== entry.current && onChoose(item.id)}", row)
+        self.assertIn("onSelect={() => (item.id !== entry.current || entry.placed) && onChoose(item.id)}", row)
         # 前端不再有按日期现算账套的函数
         companies = read("lib/companies.ts")
         for gone in ("setsForScope", "setForPeriod", "coveringSet", "coveringOf", "coveringOrNewest", "const covers ="):
@@ -232,7 +232,7 @@ class PanelStylesSourceTests(unittest.TestCase):
         self.assertIn('data-slot="cc-ledger-chip" aria-label={co.accountSets}', chip)   # 沿用已有词条，不加新文案
         self.assertIn("{label || co.accountSets}", chip)
         adapter = read("lib/managed-agents/session-list-adapter.ts")
-        self.assertIn("session = await createSession(draft, listMode(), draftLedgerOf(draft));", adapter)
+        self.assertIn("session = await createSession(draft, listMode(), draftLedgerOf(draft), draftLedgerPicked(draft));", adapter)
 
     def test_the_panel_pending_card_lists_only_other_months(self):
         # 开发窗口 10-16 定：会话栏「待处理」卡只列对话月份以外的，对话那个月的只在「本月」卡（列全部月份的公司页 11-07 删了）

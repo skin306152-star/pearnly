@@ -18,6 +18,7 @@ A purchase document needs at least one line,เอกสารซื้อต้
 A task holds up to {0} files. Start a new task for the rest.,หนึ่งงานรองรับได้สูงสุด {0} ไฟล์ กรุณาสร้างงานใหม่สำหรับไฟล์ที่เหลือ
 Account,บัญชี
 "Account ""{0}"" already has a default connection ({1}); clear that one's default first","บัญชี ""{0}"" มีการเชื่อมต่อเริ่มต้นอยู่แล้ว ({1}) กรุณายกเลิกการตั้งค่าเริ่มต้นของการเชื่อมต่อนั้นก่อน"
+Account Set Source,ที่มาของชุดบัญชี
 Account With Write Access,บัญชีที่มีสิทธิ์แก้ไข
 Account balance,ยอดคงเหลือในบัญชี
 Account created for this operator on this site. LINE only; not used for web sign-in and needs no password.,บัญชีที่สร้างให้พนักงานรายนี้บนเว็บไซต์นี้ ใช้เฉพาะกับ LINE ไม่ใช้เข้าสู่ระบบผ่านเว็บและไม่ต้องใช้รหัสผ่าน

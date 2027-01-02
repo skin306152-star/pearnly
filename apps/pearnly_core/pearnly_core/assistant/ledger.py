@@ -18,6 +18,8 @@
 - :func:`choose`：页面（右栏下拉经 `sessions.move`）与 CC 工具 ``pearnly_conversation_ledger``（:func:`tool_choose`，只认用户在
   本对话最近一张提问卡上选的那本，同 `sessions.file_chosen`）共用；改了推 `pearnly.project` move（带 ``ledger``）。
 - :func:`note`：给 CC 的说明段（英文、只给模型），由 `projects.note` 接在产品公司说明后面；账套变了说明就变、哈希变、重带。
+- 谁定的（``project_ledger_by``，D-315）：人选的（新建页、右栏、卡上、CC 工具）照写；系统按月份自动摆上的，写账那一刻按票日期所在的月份再算一次
+  （:func:`fits`），该用的不是它、或说不出用哪本，照「未定」停下问——两个产品的写账判定（ERP `express.target.pick`、Cowork `assistant.write_scope.aim`）都先过它。
 - 依赖方向：`sessions` → `projects` → 本模块 → `sidebar`；不导入 `sessions`、`projects`（provider 按同一个 hook 自己取）。
 """
 import importlib
@@ -32,6 +34,8 @@ from pearnly_core.assistant import config, context, contracts, sidebar
 SESSION = context.SESSION
 HOOK = "pearnly_assistant_projects"  # 同 `projects.HOOK`
 FIELD = "project_ledger"
+BY = "project_ledger_by"   # 谁定的：:data:`PERSON` / :data:`SYSTEM`；空 = 加这一栏以前的对话，按是不是那个月的默认认（:func:`_by_system`）
+PERSON, SYSTEM = "person", "system"
 ID_MAX = 400  # 会话表字段长度（Cowork 是「连接|账套键」，账套键是 Express 的路径）
 OPTIONS_MAX = 50
 SET, NEEDED = "set", "needed"
@@ -139,6 +143,7 @@ def _view(found, chosen) -> dict:
 def resolved(row) -> dict | None:
     """这段对话此刻的账套，只读不存（读接口用）：``{"status": "set" | "needed" | "none", "id", "label", "options"}``；产品没声明、
     没挂公司回 None。还没定过的按默认算；一本可选的都没有回 ``none``（不是「未定」，问也没得选，12-05）。
+    没人选过、系统自动摆上的另带 ``placed``（:func:`fits` 要的公司、分店、本人、模式）。
 
     存的那本此刻不在可选里（位置去掉、电脑不再报、目录里消失）：**不退回默认**，回「未定」并带 ``missing``（存的编号）——只写对话
     选中的账套（用户口径；12-04 拼车 O2：A 的位置去掉后名单只剩 B，原来按默认把对话账套当成 B、写进了 B）。各产品照「未定」停下问，
@@ -155,7 +160,34 @@ def resolved(row) -> dict | None:
     if stored and stored not in ids:
         # 选定的那本没连上：照「未定」停（各产品先看 ``missing``），剩 0 本也不改说成「没有账套」
         return {**_view(found, ""), "status": NEEDED, "missing": stored}
-    return _view(found, stored or found["default"])
+    chosen = stored or found["default"]
+    placed = {"project": project, "scope": row.get("project_scope") or "", "user": row.get("user") or frappe.session.user, "mode": mode_of(row)}
+    return {**_view(found, chosen), **({"placed": placed} if chosen and _by_system(row, stored, found["default"]) else {})}
+
+
+def _by_system(row, stored, default) -> bool:
+    """此刻这本是不是系统自动摆上的：还没存过的、记着是系统摆的都算；没记是谁的（以前的对话）看它是不是这个月的默认。"""
+    return not stored or row.get(BY) == SYSTEM or (not row.get(BY) and stored == default)
+
+
+def fits(found, day) -> bool:
+    """票日期是 ``day`` 的单能不能写进本对话账套 ``found``（:func:`resolved` 的样子）：人选过的都能；系统自动摆上的，要正是票日期那个月该用的那本
+    （同一个 ``ledgers``，按那个月算）。回假时调用方照「未定」停下问，不写、也不改投别的一本（D-315，01-02 真写：对话停在默认的当月、没有账套覆盖，
+    自动摆上剩下的那本，直接传上个月的票就写进了没人选过的账套）。
+
+    没给日期、那个月没有账套覆盖的不在这里拦（后者由各产品的会计期间判据停下）；那个月的账套读不出来当作说不出，停下。"""
+    placed, month = (found or {}).get("placed"), str(day or "")[:7]
+    if not placed or len(month) != 7:
+        return True
+    from pearnly_core.express_rules.push import reuse
+
+    there = reuse.once(("ledger_month", placed["project"], month, placed["scope"], placed["user"], placed["mode"]),
+                       lambda: options_of(placed["project"], month, placed["scope"], placed["user"], mode=placed["mode"]))
+    if there is None:
+        return False
+    if not any(item["covers"] for item in there["options"]):
+        return True
+    return bool(there["default"]) and same(placed["project"], there["default"], found.get("id"))
 
 
 @contextmanager
@@ -181,8 +213,9 @@ def current(row, store=True) -> dict | None:
     if found is None:
         return None
     if store and not found.get("missing") and not _held_for(row) and found["id"] != str(row.get(FIELD) or "") and row.get("name"):
-        frappe.db.set_value(SESSION, row.get("name"), FIELD, found["id"], update_modified=False)
-        row[FIELD] = found["id"]
+        by = SYSTEM if found.get("placed") else row.get(BY) or ""
+        frappe.db.set_value(SESSION, row.get("name"), {FIELD: found["id"], BY: by}, update_modified=False)
+        row[FIELD], row[BY] = found["id"], by
     return found
 
 
@@ -209,7 +242,7 @@ def refused_choice(project, period, scope, user, wanted) -> str:
 def operator_refusal_of(session_id="", task="") -> str:
     """:func:`operator_refusal`，按对话号或代录任务号取会话行；取不到回空串。"""
     wanted = {"operator_task": str(task)} if task else {"session_id": str(session_id)} if session_id else None
-    row = frappe.db.get_value(SESSION, wanted, ["name", "session_id", "user", "project", "period", "project_scope", FIELD,
+    row = frappe.db.get_value(SESSION, wanted, ["name", "session_id", "user", "project", "period", "project_scope", FIELD, BY,
                                                 "operator_task"], as_dict=True) if wanted else None
     return operator_refusal(row) if row else ""
 
@@ -226,6 +259,14 @@ def initial(project, period, scope, user, wanted=None, mode="") -> str:
     return found["default"] if found else ""
 
 
+def started_by(project, period, scope, user, chosen, mode="", picked=False) -> str:
+    """新建时存的那本（:func:`initial` 回的）是谁定的：页面说是人点的（``picked``）、或不是这个月的默认 = 人；就是默认 = 系统；没定回空串。"""
+    if not chosen:
+        return ""
+    found = None if picked else options_of(project, period, scope, user, mode=mode)
+    return SYSTEM if found and same(project, found["default"], chosen) else PERSON
+
+
 def offered(project, period, scope, user, mode="") -> dict:
     """新建页要的（还没有会话，`sessions.ledger_options`，只读）：``{"default", "options"}``；这家没有本对话账套（产品没声明、
     provider 出错、这家不用）时都空。调用方先核过本人能用这家（`projects.placement`）。"""
@@ -233,11 +274,24 @@ def offered(project, period, scope, user, mode="") -> dict:
     return {"default": found["default"], "options": found["options"]} if found else {"default": "", "options": []}
 
 
+def kept_by(row, period, scope, kept_id, wanted=None) -> str:
+    """:func:`kept` 定下的那本是谁定的：人这次选的、原来就是人选的留着 = 人；照新月份重算出来的 = 系统；没定回空串。"""
+    if not kept_id:
+        return ""
+    if wanted is not None and str(wanted).strip():
+        return PERSON
+    moved = (row.get("period") or "", row.get("project_scope") or "") != (period or "", scope or "")
+    stayed = str(row.get(FIELD) or "") and same(row.get("project") or "", row.get(FIELD), kept_id)
+    if not moved and stayed:
+        return row.get(BY) or ""
+    return PERSON if stayed and not _by_default(row, period, scope, kept_id) else SYSTEM
+
+
 def kept(row, project, period, scope, wanted=None) -> str | None:
     """改月份 / 分店时存什么（`sessions.move`）：产品没声明回 None（不写这一列）。``wanted`` 给了要在新的可选里，不在按请求错误
     拒绝；没给，人选的那本仍在新的可选里就保留（用户选过的不被冲掉），否则按新默认。
 
-    存的正是原来那个月的默认 = 系统自动摆的、没人点过（:func:`_by_default`）：照新月份的默认重来，新月份没有默认就是未定、请人选（D-312，01-02 真写：
+    系统自动摆的、没人点过（:func:`_by_default`）：照新月份的默认重来，新月份没有默认就是未定、请人选（D-312，01-02 真写：
     先停在没有账套覆盖的月份，自动摆上剩下的那本，换到有覆盖的月份被当成已选，写进了没人选过的账套）。"""
     found = options_of(project, period, scope, row.get("user") or frappe.session.user, mode=mode_of(row))
     if found is None:
@@ -256,11 +310,13 @@ def kept(row, project, period, scope, wanted=None) -> str | None:
 
 
 def _by_default(row, period, scope, stored) -> bool:
-    """这段对话存着的那本是不是按原来的月份 / 分店自动摆上的。会话上不记是谁摆的，看它是不是原来那个月的默认。月份、分店都没变，或原来的默认
-    取不到（provider 出错）时不算，照旧留着。"""
+    """这段对话存着的那本是不是按原来的月份 / 分店自动摆上的：会话上记着是谁定的就照它；没记的（以前的对话）看它是不是原来那个月的默认，
+    原来的默认取不到（provider 出错）时不算，照旧留着。月份、分店都没变的不算。"""
     before = (row.get("period") or "", row.get("project_scope") or "")
     if before == (period or "", scope or ""):
         return False
+    if row.get(BY):
+        return row.get(BY) == SYSTEM
     found = options_of(row.get("project") or "", *before, row.get("user") or frappe.session.user, mode=mode_of(row))
     return bool(found and found["default"]) and same(row.get("project") or "", found["default"], stored)
 
@@ -269,7 +325,7 @@ def _row(session_id, user=None):
     sid = contracts.session_id(session_id)
     return frappe.db.get_value(SESSION, {"session_id": sid, "user": user or frappe.session.user,
                                          "engine_code": config.engine_code()},
-                               ["name", "session_id", "user", "project", "period", "project_scope", FIELD,
+                               ["name", "session_id", "user", "project", "period", "project_scope", FIELD, BY,
                                 "operator_task"], as_dict=True)
 
 
@@ -300,7 +356,7 @@ def of_task(task) -> dict | None:
     if not task:
         return None
     row = frappe.db.get_value(SESSION, {"operator_task": str(task)},
-                              ["name", "session_id", "user", "project", "period", "project_scope", FIELD,
+                              ["name", "session_id", "user", "project", "period", "project_scope", FIELD, BY,
                                "operator_task"], as_dict=True)
     return current(row, store=False) if row else None
 
@@ -315,7 +371,7 @@ def view(session_id) -> dict:
     found = resolved(row)
     if not found:
         return {"current": "", "options": [], "status": ""}
-    out = {"current": found["id"], "options": found["options"], "status": found["status"]}
+    out = {"current": found["id"], "options": found["options"], "status": found["status"], **({"placed": True} if found.get("placed") else {})}
     if found["status"] == NONE:
         key = NO_ACCOUNT_SET_KEY
         text = frappe._(key)
@@ -361,9 +417,9 @@ def choose(session_id, ledger_id, by=PICKER) -> dict:
 
         if not ask.names_one_of(toolrun.last_answers(row.session_id), (picked["id"], picked["label"])):
             return {"status": "refused", "reason": NOT_CHOSEN}
-    if str(row.get(FIELD) or "") != picked["id"]:
-        frappe.db.set_value(SESSION, row.name, FIELD, picked["id"], update_modified=False)
-        row[FIELD] = picked["id"]
+    if (str(row.get(FIELD) or ""), row.get(BY)) != (picked["id"], PERSON):
+        frappe.db.set_value(SESSION, row.name, {FIELD: picked["id"], BY: PERSON}, update_modified=False)
+        row[FIELD], row[BY] = picked["id"], PERSON
     if by == PICKER:
         _remember(row, picked["id"])
     announce(row, picked["id"])
