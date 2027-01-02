@@ -53,14 +53,14 @@ class Store(unittest.TestCase):
         name = f"{SITE}/originals/{ID}.pdf"
         with mock.patch.object(store.oracle, "upload_target", return_value={"url": "u", "headers": {}}) as target:
             self.assertEqual(store.begin_upload(ID, ".pdf", 10), {"direct": 1, "url": "u", "headers": {}})
-        target.assert_called_once_with(name, 10)
+        target.assert_called_once_with(name, 10, False)
         with mock.patch.object(store.oracle, "inspect", return_value={"status": "ok", "meta": OK_META, "md5": "m"}):
             done = store.finish_upload(ID, ".pdf", "a.pdf")
         self.assertEqual(done["ref"], f"oracle://{name}#{SHA}")
         with mock.patch.object(store.oracle, "put", return_value={"status": "ok", "meta": OK_META, "md5": "m"}) as put, \
                 mock.patch.object(store.gcs, "upload") as gcs_upload:
             self.assertEqual(store.put(ID, ".pdf", "a.pdf", b"%PDF")["ref"], f"oracle://{name}#{SHA}")
-        put.assert_called_once_with(name, "a.pdf", b"%PDF")
+        put.assert_called_once_with(name, "a.pdf", b"%PDF", False)
         gcs_upload.assert_not_called()  # 选了 Claude：一个字节也不进谷歌
         self.assertEqual(store.parse(done["ref"]), (store.ORACLE, (name, SHA)))
         self.assertEqual(store.recognition_reference(done["ref"]), (name, SHA))

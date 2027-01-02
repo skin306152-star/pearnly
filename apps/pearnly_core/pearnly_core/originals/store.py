@@ -39,11 +39,12 @@ def parse(ref):
     return None
 
 
-def begin_upload(original_id, suffix, byte_size):
-    """浏览器直传第一步：``{"direct": 1, "url", "headers"}``；这个站点不直传（没配存放处）回 ``{"direct": 0}``。"""
+def begin_upload(original_id, suffix, byte_size, photo=False):
+    """浏览器直传第一步：``{"direct": 1, "url", "headers"}``；这个站点不直传（没配存放处）回 ``{"direct": 0}``。
+    ``photo``：库存卡、物料图片（甲骨文快满时先停收这一类）。"""
     place, name = where(), object_name(original_id, suffix)
     if place == ORACLE:
-        return {"direct": 1, **oracle.upload_target(name, int(byte_size))}
+        return {"direct": 1, **oracle.upload_target(name, int(byte_size), photo)}
     if place == GCS:
         return {"direct": 1, **gcs.upload_target(gcs.bucket(), name, int(byte_size))}
     return {"direct": 0}
@@ -69,7 +70,7 @@ def finish_upload(original_id, suffix, filename):
     raise RuntimeError("direct upload is not available on this site")
 
 
-def put(original_id, suffix, filename, content):
+def put(original_id, suffix, filename, content, photo=False):
     """生产手上已有字节的原件（LINE 收单、CC 对话交来的文件）：直接交存放处存、核对。这个站点没配存放处返回 ``None``
     （调用方照旧存本机）。同一原件 id 再交一次（重试）算存过。"""
     place = where()
@@ -77,7 +78,7 @@ def put(original_id, suffix, filename, content):
         return None
     name = object_name(original_id, suffix)
     if place == ORACLE:
-        return _accepted(oracle.put(name, filename, content), place, name)
+        return _accepted(oracle.put(name, filename, content, photo), place, name)
     if place == GCS:
         from pearnly_core.originals import local_file
 
@@ -104,6 +105,12 @@ def preview_url(ref, kind, page):
     if not found or found[0] != ORACLE or kind not in PREVIEW_KINDS:
         return None
     return oracle.preview_url(found[1], kind, int(page))
+
+
+def thumb_url(ref):
+    """一张图片的小图地址（列表、网格用，半天内不变）。只有甲骨文的原件有；别处回 ``None``，页面用大图。"""
+    found = parse(ref)
+    return oracle.thumb_url(found[1]) if found and found[0] == ORACLE else None
 
 
 def render(ref, sha256, kind, page):
@@ -141,4 +148,4 @@ def delete(refs):
 
 
 __all__ = ["GCS", "LOCAL", "ORACLE", "begin_upload", "delete", "download_url", "finish_upload", "object_name", "parse",
-           "preview_url", "put", "read", "recognition_reference", "render", "where"]
+           "preview_url", "put", "read", "recognition_reference", "render", "thumb_url", "where"]

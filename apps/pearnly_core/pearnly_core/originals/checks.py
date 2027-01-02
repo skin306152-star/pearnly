@@ -17,6 +17,8 @@ MAX_PREVIEW_PIXELS = 16_000_000
 # 预览图超过这个大小（照片、扫描件）改用 JPEG（质量 85）：同样清楚，体积约十分之一，省出网流量（ADR-016）；
 # 文字页的 PNG 本来就小，照旧 PNG。只影响页面上的预览，不影响识别。
 PREVIEW_PNG_LIMIT = 400 * 1024
+# 小图：列表、网格、收银台的格子用（2027-01-02）。长边 480、WebP 80，一张约 17KB，是大图的十分之一
+THUMB_EDGE, THUMB_QUALITY = 480, 80
 
 
 class Rejected(ValueError):
@@ -87,7 +89,33 @@ def inspect(filename, content):
             "byte_size": len(content), "sha256": local_file.digest(content) if on_disk else hashlib.sha256(content).hexdigest()}
 
 
+def render_thumb(data):
+    """一张图片的小图（WebP，按 EXIF 转正，只缩不放大；多页 TIFF 取第一页）。不是读得出的图片抛 ``Rejected``。"""
+    from PIL import Image, ImageOps
+
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            image.draft("RGB", (THUMB_EDGE, THUMB_EDGE))  # JPEG 直接按缩小后的尺寸解码，别的格式不理
+            if image.width * image.height > MAX_PREVIEW_PIXELS:
+                raise Rejected("preview_too_large")
+            image = ImageOps.exif_transpose(image)
+            if image.mode in ("RGBA", "LA", "P"):  # 透明的地方铺白底，不变黑
+                image = image.convert("RGBA")
+                image = Image.alpha_composite(Image.new("RGBA", image.size, "white"), image)
+            image = image.convert("RGB")
+            image.thumbnail((THUMB_EDGE, THUMB_EDGE), Image.LANCZOS)
+            output = io.BytesIO()
+            image.save(output, format="WEBP", quality=THUMB_QUALITY)
+            return output.getvalue()
+    except (OSError, ValueError, Image.DecompressionBombError) as exc:
+        if isinstance(exc, Rejected):
+            raise
+        raise Rejected("preview_unsupported") from exc
+
+
 def preview_type(picture):
+    if picture[:4] == b"RIFF" and picture[8:12] == b"WEBP":
+        return "image/webp"
     return "image/jpeg" if picture[:3] == b"\xff\xd8\xff" else "image/png"
 
 
@@ -134,4 +162,4 @@ def render_page(kind, data, number):
     raise Rejected("preview_unsupported")
 
 
-__all__ = ["CODES", "OcrInputError", "Rejected", "filename_of", "inspect", "render_page", "suffix_of"]
+__all__ = ["CODES", "OcrInputError", "Rejected", "filename_of", "inspect", "render_page", "render_thumb", "suffix_of"]
