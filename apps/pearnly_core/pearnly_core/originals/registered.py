@@ -120,6 +120,28 @@ def thumbs(rows) -> dict:
     return out
 
 
+def small_pictures(names) -> dict:
+    """一批 File 的小图 ``{File 名: JPEG 或 None}``（带图的 Excel 用）：存在原件层的成批取，存本机的在这里缩。已经没有的、不是图片的、
+    读不出的是 ``None``；存放处连不上照原样抛。**不判权限**：调用方先判过。"""
+    from pearnly_core.originals import checks
+
+    out, refs = dict.fromkeys(names), {}
+    for row in frappe.get_all("File", filters={"name": ["in", list(out) or [""]]}, fields=["name", "file_name", "file_url"],  # bounded: 按调用方给的名单取
+                              limit_page_length=0):
+        try:
+            found = _registration(row)
+            if found:
+                if found["kind"] == "image":
+                    refs[row.name] = found["ref"]
+            else:
+                out[row.name] = checks.sheet_picture(_raw(_doc(row.name)))  # loop-query: 只有存本机的，调用方一批几十张
+        except (OSError, ValueError, frappe.DoesNotExistError, frappe.ValidationError):
+            continue  # 这一张读不出：那一格写明，不连累别的（`checks.Rejected` 也是 ValueError）
+    pictures = store.small(refs.values())
+    out.update({name: pictures.get(ref) for name, ref in refs.items()})
+    return out
+
+
 def filename(file):
     """给人看、按扩展名认类型用的原文件名。"""
     doc = _doc(file)
@@ -284,4 +306,4 @@ def purge(refs):
 
 
 __all__ = ["content", "copy", "create", "discard", "entries", "entry", "filename", "page_image", "pages", "purge", "put",
-           "RegisteredFile", "redirect_download", "sha256", "stored", "thumbs"]
+           "RegisteredFile", "redirect_download", "sha256", "small_pictures", "stored", "thumbs"]

@@ -121,6 +121,22 @@ class Server(unittest.TestCase):
         self.assertEqual(int(query["e"]) - start, edge_links.THUMB_SECONDS)
         self.assertFalse(edge_links.verify(KEY, "THUMB", NAME, query["e"], query["s"], sha, now=start + 12 * 3600 + 1))
 
+    def test_small_pictures_come_in_one_batch_as_jpeg(self):
+        from PIL import Image
+        content, other = jpeg(), NAME.replace("a" * 48, "b" * 48)
+        document = NAME.replace(".jpg", ".pdf")
+        self.put(content)
+        self.put(b"%PDF-1.4 nothing", name=document)
+        sha = hashlib.sha256(content).hexdigest()
+        ask = lambda *objects: self.edge.route("/v1/originals/small", {"objects": [list(one) for one in objects]}, may_delete=False)  # noqa: E731
+        status, found = ask((NAME, sha), (other, sha), (NAME, "0" * 64), (document, hashlib.sha256(b"%PDF-1.4 nothing").hexdigest()), (NAME, sha))
+        self.assertEqual((status, [bool(one) for one in found["data"]]), (200, [True, False, False, False, True]))
+        with Image.open(io.BytesIO(base64.b64decode(found["data"][0]))) as picture:
+            self.assertEqual((picture.format, picture.size), ("JPEG", (480, 360)))
+        self.assertEqual(ask(), (200, {"data": []}))
+        for bad in ([["../../etc/passwd", sha]], [[NAME]], "x", [[NAME, sha]] * (self.edge.SMALL_LIMIT + 1)):
+            self.assertEqual(self.edge.route("/v1/originals/small", {"objects": bad})[0], 400)
+
     def test_a_document_has_no_small_picture(self):
         name = NAME.replace(".jpg", ".pdf")
         content = b"%PDF-1.4 nothing"

@@ -152,6 +152,50 @@ class Thumbs(unittest.TestCase):
         self.assertTrue(found["a"].startswith("https://o.example/t/acme.pearnly.com/originals/"))
 
 
+class SmallPictures(unittest.TestCase):
+    """带图的 Excel：存在甲骨文的一次取一批、同一份只取一次，存本机的在这里缩；读不出的那张是空，连不上照原样抛。"""
+
+    def ask(self, names, internal):
+        import json
+
+        picture = dict(ENTRY, kind="image", ref=ENTRY["ref"].replace(".pdf", ".jpg"))
+        entries = {"a": picture, "b": picture, "c": ENTRY}
+        rows = [frappe._dict(name=key, file_name=f"ERO-{key * 48}.bin", file_url=f"/private/files/ERO-{key * 48}.bin") for key in entries]
+        rows += [frappe._dict(name=key, file_name=key + ".jpg", file_url=f"/private/files/{key}.jpg") for key in ("local", "broken")]
+        with tempfile.TemporaryDirectory() as folder:
+            for key, entry in entries.items():
+                with open(os.path.join(folder, f"ERO-{key * 48}.bin"), "wb") as handle:
+                    handle.write(registered.PREFIX + json.dumps(entry).encode())
+            with mock.patch.object(registered.frappe, "get_all", lambda *a, filters, **k: [row for row in rows if row.name in filters["name"][1]], create=True), \
+                    mock.patch.object(registered.frappe.utils, "get_files_path", lambda name, is_private: os.path.join(folder, name)), \
+                    mock.patch.object(registered, "_doc", lambda name: name), \
+                    mock.patch.object(registered, "_raw", lambda name: jpeg() if name == "local" else b"not a picture"), \
+                    mock.patch.object(client, "internal", internal):
+                return registered.small_pictures(names)
+
+    def test_one_request_for_a_batch_and_local_files_are_made_small_here(self):
+        import base64
+
+        asked = []
+        found = self.ask(["a", "b", "c", "local", "broken", "gone"],
+                         lambda path, body, timeout: asked.append((path, body)) or {"data": [base64.b64encode(b"SMALL").decode()] * len(body["objects"])})
+        self.assertEqual(asked, [("/v1/originals/small", {"objects": [[OBJECT.replace(".pdf", ".jpg"), SHA]]})])
+        self.assertEqual((found["a"], found["b"], found["c"], found["broken"], found["gone"]), (b"SMALL", b"SMALL", None, None, None))
+        from PIL import Image
+
+        with Image.open(io.BytesIO(found["local"])) as picture:
+            self.assertEqual((picture.format, max(picture.size)), ("JPEG", 480))
+
+    def test_an_unreachable_store_is_not_a_missing_picture(self):
+        from pearnly_core.execution.errors import Deferred
+
+        def away(*_args, **_kwargs):
+            raise Deferred("oracle_unreachable", 10)
+
+        with self.assertRaises(Deferred):
+            self.ask(["a"], away)
+
+
 class Download(unittest.TestCase):
     def open(self, path, user="buyer@example.com", found=None):
         request = types.SimpleNamespace(path=path)

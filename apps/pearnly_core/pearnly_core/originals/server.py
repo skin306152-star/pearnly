@@ -7,7 +7,7 @@
   列表与网格的小图（GET ``/t/``，长边 480，第一次有人看时画好、存在预览目录里，随原件一起删）。
   签名由生产签（``links``），这里只验；生产不经手原件字节。
 - **对生产**（:func:`route`，挂在 claude-ocr 服务的 8443 上：只放行生产 IP、钉死证书、带令牌）：上传后核对（同一份
-  ``originals.checks.inspect``，不通过就删掉）、交字节来存（LINE、CC）、删除、取回字节（表格解析、导出打包）。
+  ``originals.checks.inspect``，不通过就删掉）、交字节来存（LINE、CC）、删除、取回字节（表格解析、导出打包）、成批取小图（带图的 Excel）。
 
 盘快满时（:data:`PHOTO_FULL`、:data:`FULL`）先停收库存卡与物料图片、再停收全部；先看空间再写，不留半截文件。
 
@@ -32,6 +32,7 @@ PREVIEW_VERSION = "1"  # 画法变了就加一，旧图自然不再用
 WORK_SLOTS = threading.BoundedSemaphore(int(os.environ.get("ORIGINALS_WORK_SLOTS", "3")))
 CHUNK = 1024 * 1024
 THUMB_VERSION = "1"  # 同上，小图的画法
+SMALL_LIMIT = 60  # 一次取几张小图（一张约 30 KB）
 # 盘用到百分之几：到 PHOTO_FULL 停收库存卡、物料图片（票据照收），到 FULL 全部停收。70% 由发版预检与每月恢复演练报出来
 PHOTO_FULL, FULL = 85, 95
 
@@ -139,6 +140,24 @@ def fetch(body):
     return 200, {"data": base64.b64encode(content).decode()}
 
 
+def small(body):
+    """成批取小图（带图的 Excel 用，一次至多 :data:`SMALL_LIMIT` 张）：``objects`` 是 ``[[对象名, sha256], …]``，按次序回 JPEG；
+    没有的、内容对不上的、不是图片的那一张回空，不连累别的。"""
+    wanted = body.get("objects")
+    if not isinstance(wanted, list) or len(wanted) > SMALL_LIMIT or not all(
+            isinstance(one, list) and len(one) == 2 and links.valid_object(one[0]) and isinstance(one[1], str) for one in wanted):
+        return 400, {"error": "invalid_request"}
+    return 200, {"data": [_small(name, sha256) for name, sha256 in wanted]}
+
+
+def _small(name, sha256):
+    try:
+        picture = thumb(name, sha256)
+    except checks.Rejected:
+        return None
+    return base64.b64encode(checks.sheet_picture(picture)).decode() if picture else None
+
+
 def put(body, may_delete=True):
     """生产手上已有字节的原件（LINE 收单、CC 对话交来的文件）：直接交来存（同一对象只写一次；已有且内容相同算存过），
     存完照上传后同一份检查核对，不通过就删掉。"""
@@ -166,7 +185,7 @@ def put(body, may_delete=True):
 
 
 ROUTES = {"/v1/originals/inspect": inspect, "/v1/originals/put": put, "/v1/originals/delete": delete,
-          "/v1/originals/fetch": fetch}
+          "/v1/originals/fetch": fetch, "/v1/originals/small": small}
 
 
 def route(path, body, may_delete=True):

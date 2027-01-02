@@ -113,6 +113,17 @@ def render_thumb(data):
         raise Rejected("preview_unsupported") from exc
 
 
+def sheet_picture(data):
+    """同上的小图，给 Excel 用的 JPEG：旧版 Excel 不一定显示 WebP。``data`` 是原件，或 :func:`render_thumb` 画好的那张。"""
+    from PIL import Image
+
+    small = data if preview_type(data[:12]) == "image/webp" else render_thumb(data)
+    output = io.BytesIO()
+    with Image.open(io.BytesIO(small)) as image:
+        image.convert("RGB").save(output, format="JPEG", quality=THUMB_QUALITY)
+    return output.getvalue()
+
+
 def preview_type(picture):
     if picture[:4] == b"RIFF" and picture[8:12] == b"WEBP":
         return "image/webp"
@@ -162,4 +173,4 @@ def render_page(kind, data, number):
     raise Rejected("preview_unsupported")
 
 
-__all__ = ["CODES", "OcrInputError", "Rejected", "filename_of", "inspect", "render_page", "render_thumb", "suffix_of"]
+__all__ = ["CODES", "OcrInputError", "Rejected", "filename_of", "inspect", "render_page", "render_thumb", "sheet_picture", "suffix_of"]

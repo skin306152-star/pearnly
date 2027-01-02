@@ -113,6 +113,30 @@ def thumb_url(ref):
     return oracle.thumb_url(found[1]) if found and found[0] == ORACLE else None
 
 
+SMALL_BATCH = 40  # 一次请求取几张（那边一次至多收 `server.SMALL_LIMIT` 张）
+
+
+def small(refs) -> dict:
+    """一批图片原件的小图 ``{引用: JPEG}``（放进 Excel 用）：甲骨文的成批取，谷歌存储的取回来缩。一张读不出的是 ``None``；存放处连不上
+    照原样抛。"""
+    from pearnly_core.originals import checks
+
+    out, kept = {}, []
+    for ref in dict.fromkeys(refs):
+        found = parse(ref)
+        if found and found[0] == ORACLE:
+            kept.append((ref, found[1]))
+        elif found:
+            try:
+                out[ref] = checks.sheet_picture(gcs.read(found[1]))
+            except checks.Rejected:
+                out[ref] = None
+    for start in range(0, len(kept), SMALL_BATCH):
+        part = kept[start:start + SMALL_BATCH]
+        out.update(zip([ref for ref, _stored in part], oracle.small([stored for _ref, stored in part])))
+    return out
+
+
 def render(ref, sha256, kind, page):
     """谷歌存储的原件：在 Cloud Run 上画一页预览，只传回图（``{"png": 字节}`` 或 ``{"code": 错误代码}``）。"""
     place, stored = parse(ref)
@@ -148,4 +172,4 @@ def delete(refs):
 
 
 __all__ = ["GCS", "LOCAL", "ORACLE", "begin_upload", "delete", "download_url", "finish_upload", "object_name", "parse",
-           "preview_url", "put", "read", "recognition_reference", "render", "thumb_url", "where"]
+           "preview_url", "put", "read", "recognition_reference", "render", "small", "thumb_url", "where"]

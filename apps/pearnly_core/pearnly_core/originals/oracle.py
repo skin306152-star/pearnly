@@ -131,6 +131,16 @@ def read(stored):
     return data
 
 
+def small(stored) -> list:
+    """一批原件的小图（JPEG，`originals.server.small`），次序同 ``stored``；那边没有的、不是图片的是 ``None``。"""
+    from pearnly_core.claude_ocr import client
+
+    found = client.internal("/v1/originals/small", {"objects": [list(one) for one in stored]}, timeout=(5, 60))["data"]
+    if len(found) != len(stored):
+        raise ValueError("small pictures do not match the request")
+    return [base64.b64decode(one) if one else None for one in found]
+
+
 def delete(names):
     """删掉甲骨文上这些原件与预览（删票后，后台任务）。"""
     from pearnly_core.claude_ocr import client
@@ -138,4 +148,4 @@ def delete(names):
     return client.internal("/v1/originals/delete", {"objects": list(names)})
 
 
-__all__ = ["delete", "download_url", "enabled", "inspect", "preview_url", "read", "thumb_url", "upload_target"]
+__all__ = ["delete", "download_url", "enabled", "inspect", "preview_url", "read", "small", "thumb_url", "upload_target"]
