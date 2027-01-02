@@ -108,6 +108,10 @@ $exeVer = ([string](Get-Item 'dist\CC-Setup.exe').VersionInfo.ProductVersion).Tr
 if ($exeVer -ne $ver) { throw "installer ProductVersion=$exeVer != version.py $ver" }
 
 
+# 瘦身后的包有没有去多了（缺库、缺必需文件）或又变大了：规则在 packaging\slim.py
+Invoke-Native $py64 packaging\slim.py dist\companion dist\CC-Setup.exe
+if ($LASTEXITCODE -ne 0) { throw 'package check failed (packaging\slim.py)' }
+
 $installer = Get-Item 'dist\CC-Setup.exe'
 $manifest = [ordered]@{
     version = $ver
