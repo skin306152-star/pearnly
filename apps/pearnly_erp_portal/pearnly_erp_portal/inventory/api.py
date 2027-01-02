@@ -329,9 +329,9 @@ def stock_export_line(row) -> list:
     return line
 
 
-# 导出弹窗里的几格：看法（按仓库 / 按物料）、仓库、物料、在库数量、包含图片
+# 导出弹窗里的几格：看法（按仓库 / 按物料）、仓库、物料、在库数量
 EXPORT_CHOICES = {"view": ("position", "product"), "warehouse": "text", "product": "text",
-                  "qty_op": ("=", "!=", ">", "<", ">=", "<="), "qty_value": "number", "pictures": "number"}
+                  "qty_op": ("=", "!=", ">", "<", ">=", "<="), "qty_value": "number"}
 
 
 def stock_export_rows(warehouse=None, q=None, include_zero=None, only_low=None, conditions=None,
@@ -362,7 +362,7 @@ def api_stock_export(**kwargs):
     from pearnly_erp_portal.inventory import stock_sheet
     from pearnly_erp_portal.masters import company_export
 
-    args = choices.chosen(_clean(kwargs), EXPORT_CHOICES)
+    args = choices.chosen(_clean(kwargs), {**EXPORT_CHOICES, "pictures": choices.NUMBER})  # 「包含图片」那一格
     pictures = args.pop("pictures", 0)
     if "qty_op" in args and "qty_value" not in args:  # 只有比较符没有数，出来的会是全部
         frappe.throw(_("Invalid value"))
