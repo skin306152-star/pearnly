@@ -537,9 +537,9 @@ class Session:
 
     def taken_over(self) -> bool:
         """收尾、收拾之前看一眼（D-252）：核对通过过、现在开着的却是别的公司 = 有人在用它，从此不碰。看不出的、CC 自己开错的照原来的收。"""
-        if not self.hands_off and self._was_ours():
-            try:
-                changed = self.pid is not None and self._open_book() == "other"
+        if not self.hands_off and self.attached:
+            try:   # 推迟核公司的（云端）还没核过，开着别的说不准是谁开的；停在选公司那几步的一定是人
+                changed = self.pid is not None and (self._choosing() if self.company_deferred else self._open_book() == "other")
             except Exception as error:  # noqa: BLE001 — Express 没了、读不到：不是有人在用
                 log.info("operator company not read before closing · %s", type(error).__name__)
                 changed = False
@@ -731,7 +731,7 @@ class Session:
             except Exception:  # noqa: BLE001 — 按不到就照下面整个退出
                 break
             self.sleep(1)
-        if self._main() is not None and not self.status_line():  # 没进公司（状态栏没有公司）才直接退出
+        if self._main() is not None and (stage == "work_date" or not self.status_line()):  # 没进公司（停在工作日期、或状态栏没有公司）才直接退出
             self.desk.act([{"do": "close_express"}], windows=False)
             self._wait(lambda: self._main() is None, 30)
         gone = self._main() is None

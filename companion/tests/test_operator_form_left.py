@@ -13,13 +13,13 @@ from test_operator_batch import RECIPE, make
 from companion.express_operator import contract as K
 from companion.express_operator import win32_desk
 from companion.express_operator.desk import Away, run
-from companion.express_operator.engine import Engine, NeedHuman
+from companion.express_operator.engine import Crash, Engine, NeedHuman
 from companion.express_operator.session import Session
 
 LIST_BUTTONS = ("ตกลง", "ยกเลิก", "ค้นหา", "เรียงใหม่ <Tab>")
 
 
-def _engine(draft, at=None, act="choose_company_by_hand", *, switching=True, background=True):
+def _engine(at=None, act="choose_company_by_hand", *, switching=True, background=True):
     """``at`` = 第几个键发出去之前人动手；回引擎与假 Express。"""
     sim = FakeExpress(RECIPE.data, background=background)
     engine = Engine(sim, RECIPE, FakeBook(sim), sleep=lambda _s: None)
@@ -37,7 +37,7 @@ def _engine(draft, at=None, act="choose_company_by_hand", *, switching=True, bac
 
 
 def _keys_in(draft):
-    engine, sim = _engine(draft)
+    engine, sim = _engine()
     assert engine.run(draft)["outcome"] == "saved"
     return sim.keys
 
@@ -50,7 +50,7 @@ def test_choosing_a_company_before_any_key_never_gets_a_key(index, background):
     assert total > 20
     after_form_opened = 0
     for at in range(1, total + 1):
-        engine, sim = _engine(draft, at, background=background)
+        engine, sim = _engine(at, background=background)
         rec = engine.run(draft)
         if not hasattr(sim, "saved_then"):   # 前台做法的键数不同：这一轮没动到手
             continue
@@ -62,9 +62,9 @@ def test_choosing_a_company_before_any_key_never_gets_a_key(index, background):
     assert after_form_opened > total * 0.8   # 余下的几个是开菜单那几下：单据窗口还没开，账套里不会有这张
 
 
-def test_closing_the_form_only_stops_that_document(tmp_path):
+def test_closing_the_form_only_stops_that_document():
     draft = samples()[0]
-    engine, sim = _engine(draft, _keys_in(draft) // 2, "close_form_by_hand")
+    engine, sim = _engine(_keys_in(draft) // 2, "close_form_by_hand")
     rec = engine.run(draft)
     assert (rec["outcome"], rec["reason"], rec.get("held"), rec.get("recheck")) == ("need_human", "interrupted", None, True)
     assert not engine.given_up and sim.dialogs == [] and sim.trap_saves == 0
@@ -72,9 +72,18 @@ def test_closing_the_form_only_stops_that_document(tmp_path):
     assert engine.run(samples()[1])["outcome"] == "saved"
 
 
-def test_keys_do_not_go_into_the_users_window(tmp_path):
+def test_an_express_that_is_gone_altogether_is_still_a_crash():
+    engine, sim = _engine()
+    engine.begin(samples()[0])
+    engine.held_form, sim.alive = 800, False
+    sim.do = lambda _a: (_ for _ in ()).throw(Away("gone"))
+    with pytest.raises(Crash):
+        engine.check_form()
+
+
+def test_keys_do_not_go_into_the_users_window():
     draft = samples()[0]
-    engine, sim = _engine(draft)
+    engine, sim = _engine()
     sim.can_activate, sim.covered = True, False
     count = [0]
 
@@ -88,10 +97,10 @@ def test_keys_do_not_go_into_the_users_window(tmp_path):
     assert (rec["outcome"], rec["reason"]) == ("need_human", "interrupted") and "another document window" in rec["detail"]
 
 
-def test_a_box_the_user_opened_while_cc_waited_is_not_answered(tmp_path):
+def test_a_box_the_user_opened_while_cc_waited_is_not_answered():
     """人点了关窗，Express 问要不要丢掉这张：CC 等他停手以后，接着的回车不能替他按「ตกลง」。"""
     draft = samples()[0]
-    engine, sim = _engine(draft)
+    engine, sim = _engine()
     paused = [False]
 
     def presence():
@@ -144,10 +153,33 @@ def test_the_company_list_counts_as_another_company_though_the_status_bar_still_
     session.attached, session.pid = True, 7
     assert session.taken_over() is other and session.hands_off is other
     if other:
-        session.hands_off, session.attached = False, True
+        session.hands_off, session.attached, session.company_deferred = False, True, True   # 云端推迟核公司的也认
+        assert session.taken_over()
+        session.hands_off, session.attached, session.company_deferred = False, True, False
         with pytest.raises(NeedHuman) as stop:
             session.still_here()
         assert stop.value.reason == "company_mismatch" and stop.value.hands_off
+
+
+@pytest.mark.parametrize("presses, stays", [(3, False), (99, True)])
+def test_a_slow_work_date_box_after_a_restart_is_not_taken_for_the_user_changing_company(tmp_path, presses, stays):
+    """CC 在工作日期那一步被结束、重开后收拾：框关得慢的接着收，一直进不去的直接退出，都不当成人在换公司留着（占着授权名额）。"""
+    r, sim, session, *_ = make(tmp_path, samples()[:1])
+    pressed, left, gave = [0], [], []
+    act = sim.act
+
+    def slow(actions, windows=True):
+        if actions[0] == {"do": "dialog_button", "text": "ตกลง"}:
+            pressed[0] += 1
+            return {"results": [{"ok": True}]}
+        return act(actions, windows)
+
+    session.desk = SimpleNamespace(act=slow, pid=7)
+    session.stage = lambda: "main" if pressed[0] >= presses else "work_date"
+    session.leave_unopened = lambda: left.append(1)
+    session.taken_over = lambda: gave.append(session.stage()) or False
+    r.recover_orphan()
+    assert bool(left) is stays and "work_date" not in gave and session.closed == (0 if stays else 1)
 
 
 # ── 桌面层：只问系统，不给 Express 发消息 ───────────────────────────────────────────────
