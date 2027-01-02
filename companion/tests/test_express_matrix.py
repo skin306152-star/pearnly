@@ -210,3 +210,43 @@ def test_the_multi_pc_cell_needs_two_machines_unique_numbers_and_a_verify(tmp_pa
     assert not res["cells"]["multi_pc|biga"]["pass"]
     m.record_multi_pc(reg, res, "t", [one, two], [])
     assert not res["cells"]["multi_pc|biga"]["pass"]
+
+
+def test_old_and_new_writes_are_redone_when_the_day_changes_between_them(tmp_path):
+    """D-279：旧、新两遍跨过换日（GitHub 机器按 UTC，泰国 07:00），建单日期差一天，原来判成「rows differ」。换了日子两份还原、两遍重写；
+    同一天的只写一遍；真差别照样看得出。"""
+    import datetime as dt
+
+    spec = importlib.util.spec_from_file_location("receipt_regression", ROOT / "scripts" / "express-receipt-shared-regression.py")
+    reg = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(reg)
+    pristine, old, new = (tmp_path / name for name in ("pristine", "old", "new"))
+    for folder in (pristine, old, new):
+        folder.mkdir()
+        (folder / "ARTRN").write_text("before\n")
+    first, second = dt.date(2026, 12, 31), dt.date(2027, 1, 1)
+
+    def run(days, mark=""):
+        clock, written = iter(days), []
+
+        def write(folder, extra=""):
+            day = next(clock)
+            written.append(day)
+            with open(folder / "ARTRN", "a") as out:
+                out.write(f"{day}{extra}\n")
+            return day
+
+        now = {"day": days[0]}
+
+        def today():
+            return written[-1] if written else now["day"]
+
+        reg.on_one_day(lambda: (write(old), write(new, mark)), pristine, (old, new), today=today)
+        return (old / "ARTRN").read_text(), (new / "ARTRN").read_text(), len(written)
+
+    a, b, writes = run([first, second, second, second])
+    assert (a, b, writes) == ("before\n2027-01-01\n", "before\n2027-01-01\n", 4)
+    for folder in (old, new):
+        (folder / "ARTRN").write_text("before\n")
+    a, b, writes = run([second, second], mark=" other")
+    assert writes == 2 and a != b

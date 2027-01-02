@@ -131,8 +131,8 @@ def check(args, book: Path, base: Path, reg, kind) -> dict:
     payload_file.write_text(json.dumps(payload, ensure_ascii=False, default=str), encoding="utf-8")
     problems = []
     reg.TABLES = tuple(kind.TABLES)   # 写集以外文件的摘要、索引比对都按本类型的表（不是收款的）
-    got_old = write(args, args.old, old, payload_file, runner="")
-    got_new = write(args, args.new, new, payload_file, runner=args.runner)
+    got_old, got_new = reg.on_one_day(lambda: (write(args, args.old, old, payload_file, runner=""),
+                                               write(args, args.new, new, payload_file, runner=args.runner)), pristine, (old, new))
     if not got_old["ok"] or not got_new["ok"]:
         return {"state": "fail", "why": f"old {got_old} new {got_new}"}
     if got_new.get("over_budget"):
