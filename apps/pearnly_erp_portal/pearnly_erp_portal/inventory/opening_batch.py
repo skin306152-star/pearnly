@@ -244,9 +244,15 @@ def _unit_positions(groups, context, history):
             row["status"] = status
 
 
-def _review(rows, context, catalog, *, current=False):
+BEAT_ROWS = 100
+
+
+def _review(rows, context, catalog, *, current=False, beat=None):
+    """``beat()``：每核 :data:`BEAT_ROWS` 行叫一次——后台提交时告诉页面还在核对，不因久没进度被当成进程没了。"""
     output, seen, numbers, groups, places = [], {}, {}, {}, []
     for number, source in enumerate(rows, 1):
+        if beat and number % BEAT_ROWS == 0:
+            beat()
         row = {key: source.get(key) for key in ("product", "product_code", "internal_code", "barcode", "unit", "warehouse", "qty",
                                                 "unit_cost", "serial_no", "secondary_no", "color")} if isinstance(source, dict) else {}
         row.update(row_number=source.get("row_number", number) if isinstance(source, dict) else number,
@@ -334,7 +340,8 @@ def _submit(*, warehouse, as_of_date, rows, note, review_token=None, legacy=Fals
     context = _context(warehouse, as_of_date)
     rows = _rows(rows)
     catalog = _catalog(rows)
-    preliminary = _review(rows, context, catalog)
+    beat = (lambda: progress(0)) if progress else None  # 核对阶段一行都还没放：只报活着
+    preliminary = _review(rows, context, catalog, beat=beat)
     if any(row["status"] == "error" for row in preliminary):
         if legacy:
             frappe.throw(next(row["error"] for row in preliminary if row["status"] == "error"))
@@ -343,7 +350,7 @@ def _submit(*, warehouse, as_of_date, rows, note, review_token=None, legacy=Fals
     stock.lock_products([row["product"] for row in preliminary])
     context = _context(context["warehouse"], as_of_date, current=True)
     current_catalog = _catalog(rows, names={row["product"] for row in preliminary})
-    reviewed = _review(rows, context, current_catalog, current=True)
+    reviewed = _review(rows, context, current_catalog, current=True, beat=beat)
     if any(row["status"] == "error" for row in reviewed):
         frappe.throw(_(STALE_REVIEW))
     if any(before["unit"] != after["unit"] for before, after in zip(preliminary, reviewed)):

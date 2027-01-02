@@ -15,11 +15,20 @@ class Batch(unittest.TestCase):
 
         self.frappe, self.batch = frappe, batch
         self.taken, self.written, self.numbers = set(), [], ["P-000101", "P-000102", "P-000103", "P-000104"]
-        database = types.SimpleNamespace(savepoint=lambda _name: None, rollback=lambda **_kw: self.written.clear(),
+        self.free, self.released = True, 0
+
+        class Lock:
+            acquire = lambda _self: self.free  # noqa: E731
+
+            def release(_self):
+                self.released += 1
+
+        database = types.SimpleNamespace(commit=lambda: None, savepoint=lambda _name: None, rollback=lambda **_kw: self.written.clear(),
                                          is_duplicate_entry=lambda error: "Duplicate" in str(error), is_unique_key_violation=lambda _error: False)
 
-        def prepare(_doctype, values, name, express_sync):
+        def prepare(_doctype, values, name, express_sync, as_user):
             self.assertFalse(express_sync)
+            self.as_user = as_user
             if values.get("unit") == "bad":
                 raise frappe.ValidationError("Invalid value")
             return {**values, "name": name}
@@ -28,7 +37,9 @@ class Batch(unittest.TestCase):
                       mock.patch.object(batch, "_system_codes", lambda count: self.numbers[:count]),
                       mock.patch.object(batch.bulk, "reserve", lambda _doctype, count: [f"PRD-{i}" for i in range(count)]),
                       mock.patch.object(batch.bulk, "prepare", prepare), mock.patch.object(batch.bulk, "write", self.written.extend),
-                      mock.patch.object(batch.frappe, "db", database), mock.patch.object(batch.frappe, "clear_messages", lambda: None)):
+                      mock.patch.object(batch.frappe, "db", database), mock.patch.object(batch.frappe, "clear_messages", lambda: None),
+                      mock.patch.object(batch.frappe, "local", types.SimpleNamespace(site="x")),
+                      mock.patch.object(batch.frappe, "cache", types.SimpleNamespace(lock=lambda *_a, **_kw: Lock()))):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -56,6 +67,14 @@ class Batch(unittest.TestCase):
         self.assertEqual(self.made({"product_name": "a", "image_url": "/files/a.jpg"}, {"product_name": "b", "barcode": "https://x.test/1"},
                                    {"product_name": "c", "unit": "bad"}, {"product_name": "d"}, {"product_name": "  "}, None), [3])
 
+    def test_one_import_at_a_time_looks_up_and_writes_and_the_lock_is_always_given_back(self):
+        self.assertEqual(self.made({"product_name": "a"}), [0])
+        with mock.patch.object(self.batch.bulk, "write", side_effect=RuntimeError("gone away")), self.assertRaises(RuntimeError):
+            self.made({"product_name": "a"})
+        self.assertEqual(self.released, 2)
+        self.free, self.written = False, []
+        self.assertEqual((self.made({"product_name": "a"}), self.written), ([], []))
+
     def test_too_few_codes_leave_the_rest_to_the_one_by_one_way(self):
         self.numbers = ["P-000101"]
         self.assertEqual(self.made({"product_name": "a"}, {"product_name": "b"}), [0])
@@ -74,14 +93,15 @@ class Batch(unittest.TestCase):
 class Import(unittest.TestCase):
     """`service.import_products`：哪些行成批、哪些逐件，先后与行号。"""
 
-    def run_import(self, rows, held=(), attempt=lambda function, *args: function(*args)):
+    def run_import(self, rows, held=(), attempt=lambda function, *args, **kw: function(*args, **kw)):
         import frappe
         from pearnly_core.transaction import conflicts
         from pearnly_erp_portal.products import batch, service
 
         log, sorts, steps = [], {"old": "CAT-1"}, []
 
-        def create(records, owner=None):
+        def create(records, owner=None, as_user=False):
+            self.assertTrue(as_user)  # 照导入的人自己的权限写：参考成本等高级别字段不因成批就写得进
             log.append(("batch", len(records)))
             return {index: {} for index, record in enumerate(records) if record.get("product_name") not in held}
 
@@ -95,7 +115,7 @@ class Import(unittest.TestCase):
 
         database = types.SimpleNamespace(commit=lambda: None, rollback=lambda: None)
         with mock.patch.object(service.guard, "require"), mock.patch.object(service, "read_import", return_value=(rows, [{"row": 9, "error": "x"}])), \
-                mock.patch.object(service.frappe, "clear_messages", lambda: None), mock.patch.object(service, "_batch_record", lambda row: row), mock.patch.object(batch, "create", create), \
+                mock.patch.object(service.frappe, "clear_messages", lambda: None), mock.patch.object(service, "_batch_record", lambda row, _sorts: row), mock.patch.object(batch, "create", create), \
                 mock.patch.object(batch, "CHUNK", 3), mock.patch.object(conflicts, "attempt", attempt), \
                 mock.patch.object(service, "create_product", one), \
                 mock.patch.object(service.categories, "find", sorts.get), mock.patch.object(service.categories, "ensure", ensure), \
@@ -112,11 +132,20 @@ class Import(unittest.TestCase):
     def test_a_part_that_keeps_running_into_others_goes_one_by_one_instead_of_stopping_the_sheet(self):
         import frappe
 
-        def busy(*_args):
+        def busy(*_args, **_kw):
             raise frappe.ValidationError("Please try again later")
 
         result, log, _steps = self.run_import([{"row": 2, "product_name": "a"}, {"row": 3, "product_name": "b"}], attempt=busy)
         self.assertEqual((log, result["created"]), ([("one", "a", None), ("one", "b", None)], 2))
+
+    def test_a_row_sent_back_keeps_the_name_of_its_category(self):
+        """逐件那条路按名称认分类：给它单号会新建一个名叫单号的分类。"""
+        from pearnly_erp_portal.products import service
+
+        _result, log, _steps = self.run_import([{"row": 2, "product_name": "a", "category": "old"}])
+        self.assertEqual(log, [("one", "a", "CAT-1")])
+        with mock.patch.object(service, "new_record", lambda **values: values):
+            self.assertEqual(service._batch_record({"product_name": "a", "category": "old"}, {"old": "CAT-1"})["category"], "CAT-1")
 
     def test_a_category_seen_for_the_first_time_is_made_with_its_row_after_the_rows_before_it(self):
         rows = [{"row": 2, "product_name": "a", "category": "old"}, {"row": 3, "product_name": "b"}, {"row": 4, "product_name": "c", "category": "new"},

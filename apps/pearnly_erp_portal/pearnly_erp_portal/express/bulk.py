@@ -178,23 +178,27 @@ def _take(count) -> int:
     return start
 
 
-def prepare(doctype, values, name, express_sync=True):
+def prepare(doctype, values, name, express_sync=True, as_user=False):
     """一行要新建的档 → 已走完 ``insert`` 写库前那一段的 Document（不写库）。``values`` 里的 ``units`` 是物料单位子表。
-    ``express_sync``：标成主档同步写的（主档同步用）；别的业务批量新建传 False。"""
+    ``express_sync``：标成主档同步写的（主档同步用）；别的业务批量新建传 False。
+    ``as_user``：照本人的权限（同不带 ``ignore_permissions`` 的 ``insert``）——核新建权限，没有高级别字段权限的把那几格丢回默认（如参考成本）。"""
     doc = frappe.get_doc({"doctype": doctype, **{key: value for key, value in values.items() if key != "units"}})
     for row in values.get("units") or []:
         doc.append("units", {"unit_name": row["unit_name"], "factor_to_base": float(row["factor"])})
     doc.flags.express_sync = express_sync
-    doc.flags.ignore_permissions = True
+    doc.flags.ignore_permissions = not as_user
     doc.flags.ignore_links = True
     doc.set("__islocal", True)
     doc._action = "save"
     doc._set_defaults()
     doc.set_user_and_timestamp()
     doc.set_docstatus()
+    if as_user:
+        doc.check_permission("create")
     doc.run_method("before_insert")
     doc.set_new_name(set_name=name)
     doc.set_parent_in_children()
+    doc.validate_higher_perm_levels()
     doc.flags.in_insert = True
     doc.run_before_save_methods()
     doc._validate()

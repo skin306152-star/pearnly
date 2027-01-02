@@ -10,12 +10,14 @@
 import unicodedata
 
 import frappe
+from redis.exceptions import LockError
 
 from pearnly_core.desk import scan_codes
 from pearnly_erp_portal.express import bulk
 from pearnly_erp_portal.products import codes, contracts, service
 
 CHUNK = 200
+LOCK_SECONDS = 60
 # 会拿来认商品的码：写进物料的这几格都要没人占
 CODE_FIELDS = ("code", "internal_code", "barcode", "qr_payload")
 
@@ -54,11 +56,12 @@ def _system_codes(number) -> list:
     return [code for code in made if fold(code) not in taken]
 
 
-def create(records, *, owner=None) -> dict:
+def create(records, *, owner=None, as_user=False) -> dict:
     """成批新建，回 ``{第几条: 物料行}``；没在里面的是这里没建的，调用方照原来逐件建。
 
     ``records``：``[{字段: 值} 或 None]``，已是要落库的字段（同逐件建交给 ``frappe.get_doc`` 的那份），``code`` 空着就领一个；
-    ``None`` 是调用方已经知道要逐件、又没有码的（有码的照样传，再由调用方不用结果：同一段里它的码别人不能抢先）。**会提交**（领编号要先提交），调用方手里的锁要自己重新拿；写完不提交。"""
+    ``None`` 是调用方已经知道要逐件、又没有码的（有码的照样传，再由调用方不用结果：同一段里它的码别人不能抢先）。**会提交**（领编号要先提交，写完也当场提交），调用方手里的锁要自己重新拿。
+    ``as_user``：照本人的权限写（物料导入）；盘点里就地建的权限由盘点那边判过，不带。"""
     plain, seen = {}, set()
     for index, record in enumerate(records):
         given = [str(record[field]) for field in CODE_FIELDS if record.get(field)] if record else []
@@ -70,6 +73,21 @@ def create(records, *, owner=None) -> dict:
             plain[index] = (record, forms)
     if not plain:
         return {}
+    lock = frappe.cache.lock(f"{frappe.local.site}:pearnly_products:batch", timeout=LOCK_SECONDS, blocking_timeout=LOCK_SECONDS)
+    if not lock.acquire():
+        return {}  # 等不到：照旧逐件
+    try:
+        frappe.db.commit()  # 别人刚写完的要看得到：查重从锁里的新事务开始
+        return _write(plain, seen, owner, as_user)
+    finally:
+        try:
+            lock.release()
+        except LockError:  # 做得太久、锁已自己到期
+            pass
+
+
+def _write(plain, seen, owner, as_user) -> dict:
+    """查码、领号、写库、提交：一次只有一份导入在做（条码没有唯一索引，同一张表传了两遍、两个后台同步走时会各建一件）。"""
     taken = held([record[field] for record, _forms in plain.values() for field in CODE_FIELDS if record.get(field)], owner)
     if taken - seen:
         return {}  # 库里认成一样、这里没认出来是哪一行：说不清就整段逐件
@@ -84,7 +102,7 @@ def create(records, *, owner=None) -> dict:
     docs = {}
     for (index, values), name in zip(ready, bulk.reserve(codes.PRODUCT, len(ready))):
         try:
-            docs[index] = bulk.prepare(codes.PRODUCT, values, name, express_sync=False)
+            docs[index] = bulk.prepare(codes.PRODUCT, values, name, express_sync=False, as_user=as_user)
         except Exception:  # noqa: BLE001 - 不合格的行交回逐件那条路，由它说原来那句话
             frappe.clear_messages()
     if not docs:
@@ -97,4 +115,5 @@ def create(records, *, owner=None) -> dict:
             raise
         frappe.db.rollback(save_point="erp_products_batch")
         return {}
+    frappe.db.commit()
     return docs

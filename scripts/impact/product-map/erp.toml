@@ -1412,7 +1412,7 @@ ends = ["desktop", "mobile"]
 kind = "page-action"
 anchor = "action:erp:pearnly-inventory:stock.opening.title"
 where = "pearnly-inventory 页头「stock.opening.title」"
-tests = ["flow:erp.stock-opening.scan"]
+tests = ["flow:erp.stock-opening.scan", "flow:erp.stock-opening.large"]
 
 [[row]]
 id = "erp.desk.pearnly-inventory.action.submit"
@@ -1433,7 +1433,7 @@ kind = "page-action"
 anchor = "action:erp:pearnly-products:product.action.import"
 where = "pearnly-products 页头「product.action.import」"
 cc = ["erp_stock_guide"]
-tests = ["flow:erp.products.import", "flow:erp.cc.guide.products-import"]
+tests = ["flow:erp.products.import", "flow:erp.cc.guide.products-import", "flow:erp.products.import-large"]
 
 [[row]]
 id = "erp.desk.pearnly-products.action.product.action.new"
