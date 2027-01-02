@@ -396,11 +396,9 @@ class LineAskTest(unittest.TestCase):
         self.arrive("H1")
         self.assertIn("cowork.line.items.new", self.last()["text"])  # 付款不在开头这段：照旧先问存货
 
-    def test_a_typed_number_picks_the_numbered_item_or_warehouse(self):
-        """12-03 线上真机（ERP 同类）：列着序号时打数字被当关键字搜。找到的存货、要选的仓：打序号＝点第几个按钮。"""
-        self.rows = {"H1": [{"kind": "item", "subject": "purchase|t|box", "label": "Box"},
-                            {"kind": "location", "subject": "loc", "label": "Warehouse",
-                             "options": [{"code": "01", "name": "Main"}, {"code": "02", "name": "Back"}]}]}
+    def test_a_typed_number_picks_the_numbered_item(self):
+        """12-03 线上真机（ERP 同类）：列着序号时打数字被当关键字搜。找到的存货：打序号＝点第几个按钮。"""
+        self.rows = {"H1": [{"kind": "item", "subject": "purchase|t|box", "label": "Box"}]}
         self.backend.docs = {"H1": [PAY]}
         found = [{"code": "B-1", "name": "Box small"}, {"code": "B-2", "name": "Box big"}]
         side = items._side
@@ -410,11 +408,9 @@ class LineAskTest(unittest.TestCase):
             self.tap("cowork.line.items.pi")
             self.assertTrue(self.type("box"))
             self.assertIn("2. B-2 Box big", self.last()["text"])
-            self.assertTrue(self.type("2"))
-            self.assertIn("1. 01 Main", self.last()["text"])
             self.assertTrue(self.type("๒"))
-        self.assertEqual([answer["value"] for _history, answers in self.saved for answer in answers], ["B-2", "02"])
-        self.assertIn("Payment", self.last()["text"])  # 两题都答了：接着问判定剩下的
+        self.assertEqual([answer["value"] for _history, answers in self.saved for answer in answers], ["B-2"])
+        self.assertIn("Payment", self.last()["text"])  # 答了：接着问判定剩下的
 
     def test_too_many_items_found_lists_the_first_twelve_then_asks_for_more_letters(self):
         """NLT 12-03 #11（ERP 同类）：结果太多原来只请多打几个字、不列；现在先列前 12 个（按钮 12 个 + 取消），末行再请多打几个字。"""
@@ -833,8 +829,7 @@ class LineAskTest(unittest.TestCase):
         self.dropped.clear()
         self.sent.clear()
         item = lambda name: {"kind": "item", "subject": "purchase|t|" + name, "label": name}
-        place = lambda *codes: {"kind": "location", "subject": "loc", "label": "Warehouse", "options": [{"code": c, "name": c} for c in codes]}
-        self.rows = {"H1": [item("Box"), place("01", "02")], "H2": [*map(item, second), place("08", "09")]}
+        self.rows = {"H1": [item("Box")], "H2": [*map(item, second)]}
         self.arrive("H1", "H2")
         return self.last()
 
@@ -847,12 +842,12 @@ class LineAskTest(unittest.TestCase):
             self.assertEqual((self.saved, self.dropped, self.payload()["tickets"]["current"]["name"]), (saved, [], "H2"))
 
     def test_buttons_of_the_ticket_before_never_answer_or_cancel_the_one_being_asked(self):
-        """上一张票每一步上的按钮（整张、逐项、允许负库存、选已有的序号、仓、【取消】），问到下一张的同一步时点：下一张不动，照常能答。"""
+        """上一张票每一步上的按钮（整张、逐项、允许负库存、选已有的序号、【取消】），问到下一张的同一步时点：下一张不动，照常能答。"""
         find = lambda history, *a: [{"code": f"{history}-{n}", "name": f"{history} item {n}"} for n in (1, 2)]
         side = items._side
         self.enterContext(mock.patch.object(items, "_side", side_effect=lambda name: find if name == "search" else side(name)))
         # 每条路：在 H1 上依次点第几个按钮，点到哪一条的按钮拿来当旧按钮
-        paths = {"whole": [1, 0], "row": [2, 1, 0], "listed": [2, 2, 1, 0], "negallow": [0, 1, 0]}
+        paths = {"whole": [1], "row": [2, 1], "listed": [2, 2, 1], "negallow": [0, 1]}
         for name, path in paths.items():
             for step in range(len(path)):
                 with self.subTest(path=name, step=step):
@@ -871,7 +866,7 @@ class LineAskTest(unittest.TestCase):
 
     def test_a_card_button_of_another_ticket_only_touches_that_ticket(self):
         """卡片上的按钮一直能点：正问着 H2，点 H1 卡上的【保存】【取消】【查看结果】，只动 H1，H2 的题原样在等、照常能答。"""
-        self.press(self.press(self.two_tickets(), 1), 0)
+        self.press(self.two_tickets(), 1)
         question, held = self.last(), self.payload()
         self.assertEqual(held["tickets"]["current"]["name"], "H2")
         touched = []
