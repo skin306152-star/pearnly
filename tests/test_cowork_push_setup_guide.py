@@ -99,6 +99,8 @@ class Mrerp(Base):
         STATE["menu_view"] = failed(1)
         self.assertEqual(push_setup.items("M", "MR1", "purchase"), {"known": False, "items": []})
         self.assertEqual(len(STATE["read"]), 1)
+        STATE["menu_view"] = {"known": True, "kinds": {}, "defaults": {"known": False, "observed_at": failed(1)["defaults"]["error_at"]}}   # 刚读过、读回来是空的
+        self.assertNotIn("reading", push_setup.items("M", "MR1", "purchase"))
         STATE["menu_view"] = failed(11)
         self.assertTrue(push_setup.items("M", "MR1", "purchase")["reading"])
 
