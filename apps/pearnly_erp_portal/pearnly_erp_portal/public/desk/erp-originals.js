@@ -233,7 +233,9 @@
 			const url = this.value;
 			if (url && this.$value) {
 				this.$value.find(".attached-file-link").addClass("pearnly-count-photo").empty()
-					.append(p.photo(url, this.photo_name, url === first.url ? first.thumb : ""));
+					.append(p.photo(url, this.photo_name, url === first.url ? first.thumb : ""))
+					// 点开在本页看大图：原生是另开页面，在 LINE 里是空白（D-303）
+					.off("click.photo").on("click.photo", event => { event.preventDefault(); void p.photo_view(url); });
 			}
 			return out;
 		};

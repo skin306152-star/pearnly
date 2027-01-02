@@ -63,7 +63,7 @@ const out={{filled:await fill(l,found.message.code,found.message.name,1,{js_valu
 const d=await open('pearnly-stock-in'); await d.set_value('reason',{js_value(params['tag'])}); const l=entryLines(d)[0]; const found=await frappe.db.get_value('ERP Product',{{product_name:{js_value(one)}}},['name','code']);
 const out={{filled:await fill(l,found.message.code,found.message.name,1,{js_value(params['wh'])})}}; await l.set_value('unit_cost',10); out.photo=await attach(l,'#c02020','THREE'); out.ok=await submit(d); out.msg=msg();
 const at=Date.now(); const old=(await call('pearnly_erp_portal.products.service.api_get_product',{{name:found.message.name}},'GET')).stock_card; out.moved=!!await until(async()=>(await call('pearnly_erp_portal.products.service.api_get_product',{{name:found.message.name}},'GET')).stock_card!==old||Date.now()-at>6000,8000); return out;"""},
-        {"name": "弹窗跟着变", "shot": True, "js": H + "const d=await openItem(); const f=d.fields_dict.stock_card; const out={width:await shown(f)}; out.now=color(f.$wrapper.find('.attached-file-link img')[0]); out.saved=await save(d); return out;"},
+        {"name": "弹窗跟着变", "shot": True, "js": H + "const d=await openItem(); const f=d.fields_dict.stock_card; const out={width:await shown(f)}; out.now=color(f.$wrapper.find('.attached-file-link img')[0]); const opened=[], real=window.open; window.open=(...a)=>{opened.push(a[0]);return null;}; f.$wrapper.find('.attached-file-link img')[0].click(); out.big=!!await until(()=>document.querySelector('.pswp--open .pswp__img')?.naturalWidth===1024,15000); await sleep(600); window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})); out.shut=!!await until(()=>!document.querySelector('.pswp--open'),5000); window.open=real; out.stays=!opened.length&&vis(d.$wrapper[0]); out.saved=await save(d); return out;"},
         {"name": "库存页二", "shot": True, "js": H + "return {cards: await inGrid()};"},
         {"name": "整页表格", "js": H + f"""
 frappe.set_route('pearnly-products','new'); const fg=await until(()=>window.__all.find(f=>f.fields_dict&&f.fields_dict.products&&$(f.wrapper).is(':visible')),25000); if(!fg) return {{error:'no full page'}}; await idle();
@@ -82,8 +82,8 @@ def judge(params, results, camera_code=None):
         {"case": "物料弹窗打开是那一张，清除后换成第二张、保存", "seen": [stock, change],
          "ok": stock.get("ok") is True and change.get("was") == "blue" and change.get("after") == 1024 and change.get("saved") is True},
         {"case": "库存页右格是第二张", "seen": one, "ok": one.get("cards") == ["green"]},
-        {"case": "入库单这一行附第三张、提交后，物料弹窗变成它；没换就保存不动它", "seen": [entry, dialog],
-         "ok": entry.get("ok") is True and dialog.get("now") == "red" and dialog.get("saved") is True},
+        {"case": "入库单这一行附第三张、提交后，物料弹窗变成它；点图在本页看大图；没换就保存不动它", "seen": [entry, dialog],
+         "ok": entry.get("ok") is True and dialog.get("now") == "red" and all(dialog.get(key) is True for key in ("big", "shut", "stays", "saved"))},
         {"case": "库存页也变成第三张", "seen": two, "ok": two.get("cards") == ["red"]},
         {"case": "整页一次建多件的表格也能传", "seen": page, "ok": page.get("value") is True and page.get("saved") is True},
     ]
