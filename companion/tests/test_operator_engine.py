@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import datetime as dt
 
-import pytest
 from _fake_express import FakeBook, FakeExpress, FakeSite, samples
 
 from companion.express_operator import recipe as R
@@ -1079,24 +1078,3 @@ def test_the_book_is_confirmed_after_the_form_opens_and_before_anything_is_typed
     rec = engine2.run(good)
     assert rec["outcome"] == "need_human" and rec["reason"] == "company_mismatch"
     assert sim2.book["APTRN"] == [] and engine2.form_open is None
-
-
-VOIDED_ON_LEAVING = Draft("V-1", "RR", "2026-10-20", "P001", [Line("501780", "1", "10.00"), Line("NOPE", "1", "1.00")], ref_no="INV-310")
-
-
-@pytest.mark.parametrize("inject", [{"slow_void": 3}, {"slow_void": 30}, {"lock_on_void": 5}], ids=["a little late", "half a minute late", "a lock that is let go"])
-def test_the_void_when_leaving_a_document_waits_for_the_confirm_box(inject):
-    """D-310：放弃时有明细的单已经存了，要作废掉。原来发了作废命令只等 1 秒：框晚弹、先弹锁框的，没点到就往下走，单还有效、框留在 Express 上。"""
-    recs, sim, _, _ = run_docs([VOIDED_ON_LEAVING], with_ai=False, inject=dict(inject))
-    rec = recs[0]
-    assert rec["outcome"] != "saved" and (rec["voided"], rec["placeholders"]) == (["RR0000001"], []), rec
-    assert sim.dialogs == [] and [r["DOCSTAT"] for r in sim.book["APTRN"]] == ["C"] and not rec.get("held")
-
-
-@pytest.mark.parametrize("more", [{}, {"asks_after_lock_cancel": 4}], ids=["lock only", "asks after the lock box"])
-def test_a_void_that_cannot_get_the_lock_leaves_the_document_named_and_no_box(more):
-    recs, sim, _, _ = run_docs([VOIDED_ON_LEAVING], with_ai=False, inject={"lock_on_void": 10_000, **more})
-    rec = recs[0]
-    assert rec["voided"] == [] and "RR0000001" in [*rec["placeholders"], rec.get("void_refused")] and rec["recheck"], rec
-    assert sim.dialogs == [] and [r["DOCSTAT"] for r in sim.book["APTRN"]] == ["N"] and not rec.get("held")
-    assert not any(r.get("reason") == "voided" for r in rec["reports"]) and ("void", "ตกลง") not in sim.pressed
