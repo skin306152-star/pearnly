@@ -743,7 +743,7 @@
 		// 版式与采购/销售的自由行同一套：**一条一段**（官方可折叠 Section Break）+ 官方控件，
 		// 段里的每一格与老表格那一列一一对应（物料、仓库、数量、单价、说明、单位），换个版式、不换口径；
 		// 段里按录入顺序一排一排排满（用户 01-02，原来按类分三栏、长短不一留空洞）：物料 | 内部编码 | 说明，再是仓库、数量、单位、单价，
-		// 最后是这一行的库存卡与删除；一行物料里不画线，线只在行与行之间。四种单、弹窗与整页都是这一份。
+		// 最后是这一行的库存卡与删除；一行物料里不画线，每行末尾收一条线（「添加明细」不算哪一行的，用户 01-02）。四种单、弹窗与整页都是这一份。
 		// 值仍按 `p.trade.clean()` 认的形状交回去；行里原来带的、界面上没有的键（编辑草稿时
 		// 的 `original_line` 这类）原样带回去 —— 老表格是整行对象，换成小表单别把字段丢了。
 		// 仓库按行（11-19，同 Express 原生 OU / JU / TK / PI 明细每行可选仓）：每行一格仓库，新行跟上一行，第一行用 `warehouse()`
@@ -865,10 +865,9 @@
 				if (line.form.get_value("product") !== product || line.manual) return;
 				await priced(line, () => line.form.set_value(price, result?.unit_cost ?? null));
 			}
-			// 段标题按当前顺序重排（删掉中间一条之后，后面的段号要接上）；线只画在两行之间。
+			// 段标题按当前顺序重排（删掉中间一条之后，后面的段号要接上）。
 			function relabel() {
 				lines.forEach((line, index) => {
-					line.wrapper.toggleClass("border-top pt-3 mt-3", index > 0);
 					line.section.head.contents().filter((_, node) => node.nodeType === Node.TEXT_NODE)
 						.first().replaceWith(document.createTextNode(`${t("trade.lines")} ${index + 1} `));
 				});
@@ -912,7 +911,7 @@
 			}
 			function add(values = {}, collapse_previous = true) {
 				if (collapse_previous) lines.forEach(line => line.section.collapse(true));
-				const wrapper = $("<div>").appendTo(host);
+				const wrapper = $("<div class='border-bottom pb-3 mb-3'>").appendTo(host);
 				const outer = p.layout(wrapper, [
 					{ fieldtype: "Section Break", label: `${t("trade.lines")} ${lines.length + 1}`, collapsible: 1 },
 					{ fieldtype: "HTML", fieldname: "fields" },
