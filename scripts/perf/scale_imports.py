@@ -275,7 +275,71 @@ def card(work, tag):
     return made["name"]
 
 
+@case("erp")
+def links(n, tag, meter, share=0):
+    """任务卡上已有 n 个附件时，再加一个链接、一份文件。"""
+    from pearnly_erp_portal.work import api as work
+
+    return crowded(work, card(work, tag), n, tag, meter)
+
+
+def crowded(work, name, n, tag, meter):
+    for at in range(n):
+        work.attach_link(name, f"https://example.test/{tag}/{at}", f"link {at}")
+    frappe.db.commit()
+    meter("link", work.attach_link, name, f"https://example.test/{tag}/last", "last")
+    sent(photo(1), f"{tag}.jpg")
+    shown = meter("file", work.attach, name)
+    frappe.db.commit()
+    return {"attachments": len(shown or [])}
+
+
+@case("erp")
+def entry_files(n, tag, meter, share=0):
+    """库存单附件（一张单最多 10 个）：挂 n 个、列出、删一个。"""
+    from pearnly_erp_portal.inventory import api
+
+    _company, places = erp_company()
+    product = frappe.get_all("ERP Product", filters={"is_active": 1, "express_company": ["in", ["", None]]}, pluck="name", limit_page_length=1)[0]
+    made = api.api_create_stock_entry(direction="in", warehouse=places[0].name, lines=[{"product": product, "qty": 1, "unit_cost": 1}], submit=0, posting_date=frappe.utils.nowdate())
+    name = made.get("name") or made.get("entry")
+    kept = [frappe.get_doc({"doctype": "File", "file_name": f"{tag}-{i}.jpg", "is_private": 1, "content": photo(1)}).insert(ignore_permissions=True).name
+            for i in range(n)]
+    frappe.db.commit()
+    meter("add", api.api_add_stock_entry_files, name, kept)
+    listed = meter("list", api.api_stock_entry_files, name)
+    left = meter("remove", api.api_remove_stock_entry_file, name, kept[0])
+    return {"listed": len(listed), "left": len(left)}
+
+
+@case("erp")
+def chat(n, tag, meter, share=0):
+    """对话里传一份 n 行的表：上传、预览、发出前移除（实验栈的假智能体，不调模型）。"""
+    from pearnly_core.assistant import api
+
+    erp_company()
+    session = api.create()
+    frappe.db.commit()
+    session = session.get("name") or session.get("session_id") or session.get("id")
+    sent(sheet(["code", "name", "qty"], ([f"{tag}-{i}", f"สินค้า {i}", i] for i in range(n))), f"{tag}.xlsx")
+    up = meter("upload", api.upload, session)
+    frappe.db.commit()
+    file = up["fileId"]
+    shown = meter("preview", api.preview, session, file)
+    meter("drop", api.drop_upload, session, file)
+    frappe.db.commit()
+    return {"preview": sorted(shown) if isinstance(shown, dict) else type(shown).__name__}
+
+
 # ---------------------------------------------------------------- Cowork
+
+
+@case("cowork")
+def cowork_links(n, tag, meter, share=0):
+    """Cowork 任务卡上已有 n 个附件时，再加一个链接、一份文件。"""
+    from pearnly_cowork.work import api as work
+
+    return crowded(work, cowork_card(work, tag), n, tag, meter)
 
 
 @case("cowork")

@@ -3063,6 +3063,7 @@ covers = [
 id = "cowork.stocktake.import-large"
 title = "Cowork 盘点上传大表：后台进、真实进度（01-02）"
 module = "scripts/flows/cowork_stocktake_import_large.py"
+product = "cowork"
 start = "/desk/pearnly-stocktake"
 user = "stocktake"
 datasets = ["new", "old"]
