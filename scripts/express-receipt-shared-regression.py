@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime as _dt
 import fnmatch
 import hashlib
 import json
@@ -255,8 +256,8 @@ def check(args, book: Path, base: Path) -> dict:
     problems = []
 
     problems += [f"checks: {text}" for text in compare_checks(args, new, variants(pristine, payload), base)]
-    got_old = write(args, args.old, old, payload_file, runner="")
-    got_new = write(args, args.new, new, payload_file, runner=args.runner)
+    got_old, got_new = on_one_day(lambda: (write(args, args.old, old, payload_file, runner=""),
+                                           write(args, args.new, new, payload_file, runner=args.runner)), pristine, (old, new))
     if not got_old["ok"] or not got_new["ok"]:
         return {"state": "fail", "why": f"old {got_old} new {got_new}"}
     calsta = got_new.get("calsta") or {}
@@ -289,6 +290,19 @@ def check(args, book: Path, base: Path) -> dict:
     return {"state": "fail" if problems else "ok", "why": "; ".join(problems[:8]), "docnum": got_new["docnum"],
             "invoice": payload["invoices"][0]["docnum"], "seeded": seeded,
             "calsta_cells": calsta.get("cells"), "calsta_unmarked": calsta.get("unmarked")}
+
+
+def on_one_day(pair, pristine: Path, folders, today=_dt.date.today):
+    """旧、新两遍必须写在同一天：建单 / 改单日期（CREDAT / CHGDAT）取机器当天，两遍之间过了零点就只差这一天，判成「rows differ」
+    （D-279：GitHub 机器按 UTC，泰国 07:00 换日）。跨了日子就把两份副本还原、两遍都重写；日期栏照旧逐字节比，不抹。"""
+    day = today()
+    got = pair()
+    if today() == day:
+        return got
+    for folder in folders:
+        shutil.rmtree(folder)
+        shutil.copytree(pristine, folder)
+    return pair()
 
 
 def write(args, companion, folder: Path, payload_file: Path, *, runner: str, break_readback=False) -> dict:
