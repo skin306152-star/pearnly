@@ -144,10 +144,12 @@ class LaneOff(Base):
                     self.assertEqual(self.log.getvalue().count("warning: test lane is off"), 1)
                     self.assertLiveOnly()
 
-    def test_same_token_as_live(self):
-        self.start({**TEST, "CLAUDE_OCR_TEST_TOKEN": LIVE["CLAUDE_OCR_TOKEN"]})
-        self.assertEqual(self.log.getvalue().count("warning: test lane is off"), 1)
-        self.assertLiveOnly()
+    def test_same_token_or_key_as_live(self):
+        for same in ({"CLAUDE_OCR_TEST_TOKEN": LIVE["CLAUDE_OCR_TOKEN"]}, {"ANTHROPIC_TEST_API_KEY": LIVE["ANTHROPIC_API_KEY"]}):
+            with self.subTest(*same):
+                self.start({**TEST, **same})
+                self.assertEqual(self.log.getvalue().count("warning: test lane is off"), 1)
+                self.assertLiveOnly()
 
 
 class Main(unittest.TestCase):

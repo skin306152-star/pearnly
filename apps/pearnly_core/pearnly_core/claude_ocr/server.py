@@ -2,7 +2,7 @@
 也可以只给存在这台上的原件地址（``original``：对象名 + sha256），由这里读文件、转正、渲染。
 只放行生产 IP（安全列表 + iptables）、HTTPS（自签证书，生产钉死指纹）、令牌校验。常驻、与 Anthropic 保持长连接。
 环境变量：CLAUDE_OCR_TOKEN、ANTHROPIC_API_KEY、CLAUDE_OCR_CERT / CLAUDE_OCR_KEY、CLAUDE_OCR_PORT（默认 8443）、ORIGINALS_ROOT。
-可选的测试通道：CLAUDE_OCR_TEST_TOKEN、ANTHROPIC_TEST_API_KEY 两个都配、且测试令牌与线上令牌不同才开；带测试令牌的识别用测试密钥，
+可选的测试通道：CLAUDE_OCR_TEST_TOKEN、ANTHROPIC_TEST_API_KEY 两个都配、且都与线上那份不同才开；带测试令牌的识别用测试密钥，
 花费与线上分开。配置不全就关着，线上照常。
 """
 import base64
@@ -182,7 +182,7 @@ def stored_pages(original, page_range=None):
 
 
 def open_test_lane(handler, connect):
-    """两个测试变量都配了、测试令牌又与线上不同，才开测试通道；否则关着并记一行原因（不带值），不影响线上。
+    """两个测试变量都配了、又都与线上那份不同，才开测试通道；否则关着并记一行原因（不带值），不影响线上。
     ``connect``：密钥 → Anthropic 客户端。"""
     handler.test_client, handler.test_token = None, ""
     token, key = (os.environ.get(name, "").strip() for name in ("CLAUDE_OCR_TEST_TOKEN", "ANTHROPIC_TEST_API_KEY"))
@@ -192,6 +192,8 @@ def open_test_lane(handler, connect):
         reason = "CLAUDE_OCR_TEST_TOKEN and ANTHROPIC_TEST_API_KEY must both be set"
     elif hmac.compare_digest(token.encode(), os.environ["CLAUDE_OCR_TOKEN"].strip().encode()):
         reason = "CLAUDE_OCR_TEST_TOKEN is the same as CLAUDE_OCR_TOKEN"
+    elif hmac.compare_digest(key.encode(), os.environ["ANTHROPIC_API_KEY"].strip().encode()):
+        reason = "ANTHROPIC_TEST_API_KEY is the same as ANTHROPIC_API_KEY"  # 开了也还是花线上的，日志却写 test
     else:
         handler.test_client, handler.test_token = connect(key), token
         return

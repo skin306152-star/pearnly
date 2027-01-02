@@ -4,7 +4,7 @@
 # 第一次（或带 --secrets）生成：自签证书（生产钉死指纹）、服务令牌；Anthropic 密钥取那台评测目录里用户给的那把。
 # 都只在那台的 /opt/pearnly-claude-ocr/secrets（600）；生产 runtime.env 要加的四行写到本机
 # ~/.config/pearnly-claude-ocr/runtime.env（600）；要手工并进生产 /opt/pearnly/secrets/runtime.env（先备份、先约时间，见 docs/development/production-capacity.md）。
-# 可选的测试通道：secrets/env 里手工加 CLAUDE_OCR_TEST_TOKEN（与线上令牌不同）与 ANTHROPIC_TEST_API_KEY，两个都有才开，带测试令牌的
+# 可选的测试通道：secrets/env 里手工加 CLAUDE_OCR_TEST_TOKEN 与 ANTHROPIC_TEST_API_KEY，两个都有、都与线上不同才开，带测试令牌的
 # 识别花测试密钥；加完重跑本脚本（重建容器才读到新变量）。平时重跑不动 secrets/env，--secrets 重写它时保留这两行；不写进生产那几行。
 # 入站：甲骨文安全列表 + iptables 只放行生产 107.155.65.74 与办公室 124.120.107.105（测试机测 Claude 路线）的 TCP 8443。
 # 用法：bash scripts/claude-ocr/deploy.sh [--secrets]
