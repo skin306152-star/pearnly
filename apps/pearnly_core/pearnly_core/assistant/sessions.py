@@ -644,7 +644,7 @@ def move(session_id, project, period=None, scope=None, ledger_id=None) -> dict:
     挂在「最近」的对话没有月份、范围（一并清空）。新对话开在哪家走 `create`，删公司时对话回「最近」走 `projects.release`，
     都不经这里。只是整理，不改最后活动时间、不动置顶。
     本对话账套（`ledger.kept`，A 线 11-12）：``ledger_id`` 给了（右栏下拉）就存它（要在新的可选里）；没给时用户选过的那本在新
-    月份 / 分店仍可选就保留，否则重算。产品没声明账套的不写这一列、不回不推 ``ledger``。"""
+    月份 / 分店仍可选就保留，系统自动摆上的照新月份重算（D-312）。产品没声明账套的不写这一列、不回不推 ``ledger``。"""
     row = owned(session_id)
     user = _user()
     wanted = str(project or "").strip()

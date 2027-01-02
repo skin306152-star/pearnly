@@ -4,7 +4,7 @@
 //
 //   读   GET ledgers(session_id) → {current, options, status?, text?}（status none：这家这个月没有账套，text 是服务端翻好的那句，
 //        右栏照它显示一行），按「公司|月份|分店」记；月份、分店改了（本页改的或推来的 move）重取
-//        ——服务端按新月份保留选过的那本或重算
+//        ——服务端按新月份保留人选过的那本，自动摆上的重算
 //   改   move(..., ledger)：先按本页显示，没收下就撤回
 //   推   服务端设了账套（右栏、CC 工具 pearnly_conversation_ledger）推 pearnly.project move 带 ledger：认得的就地换，
 //        认不出（新月份的可选项还没读）重取
@@ -123,8 +123,9 @@ export function ledgerLabel(entry: Pick<LedgerView, "current" | "options"> | nul
 }
 
 // ---------------------------------------------------------------- 新建页（还没有会话）
-/** 新建页读到的：key 是「公司|月份|分店|模式」（代录不出云端 Express 的账套，切模式要重取，12-22）；current 是此刻选中的（先是服务端的默认，用户改了就是改的那本）。 */
-type Draft = LedgerView & { key: string };
+/** 新建页读到的：key 是「公司|月份|分店|模式」（代录不出云端 Express 的账套，切模式要重取，12-22）；current 是此刻选中的（先是服务端的默认，用户改了就是改的那本）；
+ *  picked：是人点的，不是默认摆上的。 */
+type Draft = LedgerView & { key: string; picked?: boolean };
 export const useDraftLedger = create<{ draft: Draft | null }>(() => ({ draft: null }));
 let draftRun = "";
 const draftKeyOf = (filing: Filing) => `${keyOf(filing)}|${listMode()}`;
@@ -143,10 +144,11 @@ export function loadDraftLedger(filing: Filing): Promise<void> {
     .then((out) => {
       if (draftRun !== key) return;
       const options = out?.options ?? [];
-      // 同一家换了月份 / 分店：选着的那本仍可选就留着（同服务端 move 的 ledger.kept），否则用新的默认
+      // 同一家换了月份 / 分店：人点的那本仍可选就留着，默认摆上的照新月份的默认重来、没有默认就空着请人选（同服务端 move 的
+      // ledger.kept；D-312：原来默认摆上的也留着，被当成已选写了进去）
       const before = useDraftLedger.getState().draft;
-      const kept = before && before.key.split("|")[0] === filing.project && options.some((item) => item.id === before.current);
-      useDraftLedger.setState({ draft: { key, current: kept ? before.current : (out?.default ?? ""), options } });
+      const kept = before?.picked && before.key.split("|")[0] === filing.project && options.some((item) => item.id === before.current);
+      useDraftLedger.setState({ draft: { key, current: kept ? before.current : (out?.default ?? ""), options, ...(kept ? { picked: true } : {}) } });
     })
     .finally(() => {
       if (draftRun === key) draftRun = "";
@@ -157,7 +159,7 @@ export function loadDraftLedger(filing: Filing): Promise<void> {
 export function chooseDraftLedger(filing: Filing, ledger: string) {
   const draft = useDraftLedger.getState().draft;
   if (!draft || draft.key !== draftKeyOf(filing) || !draft.options.some((item) => item.id === ledger)) return;
-  useDraftLedger.setState({ draft: { ...draft, current: ledger } });
+  useDraftLedger.setState({ draft: { ...draft, current: ledger, picked: true } });
 }
 
 /** 建会话时交给服务端的那本：读的就是这个「公司|月份|分店」才给（换了还没重读完的不交旧的，服务端照函数算）。 */

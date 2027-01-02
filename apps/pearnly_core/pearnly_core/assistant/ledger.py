@@ -13,7 +13,8 @@
   没有默认就是未定（``needed``）；一本可选的都没有是「没有账套」（``none``，12-05：同「有候选没定」分开，写入侧报没有账套、
   卡上不出账套题）。老对话发话时（`projects.note`）补算一次。
 - :func:`offered`：新建页（还没有会话）按公司 + 月份 + 分店读默认与可选；选的随建会话交来，:func:`initial` 核对后存。
-- :func:`kept`：改月份 / 分店（`sessions.move`）时存什么：给了 ``wanted`` 就要在新的可选里；没给，存的那本仍可选就留，否则重算。
+- :func:`kept`：改月份 / 分店（`sessions.move`）时存什么：给了 ``wanted`` 就要在新的可选里；没给，人选的那本仍可选就留，系统按原来那个月
+  自动摆上的重算（D-312）。
 - :func:`choose`：页面（右栏下拉经 `sessions.move`）与 CC 工具 ``pearnly_conversation_ledger``（:func:`tool_choose`，只认用户在
   本对话最近一张提问卡上选的那本，同 `sessions.file_chosen`）共用；改了推 `pearnly.project` move（带 ``ledger``）。
 - :func:`note`：给 CC 的说明段（英文、只给模型），由 `projects.note` 接在产品公司说明后面；账套变了说明就变、哈希变、重带。
@@ -234,7 +235,10 @@ def offered(project, period, scope, user, mode="") -> dict:
 
 def kept(row, project, period, scope, wanted=None) -> str | None:
     """改月份 / 分店时存什么（`sessions.move`）：产品没声明回 None（不写这一列）。``wanted`` 给了要在新的可选里，不在按请求错误
-    拒绝；没给，存的那本仍在新的可选里就保留（用户选过的不被冲掉），否则按新默认。"""
+    拒绝；没给，人选的那本仍在新的可选里就保留（用户选过的不被冲掉），否则按新默认。
+
+    存的正是原来那个月的默认 = 系统自动摆的、没人点过（:func:`_by_default`）：照新月份的默认重来，新月份没有默认就是未定、请人选（D-312，01-02 真写：
+    先停在没有账套覆盖的月份，自动摆上剩下的那本，换到有覆盖的月份被当成已选，写进了没人选过的账套）。"""
     found = options_of(project, period, scope, row.get("user") or frappe.session.user, mode=mode_of(row))
     if found is None:
         # 产品没声明、对话在「最近」、provider 出错：这一列不动（出错不冲掉用户选过的）
@@ -247,7 +251,18 @@ def kept(row, project, period, scope, wanted=None) -> str | None:
         if not ledger:
             raise contracts.ContractError("invalid ledger")
         return ledger
-    return _offered_id(project, row.get(FIELD), ids) or found["default"]
+    stored = _offered_id(project, row.get(FIELD), ids)
+    return stored if stored and not _by_default(row, period, scope, stored) else found["default"]
+
+
+def _by_default(row, period, scope, stored) -> bool:
+    """这段对话存着的那本是不是按原来的月份 / 分店自动摆上的。会话上不记是谁摆的，看它是不是原来那个月的默认。月份、分店都没变，或原来的默认
+    取不到（provider 出错）时不算，照旧留着。"""
+    before = (row.get("period") or "", row.get("project_scope") or "")
+    if before == (period or "", scope or ""):
+        return False
+    found = options_of(row.get("project") or "", *before, row.get("user") or frappe.session.user, mode=mode_of(row))
+    return bool(found and found["default"]) and same(row.get("project") or "", found["default"], stored)
 
 
 def _row(session_id, user=None):

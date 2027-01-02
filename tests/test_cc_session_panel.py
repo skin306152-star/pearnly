@@ -419,6 +419,14 @@ assert.equal(draftLedgerOf(old), "c1|T7");
 resetLedgers();
 await loadDraftLedger(september);
 assert.deepEqual(shown(chip()), ["T.8"]);
+// 默认摆上的不带到别的月份（D-312）：9 月默认 T.8，没人点过，换到没有默认的 10 月就空着请人选；人点过同一本的才留着
+await loadDraftLedger(october);
+assert.deepEqual(shown(chip()), ["Account sets"]);
+assert.equal(draftLedgerOf(october), "");
+await loadDraftLedger(september);
+chooseDraftLedger(september, "c1|T8");
+await loadDraftLedger(october);
+assert.equal(draftLedgerOf(october), "c1|T8");
 // 这家没有本对话账套（ERP 不接 Express 的公司等）：不出胶囊，不交
 served = { "2026-09": { default: "", options: [] } };
 resetLedgers();

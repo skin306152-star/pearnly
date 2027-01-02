@@ -344,6 +344,24 @@ class LedgerTests(unittest.TestCase):
         self.assertNotIn("ledger", contracts.project_change("move", session="sesn_abc001", project="co_abc1"))
         self.assertEqual(contracts.project_change("move", session="sesn_abc001", project="", ledger=T8)["ledger"], "")
 
+    def test_a_ledger_the_month_put_there_by_itself_is_not_carried_into_another_month(self):
+        """D-312（01-02 真写）：先停在没有账套覆盖的月份，自动摆上剩下的那本；换到有覆盖的月份，那个月说不出用哪本、该请人选，
+        原来却沿用自动摆上的，写进了没人选过的账套。人点过的照旧留着。"""
+        defaults = {"2027-01": T9, "2026-10": "", "2026-09": T8}
+        options = [{"id": T8, "label": "T.8", "covers": True}, {"id": T9, "label": "T.9", "covers": True}]
+        self.provider.ledgers = lambda ref, period, scope, user, *mode: {"options": options, "default": defaults[period]}
+        with mock.patch.object(self.sessions, "owned", lambda sid, allow_archived=False: self.row):
+            for start, stored, to, want in (("2027-01", T9, "2026-10", ""),      # 自动摆上的：新月份没有默认 → 未定，请人选
+                                            ("2027-01", T9, "2026-09", T8),      # 自动摆上的：新月份有默认 → 用它
+                                            ("2027-01", T8, "2026-10", T8),      # 人点过的：仍可选就留着
+                                            ("2026-10", T9, "2026-09", T9),      # 那个月没有默认，存着的只会是人点的
+                                            ("2027-01", T9, "2027-01", T9)):     # 月份没变
+                with self.subTest(start=start, stored=stored, to=to):
+                    self.row.update(period=start, project_scope="", project_ledger=stored)
+                    self.assertEqual(self.sessions.move("sesn_abc001", "co_abc1", period=to, scope="")["ledger"], want)
+            self.row.update(period="2026-10", project_ledger="")
+            self.assertEqual(self.ledger.resolved(self.row)["status"], "needed")
+
     def test_the_page_reads_the_options_without_writing(self):
         self.row["project_ledger"] = ""
         self.row["engine_code"] = base.CLAUDE
