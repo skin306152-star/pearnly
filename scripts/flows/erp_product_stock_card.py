@@ -172,7 +172,9 @@ from pearnly_core.execution.errors import Deferred
 from pearnly_core.originals import registered
 D, E = item(" gone two"), item(" stays two")
 for _round in range(3): d = photo(); service.update_product(D, stock_card=d.file_url)
-e1 = photo(); service.update_product(E, stock_card=e1.file_url); d = photo(); service.update_product(D, stock_card=d.file_url); wait(lambda: D not in retention.over_limit())
+# E 换图时排的那趟后台清理不排：它晚跑，会赶在下面「断开」之前把多的清掉，那一趟就没有东西要重试（01-02 全套里碰上一次）
+queue, retention.queue = retention.queue, lambda product: None
+e1 = photo(); service.update_product(E, stock_card=e1.file_url); retention.queue = queue; d = photo(); service.update_product(D, stock_card=d.file_url); wait(lambda: D not in retention.over_limit())
 def down(*args, **kwargs): raise Deferred("oracle_unreachable", 10)
 real, registered.discard = registered.discard, down
 try: cards.merged(D, E); told = ""
