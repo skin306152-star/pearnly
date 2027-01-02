@@ -2378,9 +2378,14 @@ class Engine:
             self.act([{"do": "wait", "ms": 0}])
             return bool(self._dialogs())
 
-        self.act([{"do": "command", "cmd": self.recipe.commands["void"]}, {"do": "wait", "ms": 300}], guard=same)
-        self._asked_void = docnum
+        def sending() -> None:
+            same()
+            self._asked_void = docnum   # 先记下再发：下面这一句等满也会抛（01-02 真机）
+
+        silent = False
         try:
+            # 锁框弹着时读窗口会超时，``act`` 在这一句里就等锁、等满就抛：也要走到下面收框（01-02 真机：漏在外面，框留在 Express 上）
+            self.act([{"do": "command", "cmd": self.recipe.commands["void"]}, {"do": "wait", "ms": 300}], guard=sending)
             self._wait_for(asked, ANSWER_S)
             if self._wait_blocked():   # 等过锁：放开以后确认框才弹
                 self._wait_for(asked, ANSWER_S)
@@ -2390,6 +2395,9 @@ class Engine:
                 self._wait_blocked()   # 确认后写表时也会等别人的锁
         except (Blocked, ExpressHung) as stuck:
             self._event("void_waited", docnum=docnum, error=str(stuck)[:200])
+            silent = isinstance(stuck, ExpressHung) and not self._dialogs()
+        if silent:
+            raise Unexpected("Express did not answer the void")   # 一个框都没弹、也没应答：过后还可能弹，不当收干净
         if self._dialogs() and not self._leave_find():
             raise Unexpected("the void left a box open")
         self._asked_void = ""
@@ -2507,6 +2515,7 @@ class Engine:
             raise   # Express 没了 / 服务器断了：不点，交给批次等恢复
         except Exception as error:  # noqa: BLE001 — 没作废成：那张原样留着，照旧停下带单号交人
             problem = self._not_voided(docnum, error)
+            waiting = waiting or isinstance(error, ExpressHung) and not self._dialogs()   # 发作废那一句里就等满、没见到框
             clean = self._leave_find()
             clean = self.form_lost or not self._persons_document() and clean and not waiting
             self.rec["held"] = not clean   # 停止时没有回值，批次从这里知道 Express 要留给人
@@ -2544,9 +2553,12 @@ class Engine:
             return True
         settling, self._settling = self._settling, True
         seen: set = set()
+        answer_by = self.clock() + ANSWER_S   # 重试锁时 Express 时而不应答，钮没点下去：到这一刻之前再点（01-02 真机）
         late = 0.0   # 点掉过锁框：到这一刻之前再弹出来的作废确认框 / 锁框也是自己那条命令的
         try:
-            for _ in range(6):
+            tries = 6
+            while tries > 0:
+                tries -= 1
                 self.act([{"do": "wait", "ms": 300}])
                 boxes = self._dialogs()
                 while not boxes and self.clock() < late and self._persons_document():
@@ -2566,6 +2578,10 @@ class Engine:
                         late = late or (self.clock() + ANSWER_S if locked else 0.0)
                         break
                     except Unexpected as refused:
+                        if "not responding" in str(refused) and self.clock() < answer_by:
+                            tries += 1
+                            self.act([{"do": "wait", "ms": SLOW_STEP_MS}])
+                            break
                         if not str(refused).startswith("refused"):
                             raise
                 else:
