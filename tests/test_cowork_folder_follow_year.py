@@ -943,6 +943,26 @@ class ChosenBookAwayTests(Base):
         catalog(T9)
         self.assertEqual(current_book.pick("WS1", f"tax:{TAX}", "2025-06-30", books(), current_book.listed_of(books()))[0].get("away"), _key(T8))
 
+    def test_a_period_of_several_years_remembers_each_year(self):
+        """D-332（01-02 接 MR.ERP 真写）：本年期间一段 2023 到 2026。选过的记在期间起始日名下，2026 年的票认不出，那本不见了不问就写进剩下的。"""
+        def book(key, start="2023-01-01"): return {"key": key, "connection": "C1", "branch": "", "period_start": start, "period_end": "2026-12-31", "next_end": None}
+        mine, other, later, who = book("6:1"), book("7:1"), book("8:1", "2025-01-01"), "mrerp:C1:TEST"
+        both, name = [mine, other], f"current_book_year|{who}||C1|"
+        self.assertIn(name + "2026-01-01", current_book.answer("WS1", who, "2026-03-05", both, "6:1", current_book.listed_of(both), both)["years"])
+        for stored in ({name + "2026-01-01": "|6:1"}, {name + "2023-01-01": "|6:1"}, {name + "2025-01-01": "|6:1", name + "2023-01-01": "|7:1"}):
+            with mock.patch.object(current_book, "policy", lambda workspace, stored=stored: stored):
+                pick = lambda *books: current_book.pick("WS1", who, "2026-03-05", books, current_book.listed_of(books))
+                self.assertTrue(pick(mine)[0].get("recalled"))
+                for left in (other, later):
+                    self.assertEqual(pick(left)[0].get("away"), "6:1")
+                answered = current_book.answer("WS1", who, "2026-03-05", [other], "7:1", current_book.listed_of([other]))
+                self.assertEqual((answered["key"], answered["stored"]), (name + "2026-01-01", "|7:1"))   # 改选只记这一年
+        with mock.patch.object(current_book, "policy", lambda workspace: {name + "2023-01-01": "|6:1", name + "2026-01-01": "|7:1"}):
+            self.assertTrue(current_book.pick("WS1", who, "2026-03-05", [other], {"7:1"})[0].get("recalled"))
+        # 这条连接上只记过 2023 年的，今年的是在别的连接上改选的：听今年的
+        with mock.patch.object(current_book, "policy", lambda workspace: {name + "2023-01-01": "|6:1", f"current_book_year|{who}||C2|2026-01-01": "|7:1"}):
+            self.assertEqual(current_book.chosen_for("WS1", who, "2026-03-05", both, {"6:1", "7:1"}), ("2026-01-01", "7:1", False))
+
     def test_a_choice_without_a_branch_still_counts_on_days_the_branchs_own_one_does_not_cover(self):
         stored = {f"current_book_year|tax:{TAX}||C1|2025-04-01": "|t8", f"current_book_year|tax:{TAX}|00000|C1|2025-01-01": "|t9"}
         years = lambda day: sorted(book for _start, book in policy_rules.current_book_years(stored, f"tax:{TAX}", "00000", "C1", day))

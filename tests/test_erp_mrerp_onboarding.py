@@ -385,7 +385,7 @@ class CompanyIdentityTests(unittest.TestCase):
             book = next((item for item in found if item["key"] == choices.chosen(company, choices.ACCOUNT_SET, subject)), None)
             return subject, book, book is None and len(found) > 1
 
-        target.remembered, target.usual = remembered, lambda company, day, key: False
+        target.remembered, target.usual = remembered, lambda company, day, book: False
         target.away_key = lambda company, day, found, listed: ""
         express_pkg.contracts, express_pkg.choices, express_pkg.conversation, express_pkg.target = (
             contracts, choices, conversation, target)

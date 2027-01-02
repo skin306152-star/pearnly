@@ -143,6 +143,27 @@ def next_year(start: str) -> str:
     return f"{int(start[:4]) + 1}{start[4:]}"
 
 
+def year_of(book: Mapping[str, Any], day: str) -> str:
+    """单据日期 ``day`` 记在账套 ``book`` 的哪个年度（起始日）：本年期间一段只有一年的就是期间起始日；一段跨几年的（MR.ERP 有 2023 到 2026 一段的，
+    01-02 真写）是 ``day`` 所在的那一年，否则第二年起的单认不出自己那一年用的是哪本。不在本年期间里的照旧是期间起始日。"""
+    start, end, day = (str(value or "")[:10] for value in (book.get("period_start"), book.get("period_end"), day))
+    if not start or not end or not next_year(start) <= day <= end:
+        return start
+    year = f"{day[:4]}{start[4:]}"
+    return year if year <= day else f"{int(day[:4]) - 1}{start[4:]}"
+
+
+def carried(chosen: Any, day: str, book: Mapping[str, Any]) -> list:
+    """``chosen``（见 :func:`years_around`）交给 :func:`chosen_for` 之前：``book`` 本年期间一段跨几年、``day`` 这一年还没记过的，接着用之前
+    最近那一年记的（新一年的第一张单、以前只记在期间起始日名下的；不看是不是早于 ``book`` 的起始日：不见了的那本可能起得更早）。只有一年的、这一年记过的原样回。"""
+    chosen, year = list(chosen or ()), year_of(book, day)
+    if year == str(book.get("period_start") or "")[:10] or years_around(chosen, day)[0]:
+        return chosen
+    earlier = [(at if len(at) == 10 else f"{at[:4]}-01-01", key) for at, key in chosen if len(at) >= 4]
+    last = max((at for at, _key in earlier if at < year), default="")
+    return chosen + [(year, key) for at, key in earlier if at == last]
+
+
 def years_around(chosen: Any, day: str) -> tuple:
     """各年度选过的账套（``chosen``：``[(年度起始日或年份, 账套键)]``）里，这一天所在年度的与上一年度的 ``((年度, 键) 或 None, 同前)``；
     几条都管着的取起始最晚的。"""
@@ -196,4 +217,4 @@ def conflict(adapter: object, account: Mapping[str, Any] | None, *, fields: Mapp
 
 
 __all__ = ["CONFLICT_MESSAGES", "CURRENT", "NEXT", "PERIOD_MISMATCH", "chosen_for", "conflict", "fiscal_part", "for_day",
-           "listed_keys", "next_year", "printed_branch", "years_around"]
+           "carried", "listed_keys", "next_year", "printed_branch", "year_of", "years_around"]

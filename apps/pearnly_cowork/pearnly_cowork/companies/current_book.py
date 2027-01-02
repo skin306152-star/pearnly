@@ -182,7 +182,7 @@ def _part(item, day) -> str:
 def year_key(company_identity, day, books, chosen) -> str:
     """记「单据日期 ``day`` 所在年度选的是 ``chosen``」的键：本年段是这份本年的起始日，次年段是它的下一年。认不出回空串。"""
     item = next((item for item in books if _key(item) == chosen), None) or {}
-    part, start = _part(item, day), str(item.get("period_start") or "")[:10]
+    part, start = _part(item, day), account_match.year_of(item, day)   # 一段跨几年的（MR.ERP）记在单据所在那一年名下
     if not part:
         return ""
     return policy_rules.current_book_year_key(company_identity, _branch_of(books), item.get("connection"),
@@ -199,6 +199,8 @@ def chosen_for(workspace, company_identity, day, books, listed) -> tuple:
     # 先看这条连接上选的，没有再看别的连接上的（选的人用不了这条连接时只记得到他那边）；这一年的都没有，才看上一年的
     found = [policy_rules.current_book_years(stored, company_identity, _branch_of(books), connection, day)
              for connection in (books[0].get("connection"), None)]
+    if not any(account_match.years_around(years, day)[0] for years in found):
+        found = [account_match.carried(years, day, books[0]) for years in found]   # 一段跨几年的，哪条连接都没记过这一年的才接着用之前的
     around = [account_match.years_around(years, day) for years in found]
     for years in [years for years, (own, _before) in zip(found, around) if own] + [
             years for years, (_own, before) in zip(found, around) if following and before]:

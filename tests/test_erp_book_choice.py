@@ -286,6 +286,32 @@ class BookChoice(unittest.TestCase):
                 found = catalog.pick("CO-1", "2026-03-05")
             self.assertEqual(((found["book"] or {}).get("key"), found["reason"]), want)
 
+    def test_a_period_of_several_years_remembers_each_year(self):
+        """D-332（01-02 接 MR.ERP 真写）：本年期间一段 2023 到 2026。写成的记在 2023 名下，2026 年的单认不出自己一直写的是哪本，那本不见了不问就写进剩下的。"""
+        from pearnly_erp_portal.mrerp import catalog
+        def row(key, start="2023-01-01", end="2026-12-31"): return {"key": key, "label": key, "period_start": start, "period_end": end, "next_end": None}
+        def pick(day, *books):
+            with patch.object(catalog, "books_of", return_value=list(books)):
+                return catalog.pick("CO-1", day)
+        mine, other, later = row("M1"), row("M2"), row("M3", "2025-01-01")
+        self.enterContext(patch.object(target, "of_ledger", return_value=True))
+        target.wrote("CO-1", "M1", "2025-12-20", mine)
+        self.assertEqual(self.memory, {("CO-1", choices.WRITTEN_BOOK, "year:2025-01-01"): "M1"})
+        self.assertTrue(pick("2026-01-05", mine)["usual"])
+        for left in (other, later):   # 新一年的第一张单也认得出；剩下那本从哪一天起不要紧
+            self.assertEqual((pick("2026-01-05", left)["book"], pick("2026-01-05", left)["asks"]), (None, contracts.BOOK_GONE))
+            self.assertEqual(pick("2026-01-05", left)["subject"], "year:2026-01-01")
+        for kind in (choices.WRITTEN_BOOK, choices.ACCOUNT_SET):   # 以前记在期间起始日名下的，接着认
+            self.memory.clear()
+            self.memory[("CO-1", kind, "year:2023-01-01")] = "M1"
+            self.assertEqual(pick("2026-03-05", mine)["book"]["key"], "M1")
+            self.assertEqual([pick("2026-03-05", left)["book"] for left in (other, later)], [None, None])
+        self.assertEqual(pick("2026-03-05", mine, other)["book"]["key"], "M1")   # 选过的不多问一次
+        choices.remember("CO-1", choices.ACCOUNT_SET, "year:2026-01-01", "M2")      # 人选了剩下那本
+        self.assertEqual(pick("2026-03-05", other)["book"]["key"], "M2")
+        self.assertEqual(pick("2026-03-05", mine, other)["book"]["key"], "M2")
+        self.assertEqual(pick("2025-03-05", mine, other)["book"]["key"], "M1")   # 只改这一年
+
     def test_one_book_per_year_is_not_asked(self):
         self.books = [LAST_YEAR, SAME_A]                                  # 68 一本、69 一本
         self.assertIsNone(book_choice.question("CO-1", "2026-12-18"))

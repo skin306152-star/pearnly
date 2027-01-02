@@ -27,9 +27,9 @@ from pearnly_erp_portal.express import choices, contracts, conversation
 
 
 def year_subject(day, book) -> str:
-    """「这个会计年度」的记法：账套本年期间的起始日（同一份账套整年同一个键）；没报期间按单据日期的年份。"""
-    start = str(book.get("period_start") or "")[:10]
-    return f"year:{start or str(day)[:4]}"
+    """「这个会计年度」的记法：账套本年期间的起始日（同一份账套整年同一个键；一段跨几年的按单据所在那一年，`account_match.year_of`）；
+    没报期间按单据日期的年份。"""
+    return f"year:{account_match.year_of(book, str(day)[:10]) or str(day)[:4]}"
 
 
 def option_name(book) -> str:
@@ -70,12 +70,12 @@ def remembered(company, day, found, listed) -> tuple:
     day, here = str(day)[:10], {item["key"]: item for item in found}
     following = not str(found[0].get("period_start") or "")[:10] <= day <= (str(found[0].get("period_end") or "")[:10] or "9999")
     subject = year_subject(day, found[0])
-    year, key, away = account_match.chosen_for(choices.years_chosen(company), day, here, listed, following)
+    year, key, away = account_match.chosen_for(account_match.carried(choices.years_chosen(company), day, found[0]), day, here, listed, following)
     if year:
         return "year:" + year, here.get(key), AWAY if away else ""
     book = here.get(choices.chosen(company, choices.ACCOUNT_SET, subject))
     if book is None and len(found) == 1:
-        year, _key, away = account_match.chosen_for(choices.years_written(company), day, here, listed, following)
+        year, _key, away = account_match.chosen_for(account_match.carried(choices.years_written(company), day, found[0]), day, here, listed, following)
         if away:
             return "year:" + year, None, AWAY
     return subject, book, UNCHOSEN if book is None and len(found) > 1 else ""
@@ -86,7 +86,8 @@ def away_key(company, day, found, listed) -> str:
     Express 与 MR.ERP 同一条。"""
     day = str(day)[:10]
     following = not found or not str(found[0].get("period_start") or "")[:10] <= day <= (str(found[0].get("period_end") or "")[:10] or "9999")
-    _year, key, away = account_match.chosen_for(choices.years_chosen(company), day, {item["key"] for item in found}, listed, following)
+    chosen = account_match.carried(choices.years_chosen(company), day, found[0]) if found else choices.years_chosen(company)
+    _year, key, away = account_match.chosen_for(chosen, day, {item["key"] for item in found}, listed, following)
     return key if away else ""
 
 
@@ -119,10 +120,11 @@ def wrote(company, key, day, book=None) -> None:
         choices.remember(company, choices.WRITTEN_BOOK, subject, key, option_name(found))
 
 
-def usual(company, day, key) -> bool:
-    """没选过账套的，``key`` 就是这家这一天所在年度一直写的那本（:func:`wrote`）：停着等它的单，它回来了照写（`choices.returned`）。"""
-    own = account_match.years_around(choices.years_written(company), str(day)[:10])[0]
-    return bool(own) and own[1] == key
+def usual(company, day, book) -> bool:
+    """没选过账套的，``book`` 就是这家这一天所在年度一直写的那本（:func:`wrote`）：停着等它的单，它回来了照写（`choices.returned`）。"""
+    day = str(day)[:10]
+    own = account_match.years_around(account_match.carried(choices.years_written(company), day, book), day)[0]
+    return bool(own) and own[1] == book["key"]
 
 
 def hold_of(picked) -> str:
@@ -160,7 +162,7 @@ def pick(company_row, day, wanted=None) -> dict:
         before = account_match.years_around(choices.years_chosen(company_row["name"]), str(day)[:10])[1]
         return {"book": found[0], "reason": "" if found[0]["writers"] else contracts.NO_WRITER, "options": [],
                 "last_year": bool(before) and before[1] == found[0]["key"],   # 上一年度选过的就是它（`choices.returned`）
-                "usual": usual(company_row["name"], day, found[0]["key"])}
+                "usual": usual(company_row["name"], day, found[0])}
     return {"book": book, "reason": "" if book["writers"] else contracts.NO_WRITER, "options": [], "recalled": True}
 
 
