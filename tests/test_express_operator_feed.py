@@ -20,6 +20,7 @@ import json
 import sys
 import types
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -567,7 +568,12 @@ class ProjectionTests(unittest.TestCase):
                                           if e["type"] == "agent.message")["content"][0]["text"]
         docs = [_doc(1, "saved", docnum="HP0000090"), _doc(2, "saved", docnum="HP0000091"),
                 _doc(3, "not_done", REASONS["human"]), _doc(4, "not_done", REASONS["product"]), _doc(5, "skipped")]
-        self.assertEqual(said("attention", docs), "已录入：HP0000090, HP0000091 · 未完成 2 张：Express 中没有此对方, 需要处理")
+        self.assertEqual(said("attention", docs), "已录入：HP0000090, HP0000091 · 未完成 2 张：Express 中没有此对方, words:" + REASONS["product"][:20])
+        # 产品那一套的码照产品给的说（D-253，原来一律「需要处理」）：报告、收尾同一句；产品也说不出的才是「需要处理」
+        rows = self.feed.report_rows(_task("attention", [_doc(1, "not_done", REASONS["product"])]), self.feed._)
+        self.assertEqual(rows[1][5], "words:" + REASONS["product"][:20])
+        with mock.patch.object(self.feed.products, "reason_text", lambda raw: ""):
+            self.assertEqual(said("attention", docs), "已录入：HP0000090, HP0000091 · 未完成 2 张：Express 中没有此对方, 需要处理")
         self.assertEqual(said("finished", [_doc(1, "saved", docnum="RR0000012")]), "已录入：RR0000012")  # 账本上的号原样，不写死前缀
         self.assertEqual(said("stopped", [_doc(1, "saved", docnum="HP0000090"), _doc(2, "skipped", REASONS["stopped"])]),
                          "已停止 · 已录入：HP0000090")

@@ -600,7 +600,7 @@ def end_text(docs, status, translate) -> str:
     if failed:
         reasons: dict = {}  # 同一个原因说一次，后面列账本里留下的单号
         for row in failed:
-            numbers = reasons.setdefault(_reason_text(reason_code(_get(row, "reason")) or "unknown", translate), [])
+            numbers = reasons.setdefault(_row_reason(_get(row, "reason"), translate), [])
             numbers += [left_behind(row)] if left_behind(row) else []
         said = [" ".join(part for part in (reason, ", ".join(numbers)) if part) for reason, numbers in reasons.items()]
         parts.append(translate("operator.end.not_done").format(len(failed), ", ".join(said)))
@@ -632,7 +632,7 @@ def outcomes(session_id, doc_ids) -> dict:
         elif result_unknown(row):
             out[row.doc_id] = {"status": "unconfirmed", "reason_text": " · ".join(part for part in (products.reason_text(row.reason), wrote_elsewhere(row)) if part)}
         else:
-            text = " ".join(part for part in (_reason_text(reason_code(row.reason) or "unknown", _), left_behind(row)) if part)
+            text = " ".join(part for part in (_row_reason(row.reason, _), left_behind(row)) if part)
             out[row.doc_id] = {"status": "failed", "reason_text": text}
     return out
 
@@ -860,9 +860,18 @@ def _reason_text(code, translate) -> str:
     return translate("operator.report.reason.unknown")
 
 
+def _row_reason(raw, translate, code="") -> str:
+    """单据行上记的停下原因 → 一句话。代录自己的码用代录的词；别的（产品准备、写账那一套的码）以前一律说「需要处理」，看不到具体原因
+    （D-253），照产品给的说，同待答卡；产品也说不出的才是「需要处理」。"""
+    code = code or reason_code(raw) or "unknown"
+    if code in contracts.REASONS or code in tasks.UNKNOWN_REASONS or code in ("stopped", "unknown") or tasks._ACK_REASON.match(str(raw or "").strip()):
+        return _reason_text(code, translate)
+    return products.reason_text(raw) or _reason_text(code, translate)   # 按当前语言说：推送、重放时已换成这段对话的语言
+
+
 def _with_next(raw, translate, code="") -> str:
     """单张的原因，后面带要人去做的那一句（有的话）；收尾那一行汇总几张，不带。"""
-    said, step = _reason_text(code or reason_code(raw), translate), next_step(raw)
+    said, step = _row_reason(raw, translate, code) if code or raw else "", next_step(raw)
     return f"{said} · {translate(f'operator.report.next.{step}')}" if step else said
 
 

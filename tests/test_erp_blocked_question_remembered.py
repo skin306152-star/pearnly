@@ -22,8 +22,11 @@ PARTY = {"kind": "party", "subject": "purchase|0105561116001|00000", "label": "�
          "options": [{"code": "V001", "name": "วิศวภัณฑ์", "branch": "00000"}], "current": ""}
 SERVICE_VAT = {"kind": "service_vat", "subject": "purchase|0105561116001|BOOK-1", "label": "วิศวภัณฑ์",
                "options": [{"code": "accrual"}, {"code": "cash"}], "current": ""}
+WALK_IN = {"kind": "party", "subject": "sales|walkin|BOOK-1", "label": "เงินสด",
+           "options": [{"code": "C001", "name": "ลูกค้าเงินสด", "branch": "00000"}], "current": ""}
 CASES = (("STOCK_ACC_GROUP_UNFIT", "group_needed", GROUP, "DM"),
          ("SUPPLIER_DUP_SUSPECTED", "party_needed", PARTY, "V001"),
+         ("WALK_IN_CUSTOMER_UNCLEAR", "walk_in_asked", WALK_IN, "C001"),
          ("SERVICE_VAT_BASIS_UNKNOWN", "service_vat_needed", SERVICE_VAT, "cash"))
 
 
@@ -42,11 +45,13 @@ class BlockedQuestion(base.PushModule):
         self.addCleanup(sys.modules.pop, "pearnly_erp_portal.express.api", None)
         from pearnly_erp_portal.express import api, prepare
         self.api, self.prepare = api, prepare
+        self.prepared = {"needed": []}
         self.answers = {}   # (kind, subject) -> (value, at)
         self.stopped = STOPPED
         self.real_get_value = api.frappe.db.get_value
         for patch in (
                 mock.patch.object(api.push, "document", lambda doctype, name: {"date": "2026-11-19"}),
+                mock.patch.object(api.push, "prepare_only", lambda doctype, name: self.prepared),
                 mock.patch.object(api.push, "_company", lambda name: {"name": name}),
                 mock.patch.object(api.facts, "load", lambda key: {}),
                 mock.patch.object(api.guard, "has", lambda capability, user=None: True),
@@ -80,6 +85,16 @@ class BlockedQuestion(base.PushModule):
                 mock.patch.object(self.api, "_pos_stuck", lambda *args: False), \
                 mock.patch.object(self.api.waiting, "of_job", lambda *args: ""):
             return self.api._view("Purchase Document", self.row())
+
+    def test_the_customer_of_a_walk_in_sale_is_asked_as_soon_as_it_stops(self):
+        """D-253：散客票停下后先只有「重试」，点了才出选客户的题，与「请选择客户后重新提交」反着。准备里会问的那一题当场拿出来。"""
+        other = {**PARTY, "subject": "sales|0105561116001|00000"}
+        ask = lambda: self.api._party_blocked("Sales Document", self.row(), self.job("WALK_IN_CUSTOMER_UNCLEAR"))
+        self.prepared = {"needed": [other, dict(WALK_IN)]}
+        self.assertEqual([item["subject"] for item in ask()], [WALK_IN["subject"]])
+        for nothing in ({"needed": []}, {"hold": "x"}, {}):   # 客户表还没重读回来：照旧只给「重试」
+            self.prepared = nothing
+            self.assertEqual(ask(), [])
 
     def test_a_question_answered_after_the_stop_is_not_asked_again_and_the_document_can_be_written_again(self):
         for code, needed_fn, item, value in CASES:

@@ -125,6 +125,10 @@ PARTY_CODES = frozenset({"CUSTOMER_DUP_SUSPECTED", "SUPPLIER_DUP_SUSPECTED", "CU
                          "SUPPLIER_BRANCH_AMBIGUOUS"})
 
 
+# 电脑回报散客记哪个客户定不了（D-248）：客户表重读以后准备里就会问，停下时直接把那一题拿出来，不先让人点一次「重试」（D-253）
+WALK_IN_CODES = frozenset({"WALK_IN_CUSTOMER_UNCLEAR"})
+
+
 # 电脑回报新建库存品挂的存货科目组不合格 / 没配：在 ERP 里选一次组（按账套记住，之后新建库存品都挂它）
 GROUP_CODES = frozenset({"STOCK_ACC_GROUP_UNFIT"})
 
@@ -141,6 +145,14 @@ def units_asked(result) -> list:
     """准备的结论（`push.prepare_only`，采购 / 销售 / 收银日汇总 / 出入库 / 调拨 / 盘点同一条路）里已定新建、只差单位的那几项（``kind = unit``，
     一张单几件新物料一次列全）。没有（已选过、单位表读回了票面那个单位）回 []：点「重试」照新的准备再写。"""
     return [item for item in (result or {}).get("needed") or () if item.get("kind") == choice_rules.UNIT and not item.get("when")]
+
+
+def walk_in_asked(result) -> list:
+    """准备的结论（`push.prepare_only`）里散客记哪个客户那一题（归类键 `choices.walk_in_subject`）。客户表还没重读回来时准备里不问，回 []：
+    照旧只给「重试」。"""
+    mark = choice_rules.walk_in_subject()
+    return [item for item in (result or {}).get("needed") or ()
+            if item.get("kind") == "party" and str(item.get("subject") or "").startswith(mark) and not item.get("when")]
 
 
 def service_vat_needed(doc, company_row):
