@@ -260,9 +260,10 @@ def account_set_options(row) -> dict:
     if not any(item["key"] == current for item in shown):
         current = ""
     # 同名的几本带年度文件夹 / 位置（同 CC 账套下拉与 LINE 账套题 `identity.ledger_labels`；12-18 真机 B：同一账套在 P: 与本机两份，
-    # 两项都叫「9.บริษัท นิว ลิงค์ …」，分不清、点第 2 项记成第 1 项）
+    # 两项都叫「9.บริษัท นิว ลิงค์ …」，分不清、点第 2 项记成第 1 项）。用的那本不见了、只剩一本可换的也带位置（D-297）
+    left = shown if len(shown) == 1 and _asked(row) else ()
     return {"account_sets": [{"key": item["key"], "label": label}
-                             for item, label in zip(shown, identity.ledger_labels(shown))],
+                             for item, label in zip(shown, identity.ledger_labels(shown, left))],
             "current": current}
 
 

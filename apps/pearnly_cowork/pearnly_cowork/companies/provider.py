@@ -119,21 +119,22 @@ def ledgers(ref, period, work_scope, user, mode="") -> dict:
     if mode == "operator":
         sets = service.operable_sets(sets)
     month = _month(period)
-    covering = identity.covering(sets, month)
+    covering, left = identity.covering(sets, month), ()
     if len(covering) > 1:
         workspace = frappe.db.get_value(COMPANY, ref, "workspace")
         chosen = _current(workspace, row.get("identity"), f"{month}-01", covering)
     elif covering:
         # 选过的那本不见了、只剩这一本：不拿它当默认，请人选（D-222，同 ERP）
         # 没选过、但这家一直写的那本不见了的也一样（12-31，`left_over.settled`）
-        chosen = None if _left_over(ref, row, month, covering[0], mode) or _elsewhere(ref, month, covering[0], mode) else covering[0]
+        left = covering if _left_over(ref, row, month, covering[0], mode) or _elsewhere(ref, month, covering[0], mode) else ()
+        chosen = None if left else covering[0]   # 名字带上位置，看得出是另一处的（D-297）
     else:
         chosen = (identity.writable_first(sets) or [None])[0]  # 一本都不覆盖：最新一本可写的
     marked = {id(item) for item in covering}
     ordered = covering + [item for item in sets if id(item) not in marked and item.get("writable") is not False]
     shown = ordered[:LEDGER_OPTIONS_MAX]
     options = [{"id": item["identity"], "label": label, "covers": id(item) in marked}
-               for item, label in zip(shown, identity.ledger_labels(shown))]
+               for item, label in zip(shown, identity.ledger_labels(shown, left))]
     return {"options": options, "default": chosen["identity"] if chosen else ""}
 
 

@@ -141,13 +141,17 @@ def book_id(connection: object, key: object, attributes: Mapping[str, Any] | Non
 
 
 
-def ledger_labels(books) -> list:
+def ledger_labels(books, left=()) -> list:
     """CC 账套选项、选完后胶囊与写账「账套」那一题上的字（``books`` 是 :func:`book` 的样子）：「年度文件夹 · 账套名」
     （同 LINE 选账套 `connections.account_search.label`），仍同名的再带上位置（`catalog_groups.distinct_labels`，LINE 同一条；
-    12-03 testcowork：一家公司 8 本都叫「9.ข้อมูลทดสอบเวอร์ชั่น 1」）。"""
+    12-03 testcowork：一家公司 8 本都叫「9.ข้อมูลทดสอบเวอร์ชั่น 1」）。``left``：「剩下的那本」（公司用的是另一本、那本不在了，D-222），
+    名单里不重名也带上位置，看得出是另一处的同名账套（D-297，同 `connections.account_search.labels`）。"""
     heads = [" · ".join(part for part in (str(item.get("year_label") or ""), str(item.get("label") or item.get("key") or ""))
                         if part) for item in books]
-    return distinct_labels(heads, [item.get("key") for item in books])
+    shown = distinct_labels(heads, [item.get("key") for item in books])
+    marked = {id(item) for item in left if item.get("adapter") == "express"}   # MR.ERP 的键不是位置
+    return [" · ".join((text, str(item["key"]))) if id(item) in marked and text == head and item.get("key") and item["key"] != head else text
+            for item, head, text in zip(books, heads, shown)]
 
 
 def book(adapter: object, connection: object, row: Mapping[str, Any]) -> dict:

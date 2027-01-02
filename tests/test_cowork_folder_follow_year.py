@@ -1045,6 +1045,8 @@ class ChosenBookAwayTests(Base):
         self.assertEqual(automation.day_books("C1", catalog[0], "2025-06-30", catalog), [_key(T9), _key(T8)])
         with mock.patch.object(pending, "_task_company", lambda row: (self.company, "00000")):
             self.assertEqual([item["key"] for item in pending.account_sets_for(self.stopped())], [_key(T9)])
+            # 只剩这一本：名字带位置，看得出是另一处的同名账套（D-297）
+            self.assertTrue(pending.account_sets_for(self.stopped())[0]["label"].endswith(" · " + _key(T9)))
             self.assertEqual([item["key"] for item in pending.current_book_options(self.stopped())], [_key(T9)])
         self.choose(T9, paths=(T9,))
         self.assertEqual(automation.day_books("C1", catalog[0], "2025-06-30", catalog), [_key(T9)])
@@ -1053,9 +1055,11 @@ class ChosenBookAwayTests(Base):
         provider = importlib.import_module("pearnly_cowork.companies.provider")
         default = lambda: provider.ledgers(self.company, "2025-06", "", "a@example.com")
         self.assertTrue(default()["default"])
+        self.assertFalse([item for item in default()["options"] if _key(T9) in item["label"]])
         self.catalog(T9)
         found = default()
         self.assertEqual((found["default"], len(found["options"])), ("", 1))
+        self.assertTrue(found["options"][0]["label"].endswith(" · " + _key(T9)), found)   # D-297
         saved = []
         hooks = {**HOOKS, "cowork_remember_policy": ["test.record"]}
         with mock.patch.object(frappe, "hooks", hooks), mock.patch.object(
@@ -1064,6 +1068,7 @@ class ChosenBookAwayTests(Base):
         self.assertEqual(saved, [("WS1", f"current_book_year|tax:{TAX}|00000|C1|2025-01-01", "|" + _key(T9))])
         self.record({"workspace": "WS1", "key": saved[0][1], "value": saved[0][2]})
         self.assertEqual(default()["default"], found["options"][0]["id"])
+        self.assertNotIn(_key(T9), default()["options"][0]["label"])   # 选过它以后就是用着的那本，不再带
 
     def left(self):
         return left_over.keys("C1", "express", connections.catalogs["C1"], connections.registered_books("C1"))
