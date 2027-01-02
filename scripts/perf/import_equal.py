@@ -26,7 +26,7 @@ SKIP = {"name", "creation", "modified", "owner", "modified_by", "count", "item",
 def rows():
     out = [[f"{TAG} ใหม่ {i}", None, f"{TAG}-{i}", f"{TAG}B{i}", "ชิ้น", f"{TAG} หมวด {i % 4}", 10 + i] for i in range(230)]
     odd = [
-        [f"{TAG} taken", None, None, f"{TAG}HELD", "ชิ้น", None, 1], [f"{TAG} taken off", None, None, f"{TAG}OFF", "ชิ้น", None, 1],
+        [f"{TAG} taken", None, None, f"{TAG}HELD", "ชิ้น", f"{TAG} หมวด 1", 1], [f"{TAG} taken off", None, None, f"{TAG}OFF", "ชิ้น", None, 1],
         [f"{TAG} other co", None, None, f"{TAG}OTHER", "ชิ้น", None, 1],
         [f"{TAG} case a", None, None, f"{TAG}cAsE", "ชิ้น", None, 1], [f"{TAG} case b", None, f"{TAG}CASE", None, "ชิ้น", None, 1],
         [f"{TAG} tone a", None, None, f"{TAG} กข1", "ชิ้น", None, 1], [f"{TAG} tone b", None, None, f"{TAG} ก็ข1", "ชิ้น", None, 1],
@@ -70,6 +70,23 @@ def clean():
     frappe.db.delete("ERP Product", {"product_name": ["like", f"{TAG}%"]})
     frappe.db.delete("ERP Product Category", {"category_name": ["like", f"{TAG}%"]})
     frappe.db.commit()
+
+
+def staff():
+    """没有成本权限的物料岗导入带参考成本的表：成本按字段权限丢掉；最后一段只剩一行、带分类的也不多出分类。"""
+    from pearnly_erp_portal.products import service
+
+    table = [[f"{TAG} staff {i:03d}", f"{TAG}S{i}", "ชิ้น", f"{TAG} หมวดพนักงาน", 77] for i in range(202)]
+    frappe.set_user("products@erp.regression")
+    try:
+        done = service.import_products(sheet(["product_name", "internal_code", "unit", "category", "default_cost"], table))
+    finally:
+        frappe.set_user("admin@erp.regression")
+    found = frappe.get_all("ERP Product", filters={"product_name": ["like", f"{TAG} staff%"]}, fields=["default_cost", "cost_set", "owner", "category"],
+                           limit_page_length=0)
+    return {"said": [done["created"], done["failed"], sorted(row["error"] for row in done["errors"])], "costs": sorted({(float(r.default_cost), r.cost_set, r.owner) for r in found}),
+            "sorts": sorted({frappe.db.get_value("ERP Product Category", r.category, "category_name") for r in found}),
+            "every sort": frappe.db.count("ERP Product Category", {"category_name": ["like", "PC-%"]})}
 
 
 def opening(places):
@@ -180,6 +197,7 @@ def main():
         data["count products"] = plain("ERP Product", {"product_name": ["like", f"{TAG}%"]}, "product_name asc, barcode asc")
         data["lines"] = plain("ERP Stock Count Item", {"count": task["name"]}, "product_name asc, code asc, barcode asc")
         data["entries"] = plain("ERP Stock Count Entry", {"count": task["name"]}, "qty asc")
+        data["staff"] = staff()
         data["opening"], data["units"] = opening(places), units(places)
     finally:
         frappe.db.rollback()

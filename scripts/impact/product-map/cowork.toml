@@ -1711,7 +1711,7 @@ kind = "page-action"
 anchor = "action:cowork:pearnly-stocktake:cowork.stock.count.new"
 where = "pearnly-stocktake 页头「cowork.stock.count.new」"
 cc = ["cowork_stocktake_create"]
-tests = ["flow:cowork.stocktake.actions"]
+tests = ["flow:cowork.stocktake.actions", "flow:cowork.stocktake.import-large"]
 
 [[row]]
 id = "cowork.desk.pearnly-stocktake.action.cowork.stock.count.start"

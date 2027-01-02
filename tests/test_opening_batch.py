@@ -206,6 +206,13 @@ class OpeningBatch(unittest.TestCase):
         self.assertLessEqual(len(self.queries), 5)   # 物料一次，期初 / 结存 / 流水各一次；原来每行三次
         self.assertEqual(self.submit(rows=[{"product": f"L{i}", "qty": "1", "unit_cost": "1"} for i in range(60)])["created"], 60)
 
+    def test_checking_a_long_sheet_in_the_background_says_it_is_alive_before_the_first_row_is_placed(self):
+        self.products.extend(Row(self.products[0], name=f"L{i}", code=f"L-{i}") for i in range(250))
+        rows = [{"product": f"L{i}", "qty": "1", "unit_cost": "1"} for i in range(250)]
+        told = []
+        self.service.submit(**{**self.args, "rows": rows}, review_token=self.preview(rows=rows)["review_token"], progress=told.append)
+        self.assertEqual(told, [0, 0, 0, 0])   # 两遍核对各两次；这里不真分段
+
     def test_exact_replay_after_sale_keeps_existing_balance_and_note(self):
         review = self.preview()
         self.submit(review)

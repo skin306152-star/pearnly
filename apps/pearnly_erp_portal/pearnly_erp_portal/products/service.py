@@ -664,7 +664,7 @@ def import_products(data: bytes, progress=None) -> dict:
         made = {}
         if len(chunk) > 1:
             try:  # 撞上别人的写（死锁）只重来这一段：前面的段都提交过了；几次都撞上就逐件，不让整张表停下
-                made = conflicts.attempt(batch.create, [_batch_record(row) for _number, row in chunk])
+                made = conflicts.attempt(batch.create, [_batch_record(row, known) for _number, row in chunk], as_user=True)
             except frappe.ValidationError:
                 frappe.clear_messages()
         frappe.db.commit()
@@ -693,7 +693,7 @@ def import_products(data: bytes, progress=None) -> dict:
             flush()  # 第一次见的分类：前面的先进，这一行逐件建时把分类一起建上，往后的行就认得了
             known[text] = one(number, row)
         else:
-            waiting.append((number, {**row, "category": known[text]} if text else row))
+            waiting.append((number, row))
             if len(waiting) >= batch.CHUNK:
                 flush()
         if progress and not waiting:
@@ -703,10 +703,10 @@ def import_products(data: bytes, progress=None) -> dict:
     return {"created": created, "failed": len(errors), "errors": errors[:100]}
 
 
-def _batch_record(row) -> dict | None:
-    """成批写要的那份字段；不合格的只留码（占住先后），由逐件那条路报错。"""
+def _batch_record(row, sorts) -> dict:
+    """成批写要的那份字段（分类名换成 ``sorts`` 里认到的单号；逐件那条路自己按名称认）；不合格的只留码（占住先后），由逐件那条路报错。"""
     try:
-        return new_record(**row, origin="import")
+        return new_record(**{**row, "category": sorts.get(row.get("category"))}, origin="import")
     except Exception:  # noqa: BLE001 - 见上
         frappe.clear_messages()
         return {field: row.get(field) for field in ("code", "internal_code", "barcode", "qr_payload")}

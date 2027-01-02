@@ -88,7 +88,8 @@ class Meter:
             return fn(*args, **kwargs)
         except TooSlow:
             slow = True
-            frappe.db.rollback()
+            frappe.db.close()   # 掐在一条查询中间，这条连接不能再用
+            frappe.connect(set_admin_as_user=False)
             return None
         finally:
             signal.alarm(0)

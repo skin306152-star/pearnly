@@ -3048,6 +3048,52 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.products.import-large"
+title = "ERP 物料导入大表：后台进、真实进度、重复的那行报真实行号（01-02）"
+module = "scripts/flows/erp_products_import_large.py"
+start = "/desk/pearnly-products"
+user = "admin"
+datasets = ["new", "old"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/desk/sheet_import.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/products/batch.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/products/service.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/products/workbook.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/products.js",
+]
+
+[[flow]]
+id = "erp.stock-opening.large"
+title = "ERP 录入期初大表：上传、预览、后台提交、真实进度（01-02）"
+module = "scripts/flows/erp_stock_opening_large.py"
+start = "/desk/pearnly-inventory"
+user = "admin"
+datasets = ["old"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/desk/sheet_import.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/opening_batch.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/stock.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stock-opening.js",
+]
+
+[[flow]]
+id = "cowork.stocktake.import-large"
+title = "Cowork 盘点上传大表：后台进、真实进度（01-02）"
+module = "scripts/flows/cowork_stocktake_import_large.py"
+start = "/desk/pearnly-stocktake"
+user = "stocktake"
+datasets = ["new", "old"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/desk/sheet_import.py",
+  "apps/pearnly_cowork/pearnly_cowork/stocktake/upload.py",
+  "apps/pearnly_cowork/pearnly_cowork/stocktake/desk_api.py",
+  "apps/pearnly_cowork/pearnly_cowork/public/desk/stocktake.js",
+]
+
+[[flow]]
 id = "erp.stocktake.import"
 title = "ERP 盘点：上传导入（后台进度条）、录入框打字就列出不在盘点里的物料（12-31）"
 module = "scripts/flows/erp_stocktake_import.py"
