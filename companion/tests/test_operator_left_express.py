@@ -148,6 +148,32 @@ def test_a_document_the_person_finished_under_other_words_is_not_entered_twice(r
     assert out["status"] == "saved" and out["docnum"] != number and len(rig.heads()) == 2
 
 
+@pytest.mark.parametrize("by", ["直写", "别的对话代录", "另一本账套的对话", "人"])
+def test_only_what_cc_did_not_write_is_taken_for_the_persons(rig, monkeypatch, by):
+    """中断期间这本账套里多出一张同一个 Express 账号的单：CC 直写的（录入人记的也是这个账号）、别的对话代录的都不是人改的那张，照常接着录；
+    别的账套里正好同号的不算数。"""
+    rig.cut()
+    rig.voided_by_hand()
+    rows = rig.left.book["APTRN"]
+    rows.append({**rows[0], "DOCNUM": "RR0000900", "DOCSTAT": "N", "SUPCOD": "P009", "REFNUM": "OTHER-1", "NETAMT": 99.0})
+    if by == "直写":
+        from companion import writer_id
+        monkeypatch.setattr(writer_id, "cc_written", lambda account_dir, numbers: {"RR0000900"} & set(numbers))
+    elif by != "人":
+        store = BatchStore(rig.root / "batches")
+        state = store.load("b1")
+        state.id, state.docs[0].docnum, state.docs[0].status = "b2", "RR0000900", K.SAVED
+        if by == "另一本账套的对话":
+            state.account_dir = str(rig.root / "another")
+        store.save(state)
+        (rig.root / "batches" / "b3.json").write_text("{", encoding="utf-8")   # 读不出的一份不挡着
+    out = rig.send("t1")
+    if by in ("直写", "别的对话代录"):
+        assert out["status"] == "saved" and out["docnum"] != "RR0000900"
+    else:
+        assert (out["status"], out["reason"]) == ("human", "readback_mismatch") and rig.doc().docnum == "RR0000900"
+
+
 def test_a_document_of_this_batch_is_not_taken_for_the_persons(rig):
     rig.cut()
     rig.left.editing, rig.left.form = False, None
