@@ -2449,6 +2449,7 @@ def recording(rec: "Recorder"):
     ``commit`` 与读回不包。读函数（按码读主档、发码、克隆模板……）自己显式合并 ``W.pending(表)``——盘上读不到时再看它，
     要连软删行一起数的（发码）把它也数进去。不在记录期间两者都是空，读函数原样。"""
     token = _current.set(rec)
+    S.another_plan()   # 撞单重新计划的，整件重算再读一遍是应该的（读预算按一次计划判重复）
     try:
         with S.reuse_reads(), S.keep_windows():   # 这一段不落盘：同一份大表只读一次（12-06），出段即清
             yield rec

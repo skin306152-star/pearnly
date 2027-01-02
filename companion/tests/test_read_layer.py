@@ -12,6 +12,7 @@ import dbf
 import pytest
 
 from companion import dbf_schema as S
+from companion import shared_write as W
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "companion"
 LAYER = "dbf_schema.py"
@@ -518,15 +519,62 @@ def test_column_block_reads_give_date_columns_as_their_raw_text(tmp_path, metere
 
 
 def test_a_whole_item_may_be_read_once_and_a_second_pass_is_over_budget(tmp_path, metered, monkeypatch):
-    """整件重算要把一件货的行都读到：读一遍（不超过表的大小）不算超；读第二遍就是重复读。"""
-    path = _table(tmp_path, 300)
+    """整件重算要把一件货的行都读到：读一遍不算超，再大也不算；同样的行从文件读第二遍就是重复读，只读了小半张表也判得出。"""
+    path = _table(tmp_path, 3000)
     monkeypatch.setattr(S, "READ_BUDGET_BYTES", 100)
     monkeypatch.setattr(S, "READ_BUDGET_CALLS", 10_000)
+    monkeypatch.setattr(S, "REPEAT_BYTES", 1000)
+
+    def rows(start, stop):
+        t = S.Table(str(path), codepage=S.CODEPAGE, unicode_errors=S.UNICODE_ERRORS)
+        t.open(dbf.READ_ONLY)
+        try:
+            with S.purpose("whole-item"):
+                return [r.CODE.strip() for r in S.range_rows(t, start, stop)]
+        finally:
+            t.close()
+
+    key = "BIGT@test_read_layer#whole-item"
     before = S.meter_snapshot()
-    with S.purpose("whole-item"):
-        _readall(path)
-    assert S.over_budget(before) == {} and S.meter_since(before)["BIGT@test_read_layer#whole-item"]["bytes"] > 100
-    with S.purpose("whole-item"):
-        _readall(path)
-        _readall(path)
-    assert list(S.over_budget(before)) == ["BIGT@test_read_layer#whole-item"]
+    assert rows(0, 500)[0] == "C00000"
+    rows(500, 1000)   # 别的货：接着读，不算重复
+    cell = S.meter_since(before)[key]
+    assert S.over_budget(before) == {} and cell["repeated"] == 0 and cell["bytes"] > 50_000
+    rows(0, 500)   # 又读一遍，一共还不到整张表
+    cell = S.meter_since(before)[key]
+    assert cell["bytes"] < cell["size"] and cell["repeated"] > 30_000 and list(S.over_budget(before)) == [key]
+    later = S.meter_snapshot()   # 下一张单从这里算起：各管各的
+    rows(0, 500)
+    assert S.over_budget(later) == {}
+    later = S.meter_snapshot()
+    rows(0, 1000)
+    rows(995, 1500)   # 两段挨着、带上了几行
+    assert S.over_budget(later) == {}
+    later = S.meter_snapshot()   # 撞上别人刚改的格，整张重新计划：再读一遍是应该的；同一次计划里读两遍照样判
+    for _attempt in range(2):
+        with W.recording(None):
+            pass
+        rows(0, 500)
+    assert S.over_budget(later) == {} and S.meter_since(later)[key]["repeated"] == 0
+    rows(0, 500)
+    assert list(S.over_budget(later)) == [key]
+
+
+def test_the_spans_of_a_one_pass_read_do_not_pile_up(tmp_path, metered, monkeypatch):
+    """CC 一直开着：只留最近若干段；一张单多得记不下时退回按整张表的大小管。"""
+    monkeypatch.setattr(S, "READ_BUDGET_BYTES", 100)
+    monkeypatch.setattr(S, "READ_BUDGET_CALLS", 10 ** 9)
+    key = ("PILED", "probe", "whole-item")
+    try:
+        before = S.meter_snapshot()
+        with S.purpose("whole-item"):
+            for n in range(S.SPANS_KEPT * 2):
+                S._note_read("PILED", "probe", 10, 200_000, at=n * 10)
+        assert len(S._SPANS[key][1]) == S.SPANS_KEPT
+        assert S.meter_since(before)["PILED@probe#whole-item"]["repeated"] is None and S.over_budget(before) == {}
+        with S.purpose("whole-item"):
+            for n in range(S.SPANS_KEPT * 4):
+                S._note_read("PILED", "probe", 10, 200_000, at=n * 10)
+        assert "PILED@probe#whole-item" in S.over_budget(before)
+    finally:
+        S.METER.pop(key, None), S._SPANS.pop(key, None)
