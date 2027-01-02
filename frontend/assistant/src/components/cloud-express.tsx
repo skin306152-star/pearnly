@@ -153,9 +153,9 @@ export function cloudStatusLine(state: CloudState, reason = "", installLogoff = 
   return { text: st.notConnected, tone: "offline" };
 }
 
-/** 登录失败的原因（桥的 reason）：账号或密码不对 / 密码过期 / 账号不可用；认不出写「Express 登录失败」。 */
+/** 登录失败的原因（桥的 reason）：账号或密码不对 / 密码过期 / 账号不可用；认不出（主机一直没回应等，没碰到 Express 账号）写「连接失败」。 */
 export const loginReason = (reason: string) =>
-  (st.loginReason as Record<string, string>)[reason] ?? op.reason.login_failed;
+  (st.loginReason as Record<string, string>)[reason] ?? st.linkFailed;
 
 /** 「添加文件夹」的结果（云端 CC 回的 code）→ 弹窗里一行；ok 回空串。 */
 export const addPlaceFailure = (code: string) =>

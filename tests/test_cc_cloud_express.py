@@ -1,7 +1,7 @@
 """CC「设置 → 连接」的「云端 Express」一行（步 E，用户 11-16）：页面一侧的离线检查（读源码，不起浏览器），同 tests/test_assistant_ui.py。
 
 - 挂在 Connections 里「Express 位置」那几行之后、只在 CC 桌面版（api）里；照 cc-settings-row / cc-status-line 的写法；
-- 状态五种：未连接 / 正在连接 / 已连接 / Express 登录失败 / 账号已在别处登录，词条沿用现有的；
+- 状态五种：未连接 / 正在连接 / 已连接 / 登录失败的原因（说不清时写「连接失败」，用户 01-02）/ 账号已在别处登录，词条沿用现有的；
 - 「连接」弹窗：地址、账号由桥预填（cloud_prefill）、能改；**页面没有密码框、不把密码交给桥**（ADR-026 第 7 条，密码由桥弹 CC 原生小窗收）；
 - 按钮调对桥动作：cloud_status / cloud_prefill / cloud_connect {host, port, user} / cloud_disconnect；失败不自动重试；
 - 不往 localStorage、偏好、对话状态写任何东西；云端位置只读、没有「添加文件夹」；四语词条齐全。
@@ -136,6 +136,7 @@ class CloudExpressRow(unittest.TestCase):
         dialog = text.split("export const CloudExpressConnect: FC", 1)[1].split("\n};\n", 1)[0]
         self.assertIn('if (state === "connected") return onClose(true);', dialog)
         self.assertIn("setError(loginReason(status.reason));", dialog)
+        self.assertIn("[reason] ?? st.linkFailed;", text)  # 说不清原因：没碰到 Express 账号，不写「Express 登录失败」
         self.assertIn("setError(op.reason.account_in_use);", dialog)
         self.assertIn("{st.connecting}", dialog)
         self.assertIn('placeholder={status?.remembered ? "••••••••" : undefined}', dialog)
