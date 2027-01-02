@@ -1017,6 +1017,53 @@ def test_after_a_lock_the_number_tells_our_document_from_the_same_invoice_typed_
         assert sim.alive and sim.editing and sim.head["เลขที่ใบรับสินค้า"] == "RR0000008" and not any("void" in line for line in sim.log)
 
 
+@pytest.mark.parametrize("touched", [False, True], ids=["没人碰过", "有人碰过"])
+def test_a_header_express_stored_by_itself_once_the_lock_went_is_our_own(tmp_path, touched):
+    """D-285：停在单头刚要落账，单号格还是 NEW；锁放开后 Express 自己落了单头、换成正式号。没人碰过这个 Express 的就是自己那张：收掉、
+    接着录，不用人取消。碰过的说不准，照旧留着等人。"""
+    from companion.express_operator.batch import Held
+    from companion.express_operator.engine import NeedHuman
+
+    r, sim, session, *_ = make(tmp_path, samples()[:2])
+
+    class Eyes:
+        asked = []
+
+        def __call__(self):
+            return False
+
+        def now(self):
+            return 1000
+
+        def untouched_since(self, tick):
+            self.asked.append(tick)
+            return not touched
+    r.engine.presence = Eyes()
+    blocked = [True]
+    r.engine._still_blocked = lambda: blocked[0]
+    real = r.engine._note_number
+
+    def unnumbered():
+        sim.head["เลขที่ใบรับสินค้า"] = "NEW"
+        real()
+    r.engine._note_number = unnumbered
+    _cut_in(r, sim, "enter_lines", lambda: (setattr(r.engine, "_no_wait", True), (_ for _ in ()).throw(NeedHuman("record_locked", "x"))))
+    first, second = r.state.docs
+    r.run_one(first.doc_id)
+    assert r.state.held and r.engine.my_number == "NEW" and r.engine.my_shown is None
+    blocked[0] = False
+    sim.head["เลขที่ใบรับสินค้า"] = "RR0000001"
+    r.engine._note_number = real
+    r.engine._ours = lambda docnum: docnum == "RR0000001"   # 账套里是开录之后新出来的单头
+    if touched:
+        with pytest.raises(Held):
+            r.run_one(second.doc_id)
+        assert sim.editing and sim.head["เลขที่ใบรับสินค้า"] == "RR0000001"
+    else:
+        assert r.run_one(second.doc_id).status == K.SAVED
+    assert Eyes.asked and set(Eyes.asked) == {1000} and not r.engine.user_form_kept
+
+
 def test_the_users_document_in_our_window_under_a_report_is_checked_before_it_is_brought_forward_and_cancelled(tmp_path):
     r, sim, session, *_ = make(tmp_path, samples()[:1])
     _stuck(r, sim)

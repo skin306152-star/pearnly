@@ -162,6 +162,42 @@ class HookSignals(Signals):
         self.stopped += 1
 
 
+def _windows_signals(monkeypatch, *, system, hook, since=0, active=True, bound=True):
+    """真的 ``WindowsSignals.untouched_since``，只把系统计时与钩子换成给定的数。"""
+    from types import SimpleNamespace
+
+    from companion.express_operator.presence import WindowsSignals
+
+    sig = WindowsSignals.__new__(WindowsSignals)
+    sig.hooks = SimpleNamespace(active=active, since=since, last_express=hook, last_any=system, stop=lambda: None, start=lambda: None)
+    sig.target, sig._system_tick = lambda: 7 if bound else None, lambda: system
+    return sig
+
+
+@pytest.mark.parametrize("given, alone", [
+    (dict(system=900, hook=0), True),                       # 整台电脑都没人动过
+    (dict(system=900, hook=0, active=False), True),         # 同上，钩子已经摘了（批次收过尾）
+    (dict(system=5000, hook=800), True),                    # 人在用别的程序，没碰这个 Express
+    (dict(system=5000, hook=0), True),
+    (dict(system=5000, hook=3000), False),                  # 碰过
+    (dict(system=5000, hook=0, active=False), False),       # 有人动过、钩子不在：说不准
+    (dict(system=5000, hook=0, since=2000), False),         # 钩子中途才挂上
+    (dict(system=5000, hook=0, bound=False), False),
+])
+def test_whether_anybody_touched_this_express_since_a_moment(monkeypatch, given, alone):
+    assert _windows_signals(monkeypatch, **given).untouched_since(1000) is alone
+
+
+def test_the_system_clock_going_round_is_not_taken_for_nobody_touching_it(monkeypatch):
+    sig = _windows_signals(monkeypatch, system=500, hook=400, since=0xFFFF0000)   # 开机约 49 天绕回
+    assert sig.untouched_since(0xFFFFFF00) is False
+    assert _windows_signals(monkeypatch, system=0xFFFFFE00, hook=0).untouched_since(0xFFFFFF00) is True
+
+
+def test_a_presence_that_cannot_tell_says_no():
+    assert _presence(Signals())[0].untouched_since(0) is False
+
+
 def test_hooks_go_on_at_the_first_check_and_off_when_the_batch_closes():
     sig = HookSignals()
     p, _ = _presence(sig, background=True)
