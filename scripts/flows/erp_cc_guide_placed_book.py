@@ -31,7 +31,7 @@ from frappe.utils import now_datetime
 from pearnly_core.assistant import sessions
 from pearnly_core.assistant.guide import run
 from pearnly_core.cc_desktop import books
-from pearnly_erp_portal.express import facts
+from pearnly_erp_portal.express import facts, masters
 from pearnly_erp_portal.integrations import intake
 from pearnly_erp_portal.masters import cc_service, company as companies
 frappe.db.set_value("User", {USER!r}, "language", "zh")
@@ -58,9 +58,8 @@ data = {{"version": 2, "customers": [], "suppliers": [], "products": [], "wareho
                   "catalog": {{"isacc_candidates": []}}}}}}
 for key in keys.values():
     facts.save(key, data)
-for name in ("Flow placed A", "Flow placed B"):
-    if not frappe.db.exists("ERP Warehouse", {{"company": co, "warehouse_name": name}}):
-        frappe.get_doc({{"doctype": "ERP Warehouse", "company": co, "warehouse_name": name, "is_active": 1}}).insert(ignore_permissions=True)
+masters.apply(co, keys["NOW"], data)   # 两个仓从账套主档落下来（接了账本的公司不许手工建仓）
+frappe.db.commit()
 made = sessions.create(project=co, period=f"{{this - 1}}-12", mode="chat")
 frappe.db.set_value("Pearnly Assistant Session", {{"session_id": made["id"]}}, "title", tag)
 placed = frappe.db.get_value("Pearnly Assistant Session", {{"session_id": made["id"]}}, ["project_ledger", "project_ledger_by"])
@@ -107,7 +106,7 @@ def card(found):
 def state():
     found = run.view_of(name)
     frappe.db.rollback()
-    return {{"status": found.get("status"), "stage": found.get("stage"), "ledger": found.get("ledger"), "card": card(found)}}
+    return {{"status": found.get("status"), "stale": bool(found.get("stale")), "ledger": found.get("ledger"), "card": card(found)}}
 seen = run.view_of(name)
 out = {{"first": card(seen)}}
 book = next((q["key"] for q in out["first"] if q["kind"] == "account_set"), "")
@@ -116,9 +115,12 @@ frappe.db.commit()
 out["answered"] = {{"outcome": done.get("outcome") or "", "status": done.get("status"), "stage": done.get("stage")}}
 out["after"] = state()
 out["session"] = frappe.db.get_value("Pearnly Assistant Session", {{"session_id": sid}}, ["project_ledger", "project_ledger_by"])
-ledger.choose(sid, books["OLD"], by="guide")   # 在别处换回另一本
+back = ledger.choose(sid, books["OLD"], by="guide")   # 在别处换回另一本
 frappe.db.commit()
-out["elsewhere"] = state()["status"]
+seen = run.view_of(name)
+late = run.answer(name, {{"answers": [{{"key": "x", "value": "x"}}]}}, seen["version"], books["NOW"])
+frappe.db.commit()
+out["elsewhere"] = {{"chosen": back.get("status"), "stale": bool(seen.get("stale")), "answered": late.get("status")}}
 print(json.dumps(out, ensure_ascii=False, default=str))
 """)
     first, after, ids, books = got["first"], got["after"], params["ids"], params["books"]
@@ -130,11 +132,11 @@ print(json.dumps(out, ensure_ascii=False, default=str))
          and not asks[0]["preselected"]},
         {"case": "1 月那张别的题等账套定了再出", "seen": first, "ok": not any(ids["new"] in q["docs"] for q in first if q["kind"] != "account_set")},
         {"case": "改选今年那本：收下、卡片没失效，引导记的是它", "seen": {**got["answered"], **after},
-         "ok": not got["answered"]["outcome"] and after["status"] not in ("expired", "cancelled") and after["ledger"] == books["NOW"]},
+         "ok": not got["answered"]["outcome"] and after["status"] not in ("expired", "cancelled") and not after["stale"] and after["ledger"] == books["NOW"]},
         {"case": "对话的账套是今年那本，记着是人选的", "seen": got["session"], "ok": list(got["session"]) == [books["NOW"], "person"]},
         {"case": "接着问 1 月那张自己的题，不再问账套", "seen": after["card"],
          "ok": any(ids["new"] in q["docs"] for q in after["card"]) and not any(q["kind"] == "account_set" for q in after["card"])},
-        {"case": "对话在别处换了账套：这张卡照旧失效", "seen": got["elsewhere"], "ok": got["elsewhere"] == "expired"},
+        {"case": "对话在别处换了账套：这张卡照旧失效", "seen": got["elsewhere"], "ok": got["elsewhere"] == {"chosen": "set", "stale": True, "answered": "expired"}},
     ]
 
 
