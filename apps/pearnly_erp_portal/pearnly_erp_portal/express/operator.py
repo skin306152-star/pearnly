@@ -908,10 +908,10 @@ def intake_mrerp_view(company, doc_id, row) -> dict:
     if picked.get("reason") == express_contracts.NO_BOOK:
         return {**{key: view[key] for key in ("doc_id", "ref", "direction", "party") if key in view},
                 "state": card.NOT_WRITABLE, "reason": write_precheck.NO_ACCOUNT_SET}
-    reading = write_precheck.mrerp_reading(company, picked)
+    doctype = push.PURCHASE if row.direction == "purchase" else push.SALES
+    reading = write_precheck.mrerp_reading(company, doctype, picked)
     if reading:
         return {**{key: view[key] for key in ("doc_id", "ref", "direction", "party") if key in view}, **reading}
-    doctype = push.PURCHASE if row.direction == "purchase" else push.SALES
     # 卡上的暂答（CC 引导卡点了还没交，同 :func:`_intake_precheck`）放到内存里的记录上再判：选了「新建」当场接着问单位
     doc = frappe.get_doc(chat_intake.DOCTYPE, row.name)
     assumed = write_precheck.assumed(doc_id)

@@ -817,12 +817,12 @@ def mrerp_needed(company, doctype, picked=None, body=None, doc_kind=None, held=N
                       *unsure, *mrerp_push.units_of(row, (picked or {}).get("book"), body, doc_kind, unsure)["needed"]]] if body else [])
 
 
-def mrerp_reading(company, picked) -> dict:
+def mrerp_reading(company, doctype, picked) -> dict:
     """这张单写进的那本 MR.ERP 账套还没读到过导入菜单与主档：排一次读取（`mrerp.choices.unread`），回「在读」的状态与原因（读到后重判再问，
     同 Express 等主档）；读到过、刚读失败、还没选出账套的回空，照旧判。"""
     book = (picked or {}).get("book")
     row = mrerp_choices.company_row(company) if book else None
-    if not row or not mrerp_choices.unread(row, book):
+    if not row or not mrerp_choices.unread(row, book, mrerp_push.INVOICES.get(doctype)):
         return {}
     from pearnly_erp_portal.express import book_match
 
@@ -870,7 +870,7 @@ def mrerp_view(doc_id, doctype, name) -> dict:
     if picked and picked["reason"] == contracts.NO_BOOK:
         return {**view, "state": card.NOT_WRITABLE, "reason": NO_ACCOUNT_SET}  # 没有覆盖单据日期的年度账套（同 Express）
     company = push.company_of(doctype, name)
-    reading = mrerp_reading(company, picked)
+    reading = mrerp_reading(company, doctype, picked)
     if reading:
         return {**view, **reading}
     items = mrerp_needed(company, doctype, picked, *mrerp_body(doctype, name), held=mrerp_push.held_party(doctype, name, company), stored=True)

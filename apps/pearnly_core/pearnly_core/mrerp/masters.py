@@ -489,7 +489,8 @@ def view(raw: Any, observed: Any, account: str) -> Dict[str, Any]:
                          "needed": reason in (CHOICE_REQUIRED, CHANGED) and bool(values)
                          and (field != "unit" or bool((known or {}).get(EXPENSE_UNIT)))}
     entry = _entry(observed, account)
-    return {"known": known is not None, "observed_at": entry.get("observed_at"), "error": entry.get("error"),
+    # ``read``：小主档与科目表读到过（单独存下的「允许负库存」、物料记号那几项不算）
+    return {"known": known is not None, "read": any(key in (known or {}) for key in (*SOURCES, "chart")), "observed_at": entry.get("observed_at"), "error": entry.get("error"),
             "error_at": entry.get("error_at"), "fields": fields}
 
 

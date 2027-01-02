@@ -107,12 +107,12 @@ def read_soon(connection, account_set) -> None:
                            connection=connection, account_set=account_set, manual=False)
 
 
-def unread(row, book=None) -> bool:
-    """这张单要写进的那本还没读到过导入菜单与主档（`needs.unread`）：排一次读取，回 True，由调用方等读完再出题。"""
+def unread(row, book=None, direction=None) -> bool:
+    """这张单要写进的那本还没读到过这个方向的导入菜单、或主档（`needs.unread`）：排一次读取，回 True，由调用方等读完再出题。"""
     from pearnly_core.mrerp import needs
 
     menus, defaults = views(row, book)
-    if not needs.unread({**menus, "defaults": defaults}, now_datetime()):
+    if not needs.unread({**menus, "defaults": defaults}, now_datetime(), direction):
         return False
     connection, account = place(row, book)
     if not (connection and account):

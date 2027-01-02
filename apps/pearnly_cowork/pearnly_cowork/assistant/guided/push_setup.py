@@ -49,7 +49,7 @@ def items(connection, account_set_key, direction) -> dict:
     out += [_item(DEFAULT, field, _(f"intake.mrerpDefault.{field}"),
                   [{"code": option["code"], "name": _shown(option["code"], option.get("name"))}
                    for option in view["defaults"]["fields"][field]["options"]]) for field in found["defaults"]]
-    reading = needs.unread(view, datetime.now(timezone.utc).replace(tzinfo=None))  # 存回时记的是 UTC（`connections.service._now`）
+    reading = needs.unread(view, datetime.now(timezone.utc).replace(tzinfo=None), direction or None)  # 存回时记的是 UTC（`connections.service._now`）
     if reading:
         from pearnly_cowork.connections import mrerp_warm
 
