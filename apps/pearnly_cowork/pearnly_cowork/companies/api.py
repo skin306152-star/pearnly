@@ -4,6 +4,7 @@
 """
 import frappe
 
+from pearnly_core.transaction import conflicts
 from pearnly_cowork.access import scope
 from pearnly_cowork.companies import choices as saved_choices
 from pearnly_cowork.companies import ledger, notes, pending as pending_items, service
@@ -86,7 +87,7 @@ def note_delete(company, note):
 @frappe.whitelist(methods=["POST"])
 def folder_bind(company, binding):
     # CC 桌面版 `pick_folder` 交回的绑定，页面原样（JSON）转来；形状由 `company_folders` 校验
-    found = service.folder_bind(company, binding)
+    found = conflicts.attempt(service.folder_bind, company, binding)  # 几个人同时选时撞死锁整笔重来（D-295）
     frappe.db.commit()
     return found
 
@@ -110,10 +111,14 @@ def choice_forget(company, key):
 
 @frappe.whitelist(methods=["POST"])
 def choice_set(company, key, value, period=None):
+    def change():
+        row = service.get(company)
+        found = saved_choices.set_value(row, service.books(row, limit=None, each_place=True), key, value, str(period or ""))
+        service.announce("upsert", row.name, part="choices")
+        return found
+
     service.require_write()
-    row = service.get(company)
-    found = saved_choices.set_value(row, service.books(row, limit=None, each_place=True), key, value, str(period or ""))
-    service.announce("upsert", row.name, part="choices")
+    found = conflicts.attempt(change)  # 几个人同时答同一条时撞死锁整笔重来（D-295）
     frappe.db.commit()
     return found
 
@@ -121,10 +126,14 @@ def choice_set(company, key, value, period=None):
 @frappe.whitelist(methods=["POST"])
 def choice_promote(company, key, branch=None, period=None):
     """「设为全公司」（第 2 期公司规则）：账套行或 Express 历史行提升成这家公司的规则；``branch`` 给了就只管那个分店。"""
+    def change():
+        row = service.get(company)
+        found = saved_choices.promote(row, service.books(row, limit=None, each_place=True), key, str(branch or ""), str(period or ""))
+        service.announce("upsert", row.name, part="choices")
+        return found
+
     service.require_write()
-    row = service.get(company)
-    found = saved_choices.promote(row, service.books(row, limit=None, each_place=True), key, str(branch or ""), str(period or ""))
-    service.announce("upsert", row.name, part="choices")
+    found = conflicts.attempt(change)  # 几个人同时答同一条时撞死锁整笔重来（D-295）
     frappe.db.commit()
     return found
 

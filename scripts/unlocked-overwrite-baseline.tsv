@@ -53,7 +53,7 @@ apps/pearnly_cowork/pearnly_cowork/companies/choices.py	set_value	Cowork Company
 apps/pearnly_cowork/pearnly_cowork/companies/service.py	create	Cowork Company	判断	随各自改动	未判	存量（B ③ 11-28 全仓扫描）：存量（B ③ 11-28 全仓扫描）：未逐处判，改到这个函数时一并判清
 apps/pearnly_cowork/pearnly_cowork/companion/credentials.py	full_report_due	$DOCTYPE	判断	随各自改动	未判	存量（B ③ 11-28 全仓扫描）：存量（B ③ 11-28 全仓扫描）：未逐处判，改到这个函数时一并判清
 apps/pearnly_cowork/pearnly_cowork/companion/credentials.py	request_full_report	$DOCTYPE	判断	随各自改动	未判	存量（B ③ 11-28 全仓扫描）：存量（B ③ 11-28 全仓扫描）：未逐处判，改到这个函数时一并判清
-apps/pearnly_cowork/pearnly_cowork/folder_intake/company_folders.py	bind	Cowork Company Folder	判断	随各自改动	未判	存量（B ③ 11-28 全仓扫描）：存量（B ③ 11-28 全仓扫描）：未逐处判，改到这个函数时一并判清
+apps/pearnly_cowork/pearnly_cowork/folder_intake/company_folders.py	_bind	Cowork Company Folder	判断	随各自改动	未判	存量（B ③ 11-28 全仓扫描）：存量（B ③ 11-28 全仓扫描）：未逐处判，改到这个函数时一并判清
 apps/pearnly_cowork/pearnly_cowork/folder_intake/company_folders.py	unbind	Cowork Company Folder	判断	随各自改动	未判	存量（B ③ 11-28 全仓扫描）：存量（B ③ 11-28 全仓扫描）：未逐处判，改到这个函数时一并判清
 apps/pearnly_cowork/pearnly_cowork/folder_intake/rules.py	delete	Cowork Folder Intake File	判断	随各自改动	未判	存量（B ③ 11-28 全仓扫描）：存量（B ③ 11-28 全仓扫描）：未逐处判，改到这个函数时一并判清
 apps/pearnly_cowork/pearnly_cowork/history/removal.py	delete	$DOCTYPE	判断	随各自改动	未判	存量（B ③ 11-28 全仓扫描）：存量（B ③ 11-28 全仓扫描）：未逐处判，改到这个函数时一并判清
@@ -103,7 +103,6 @@ apps/pearnly_dms/pearnly_dms/intake/flow.py	execute	Pearnly LINE Session	跨函�
 apps/pearnly_dms/pearnly_dms/intake/flow.py	handle_postback	Pearnly LINE Session	跨函数	④	真	存量（B ③ 11-28 全仓扫描）：LINE 会话读改写：读出 payload 改完 set_session 整份写回，连发两条时后到的静默丢失（总表 K15 / D1）；随 ④ 改 line_session 根函数
 apps/pearnly_dms/pearnly_dms/intake/flow.py	merge_session	Pearnly LINE Session	跨函数	④	真	存量（B ③ 11-28 全仓扫描）：LINE 会话读改写：读出 payload 改完 set_session 整份写回，连发两条时后到的静默丢失（总表 K15 / D1）；随 ④ 改 line_session 根函数
 apps/pearnly_dms/pearnly_dms/intake/flow.py	run_dedup	Pearnly LINE Session	跨函数	④	真	存量（B ③ 11-28 全仓扫描）：LINE 会话读改写：读出 payload 改完 set_session 整份写回，连发两条时后到的静默丢失（总表 K15 / D1）；随 ④ 改 line_session 根函数
-apps/pearnly_dms/pearnly_dms/intake/id_card.py	match_customer	DMS Customer Link	判断	随各自改动	未判	存量（B ③ 11-28 全仓扫描）：存量（B ③ 11-28 全仓扫描）：未逐处判，改到这个函数时一并判清
 apps/pearnly_dms/pearnly_dms/line/text_router.py	route	Pearnly LINE Session	跨函数	④	真	存量（B ③ 11-28 全仓扫描）：LINE 会话读改写：读出 payload 改完 set_session 整份写回，连发两条时后到的静默丢失（总表 K15 / D1）；随 ④ 改 line_session 根函数
 apps/pearnly_dms/pearnly_dms/menu/menu_flow.py	after_customer_saved	Pearnly LINE Session	跨函数	④	真	存量（B ③ 11-28 全仓扫描）：LINE 会话读改写：读出 payload 改完 set_session 整份写回，连发两条时后到的静默丢失（总表 K15 / D1）；随 ④ 改 line_session 根函数
 apps/pearnly_erp_portal/pearnly_erp_portal/access/setup.py	migrate_members	User	借函数	随各自改动	未判	存量（B ③ 11-28 全仓扫描）：存量（B ③ 11-28 全仓扫描）：未逐处判，改到这个函数时一并判清

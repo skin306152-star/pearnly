@@ -2314,7 +2314,8 @@ class CompanyFolderBindings(unittest.TestCase):
             resolve=resolve, state=lambda device, connection: states.get(connection, {}) if device else {},
             of=lambda row: (row.get("reader_device") or "", row.get("reader") or row.get("connection")),
             ref=lambda row: contracts.reader_ref(row.get("reader_device"), row.get("reader")))
-        modules = {"frappe": frappe,
+        modules = {"frappe": frappe, "pearnly_core": types.ModuleType("pearnly_core"),
+                   "pearnly_core.transaction": types.SimpleNamespace(keyed=types.SimpleNamespace(write=lambda change: change(False))),
                    "frappe.utils": types.SimpleNamespace(get_datetime=lambda value: value,
                                                          now_datetime=lambda: datetime(2026, 10, 15, 9, 0)),
                    "pearnly_cowork": types.ModuleType("pearnly_cowork"),

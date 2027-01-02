@@ -109,7 +109,7 @@ class Rules(unittest.TestCase):
         self.held = {"count.write"}
         self.db.exists.side_effect = lambda doctype, name: name == "PC-00001"
         with mock.patch.object(self.c, "find", side_effect=lambda text: "PC-00002" if text == "M" else None), \
-                mock.patch.object(self.c, "create", return_value={"name": "PC-00003"}) as create:
+                mock.patch.object(self.c, "_add", return_value="PC-00003") as create:
             self.assertEqual(self.c.accept("PC-00001"), "PC-00001")
             self.assertEqual(self.c.accept("M"), "PC-00002")
             self.assertEqual(self.c.accept("ไซส์ XL"), "PC-00003")

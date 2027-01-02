@@ -86,7 +86,9 @@ def create(workspace, title, request_id, gl_rows, vat_rows, header=None, parse_i
 		"inputs_json": recon_contracts.inputs_json(gl=rows[0]),
 		"created_by": frappe.session.user, "created_at": now_datetime(), **{
 			field: summary_value[field] for field in TASK_SUMMARY_FIELDS}})
-	persist(task)
+	made = TASKS.add(task, persist)
+	if made:
+		return made
 	_persist_rows(task, results)
 	return {"name": name, "replayed": False, "summary": summary_value, "row_count": len(results),
 		"parse_info": parse_values}

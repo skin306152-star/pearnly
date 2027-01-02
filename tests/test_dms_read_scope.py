@@ -26,7 +26,8 @@ def _stub_frappe():
     endpoints.read_password = lambda *args, **kwargs: "admin-secret"
     core = types.ModuleType("pearnly_core")
     core.endpoints = endpoints
-    return {"frappe": frappe, "pearnly_core": core, "pearnly_core.endpoints": endpoints}
+    return {"frappe": frappe, "pearnly_core": core, "pearnly_core.endpoints": endpoints,
+            "pearnly_core.transaction": types.SimpleNamespace(keyed=None)}
 
 
 class Account:

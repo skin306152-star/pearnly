@@ -10,6 +10,7 @@ import frappe
 from frappe import _
 from frappe.utils import now_datetime
 
+from pearnly_core.transaction import keyed
 from pearnly_cowork.pos_import import contracts
 
 DOCTYPE = "Cowork POS Layout"
@@ -66,8 +67,13 @@ def remember(workspace, company, fingerprint, headers, layout, *, origin="person
     """记下 / 改掉这份版式（同一公司同一指纹只有一条）。"""
     if not contracts.valid_layout(layout) or not company or len(company) > 140 or origin not in ("auto", "person"):
         frappe.throw(_("pos.layout_invalid"))
+    # 两个人同一刻导同一版式的表：后到的改成它的值，不报「已存在」
+    return keyed.write(lambda taken: _remember(workspace, company, fingerprint, headers, layout, origin, taken))
+
+
+def _remember(workspace, company, fingerprint, headers, layout, origin, taken):
     name = _key(workspace, company, fingerprint)
-    existing = frappe.db.exists(DOCTYPE, name)
+    existing = taken or frappe.db.exists(DOCTYPE, name)
     doc = frappe.get_doc(DOCTYPE, name, for_update=True) if existing else frappe.get_doc({
         "doctype": DOCTYPE, "layout_key": name, "workspace": workspace, "company": company,
         "fingerprint": fingerprint})

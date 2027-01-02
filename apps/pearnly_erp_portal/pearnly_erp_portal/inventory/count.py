@@ -630,7 +630,8 @@ def create_product_here(*, count, code, product_name, internal_code=None, track_
     product_service._assert_unique(None, values.get("barcode"), qr=values.get("qr_payload"), owner=values["express_company"],
                                    company=company)  # 按这份盘点的公司核，不看本人此刻切在哪家（D-299）
     doc = frappe.get_doc({"doctype": PRODUCT, **values})
-    doc.insert(ignore_permissions=True)  # 建档权限只放这一条路（`count.write`）；商品页的其余能力照旧要 `products.manage`
+    # 建档权限只放这一条路（`count.write`）；商品页的其余能力照旧要 `products.manage`
+    product_service.store(doc, lambda: doc.insert(ignore_permissions=True))
     product_photos.attach(doc.name, doc.image_url)
     return {"name": doc.name, "created": True}
 

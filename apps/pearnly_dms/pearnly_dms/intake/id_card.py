@@ -18,6 +18,8 @@ import frappe
 from frappe import _
 from frappe.utils import now
 
+from pearnly_core.transaction import conflicts, keyed
+
 INTAKE = "DMS ID Card Intake"
 LINK = "DMS Customer Link"
 
@@ -77,6 +79,24 @@ def create_id_card_intake(
     return doc.name
 
 
+def _linked(id_number, lock=False):
+    """这个证件号的对照；没有回 None。``lock``：别人刚记的，普通读还看不到，加锁读。"""
+    return frappe.db.get_value(LINK, {"id_number": id_number}, ["name", "external_customer_ref"], as_dict=True,
+                               for_update=lock)
+
+
+def _link(doc, external_customer_ref) -> None:
+    frappe.get_doc({
+        "doctype": LINK,
+        "id_number": doc.id_number,
+        "full_name": doc.full_name,
+        "external_customer_ref": external_customer_ref,
+        "endpoint": doc.endpoint,
+        "is_new_customer": 1,
+        "last_verified_at": now(),
+    }).insert()
+
+
 def match_customer(name: str, *, external_customer_ref: str | None = None) -> dict:
     """客户匹配。证件号已在本地对照表里 → 视为已有客户，复用其 DMS 引用。
 
@@ -88,9 +108,11 @@ def match_customer(name: str, *, external_customer_ref: str | None = None) -> di
     if doc.status not in ("uploaded", "recognized"):
         frappe.throw(_("Cannot match while the status is {0}").format(doc.status))
 
-    existing = frappe.db.get_value(
-        LINK, {"id_number": doc.id_number}, ["name", "external_customer_ref"], as_dict=True
-    )
+    existing = _linked(doc.id_number)
+    if not existing and external_customer_ref:
+        # 别人同一刻先记了同一个证件号：用那一条，同「已有客户」
+        existing = keyed.write(lambda taken: _linked(doc.id_number, lock=True) if taken
+                               else _link(doc, external_customer_ref))
 
     if existing:
         doc.external_ref = existing.external_customer_ref
@@ -99,16 +121,6 @@ def match_customer(name: str, *, external_customer_ref: str | None = None) -> di
             LINK, existing.name, "last_verified_at", now(), update_modified=False
         )
     elif external_customer_ref:
-        link = frappe.get_doc({
-            "doctype": LINK,
-            "id_number": doc.id_number,
-            "full_name": doc.full_name,
-            "external_customer_ref": external_customer_ref,
-            "endpoint": doc.endpoint,
-            "is_new_customer": 1,
-            "last_verified_at": now(),
-        })
-        link.insert()
         doc.external_ref = external_customer_ref
         doc.match_result = "new"
     else:
@@ -203,7 +215,7 @@ def api_create_intake(**kwargs):
 @frappe.whitelist(methods=["POST"])
 def api_match_customer(name, **kwargs):
     kwargs.pop("cmd", None)
-    return match_customer(name, **kwargs)
+    return conflicts.attempt(match_customer, name, **kwargs)  # 几个人同时记同一个证件号时撞死锁整笔重来（D-295）
 
 
 @frappe.whitelist(methods=["POST"])

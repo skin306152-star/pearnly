@@ -9,6 +9,7 @@ import hashlib
 import frappe
 from frappe import _
 
+from pearnly_core.transaction import conflicts, keyed
 from pearnly_cowork.reconciliation.recon_contracts import json_loads
 
 ROW_LIMIT = 200
@@ -75,6 +76,23 @@ class ReconTasks:
 		if existing.request_digest != request_digest:
 			frappe.throw(_("reconciliation.request_conflict"))
 		return {"name": name, "replayed": True, "summary": json_loads(existing.summary_json)}
+
+	def add(self, doc, persist):
+		"""存下这一份，回 None。同一个请求的另一次（重发、连点）同一刻先存好了：回那一份，不报「已存在」。"""
+		def change(taken):
+			if not taken:
+				persist(doc)
+				return None
+			# 别人刚提交的，普通读在这笔事务里还看不到：加锁读
+			made = frappe.db.get_value(self.task, doc.record_id, ["request_digest", "summary_json", "workspace", "status"],
+				as_dict=True, for_update=True)
+			if not made:
+				frappe.throw(_(conflicts.BUSY))
+			if made.request_digest != doc.request_digest or made.workspace != doc.workspace:
+				frappe.throw(_("reconciliation.request_conflict"))
+			return {"name": doc.record_id, "replayed": True, "summary": json_loads(made.summary_json), "status": made.status}
+
+		return keyed.write(change)
 
 	def records(self, workspace, start=0, limit=50, sort_by=None, sort_order=None):
 		self.access.require(workspace)

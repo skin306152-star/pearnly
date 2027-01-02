@@ -18,6 +18,7 @@ import frappe
 from frappe import _
 
 from pearnly_core.endpoints import read_password
+from pearnly_core.transaction import keyed
 
 # 本站只连一个 DMS（老产品把地址写死隐藏，向导只维护一组账号密码）。保持一致。
 ADAPTER = "mrerp_dms"
@@ -222,6 +223,12 @@ def _forget_session(system_url: str, username: str) -> None:
     session_cache.forget(dms_login_key(login_url, username))
 
 
+def _add_account(doc) -> None:
+    """登记一个系统账号；别人同一刻先登记了同名的：照「已在用」报。"""
+    if keyed.taken(lambda: doc.insert(ignore_permissions=True)):
+        frappe.throw(_("This account is already used by an operator or another system account"))
+
+
 def _taken_names(*, ignore: set, purpose: str) -> set:
     """不能登记的用户名 —— 同一账号不能同时给两处用，DMS 会把重复登录踢下线：
 
@@ -318,9 +325,9 @@ def _set_read_account(username: str, password: str, system_url: str | None = Non
             _forget_session(url, old)
     for row in current:
         frappe.delete_doc(SYSTEM_ACCOUNT, row.name, ignore_permissions=True)
-    frappe.get_doc({"doctype": SYSTEM_ACCOUNT, "username": username, "password": password,
-                    "purpose": "read", "enabled": 1, "last_status": "ok",
-                    "last_checked_at": frappe.utils.now_datetime()}).insert(ignore_permissions=True)
+    _add_account(frappe.get_doc({"doctype": SYSTEM_ACCOUNT, "username": username, "password": password,
+                                 "purpose": "read", "enabled": 1, "last_status": "ok",
+                                 "last_checked_at": frappe.utils.now_datetime()}))
     frappe.db.commit()
     from pearnly_dms.connections import snapshots as connection_snapshots
 
@@ -418,6 +425,6 @@ def _save_write_accounts(accounts) -> dict:
         if name:
             doc.save(ignore_permissions=True)
         else:
-            doc.insert(ignore_permissions=True)
+            _add_account(doc)
     frappe.db.commit()
     return {"ok": True}

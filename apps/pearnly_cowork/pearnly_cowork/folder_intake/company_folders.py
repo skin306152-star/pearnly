@@ -25,6 +25,7 @@ import frappe
 from frappe import _
 from frappe.utils import get_datetime, now_datetime
 
+from pearnly_core.transaction import keyed
 from pearnly_cowork.folder_intake import agent, contracts, readers
 from pearnly_cowork.folder_intake.access import COMPANY_FOLDER, RULE, write
 
@@ -86,8 +87,16 @@ def bind(company, binding, user) -> dict:
     """写入或替换这家公司在这台电脑（读者）上的文件夹；回这一行此刻的样子（`view` 的一项）。调用方已核过公司存在、
     当前用户能录入。"""
     company = _company(company)
-    values = _clean(binding)
-    name = _existing(company, values["reader"], values["reader_device"])
+    values = {**_clean(binding), "bound_by": user, "bound_at": now_datetime()}
+    # 两个人同一刻给同一家公司选文件夹：后到的改成它的值，不报「已存在」
+    keyed.write(lambda taken: _bind(company, values, taken))
+    return next((row for row in view(company) if (row["reader"], row["reader_device"])
+                 == (values["reader"], values["reader_device"])), {})
+
+
+def _bind(company, values, taken) -> None:
+    name = (binding_key(company, values["reader"], values["reader_device"]) if taken
+            else _existing(company, values["reader"], values["reader_device"]))
     if name:
         doc = frappe.get_doc(COMPANY_FOLDER, name, for_update=True)
     else:
@@ -99,10 +108,8 @@ def bind(company, binding, user) -> dict:
             # 这个键的那一行字段已经变了（补丁回填、电脑改挂、认出电脑接手）：按字段它不是这一行，换个键另起
             key = uuid4().hex
         doc.update({"binding_key": key, "company": company})
-    doc.update({**values, "bound_by": user, "bound_at": now_datetime()})
+    doc.update(values)
     write(doc)
-    return next((row for row in view(company) if (row["reader"], row["reader_device"])
-                 == (values["reader"], values["reader_device"])), {})
 
 
 def _existing(company, reader, reader_device):

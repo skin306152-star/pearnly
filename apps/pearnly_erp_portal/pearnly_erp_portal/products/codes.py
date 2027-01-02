@@ -46,41 +46,43 @@ def _scope(owner):
     return (" and ifnull(p.express_company, '') in ('', %s)", [owner]) if owner else ("", [])
 
 
-def holders(value, *, owner=None, exclude=None, company=None) -> list:
+def holders(value, *, owner=None, exclude=None, company=None, lock=False) -> list:
     """这个码在看得到的范围里被哪些商品占着：``[{product, product_name, kind}]``（按库的排序规则比）。``company``：给本地档查的是哪家公司在用，
-    别家公司从账本同步来的物料不算（D-299，01-02 主会话定）；按台记录的号照旧全租户核。"""
+    别家公司从账本同步来的物料不算（D-299，01-02 主会话定）；按台记录的号照旧全租户核。
+    ``lock``：别人刚提交的，普通读在这笔事务里还看不到，加共享锁读。"""
     value = str(value or "").strip()
     if not value:
         return []
     scope, params = _scope(owner or company)
     skip = " and p.name != %s" if exclude else ""
     extra = [exclude] if exclude else []
+    tail = "limit 5 lock in share mode" if lock else "limit 5"
     out = []
     for field in FIELDS:
-        rows = frappe.db.sql(f"select p.name, p.product_name, p.express_company from `tab{PRODUCT}` p where p.`{field}` = %s{skip}{scope} limit 5",
+        rows = frappe.db.sql(f"select p.name, p.product_name, p.express_company from `tab{PRODUCT}` p where p.`{field}` = %s{skip}{scope} {tail}",
                              [value, *extra, *params], as_dict=True)
         out += [{"product": row.name, "product_name": row.product_name, "kind": field,
                  "express_company": row.express_company or ""} for row in rows]
     rows = frappe.db.sql(f"""select p.name, p.product_name, p.express_company from `tab{UNIT}` u join `tab{PRODUCT}` p
-        on p.name = u.parent and u.parenttype = %s where u.barcode = %s{skip}{scope} limit 5""",
+        on p.name = u.parent and u.parenttype = %s where u.barcode = %s{skip}{scope} {tail}""",
                          [PRODUCT, value, *extra, *params], as_dict=True)
     out += [{"product": row.name, "product_name": row.product_name, "kind": UNIT_BARCODE,
              "express_company": row.express_company or ""} for row in rows]
     serial_scope = " and s.company = %s" if owner else ""
     for field, slot in SERIAL_FIELDS.items():
         rows = frappe.db.sql(f"""select p.name, p.product_name, p.serial_kind, s.company from `tab{SERIAL}` s join `tab{PRODUCT}` p
-            on p.name = s.product where s.`{field}` = %s and ifnull(s.serial_key, '') != ''{skip}{serial_scope} limit 5""",
+            on p.name = s.product where s.`{field}` = %s and ifnull(s.serial_key, '') != ''{skip}{serial_scope} {tail}""",
                              [value, *extra, *([owner] if owner else [])], as_dict=True)
         out += [{"product": row.name, "product_name": row.product_name, "kind": field, "express_company": row.company or "",
                  "label": f"serial.{row.serial_kind if row.serial_kind == 'device' else 'vehicle'}.{slot}"} for row in rows]
     return out
 
 
-def assert_free(value, *, owner=None, exclude=None, company=None):
+def assert_free(value, *, owner=None, exclude=None, company=None, lock=False):
     """新建 / 修改商品的码之前核：撞了就拒，报出撞的那件商品与那种码。撞到的是别家公司从 Express 同步来的档（这个人平时看
     不到那家的主档）只说「已被占用」，不带名称（验收 10-26）。"""
     refuse_web_address(value)
-    found = holders(value, owner=owner, exclude=exclude, company=company)
+    found = holders(value, owner=owner, exclude=exclude, company=company, lock=lock)
     if not found:
         return
     hit = found[0]

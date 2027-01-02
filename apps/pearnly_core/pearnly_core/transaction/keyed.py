@@ -20,4 +20,14 @@ def write(change):
     return change(True)
 
 
-__all__ = ["write"]
+def taken(save) -> bool:
+    """只存一次：``save()`` 存成回假；撞了别人同一刻先存的，退回这一步之前、回真，用那一份还是报「已存在」由调用方定。"""
+    def change(again):
+        if not again:
+            save()
+        return again
+
+    return write(change)
+
+
+__all__ = ["taken", "write"]

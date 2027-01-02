@@ -17,6 +17,7 @@ from frappe import _
 from frappe.utils import now, nowdate
 
 from pearnly_core.desk import list_filters
+from pearnly_core.transaction import conflicts, keyed
 from pearnly_erp_portal.access import guard, listing
 from pearnly_erp_portal.cashier import contracts, shifts, terminals, vat
 from pearnly_erp_portal.inventory import positions, serials, stock, warehouses
@@ -147,11 +148,9 @@ def create_sale(*, lines, payments, sold_at=None, shift=None, terminal=None,
     if not isinstance(lines, list) or not lines:
         frappe.throw(_(LINES_REQUIRED))
 
-    if client_uuid:
-        existing = frappe.db.get_value(DT, {"client_uuid": client_uuid}, "name")
-        if existing:
-            _get(existing)
-            return {"name": existing, "deduped": True}
+    made = _already_made(client_uuid)
+    if made:
+        return made
 
     shift_doc = _resolve_shift(shift, terminal)
     terminal_doc = frappe.get_doc("ERP POS Terminal", terminals.resolve(terminal or shift_doc.terminal))
@@ -215,12 +214,38 @@ def create_sale(*, lines, payments, sold_at=None, shift=None, terminal=None,
         "payments": normalized,
     })
     serials.set_doc_serials(doc, lines)  # 按台管理的商品：这一行卖出的台（`inventory.serials`）
-    doc.receipt_no = _receipt_no(doc)
-    doc.insert(ignore_permissions=True)
+    made = _insert(doc)
+    if made:
+        return made
     _move_stock(doc, direction="out")
     frappe.db.commit()
     return {"name": doc.name, "receipt_no": doc.receipt_no, "grand_total": float(doc.grand_total),
             "vat_amount": float(doc.vat_amount or 0), "change_amount": float(doc.change_amount or 0), "deduped": False}
+
+
+def _already_made(client_uuid) -> dict | None:
+    """同一次结账 / 退货（``client_uuid``）已经落过单：回那一张，带单号与金额（页面照它显示）；没有回 None。"""
+    name = frappe.db.get_value(DT, {"client_uuid": client_uuid}, "name") if client_uuid else None
+    if not name:
+        return None
+    doc = _get(name)
+    return {"name": doc.name, "receipt_no": doc.receipt_no, "grand_total": float(doc.grand_total),
+            "vat_amount": float(doc.vat_amount or 0), "change_amount": float(doc.change_amount or 0), "deduped": True}
+
+
+def _insert(doc) -> dict | None:
+    """取号并落单，回 None。连点结账、断网重发时同一次的另一个请求先落好了：这边什么都不留（号也退回），回先落好的那张。"""
+    def save():
+        doc.receipt_no = _receipt_no(doc)
+        doc.insert(ignore_permissions=True)
+
+    if not keyed.taken(save):
+        return None
+    frappe.db.rollback()  # 落单之前只读过：换一笔新事务才看得到别人刚提交的那张
+    made = _already_made(doc.client_uuid)
+    if not made:
+        frappe.throw(_(conflicts.BUSY))
+    return made
 
 
 def _move_stock(doc, *, direction: str) -> dict | None:
@@ -386,12 +411,11 @@ def get_sale(name) -> dict:
 def refund(name, *, lines=None, payments=None, reason=None, client_uuid=None) -> dict:
     """退货：按原单退，数量不得超过已售；库存按原样加回。"""
     guard.require("cashier.write" if guard.has("cashier.write") else "receipts.write")
+    frappe.db.commit()  # 只读过：结束读视图，拿到锁之后才读得到别人刚退的那几张（同 `api_void_sale`）
     frappe.db.sql("select name from `tabERP Sale` where name=%s for update", (name,))
-    if client_uuid:
-        existing = frappe.db.get_value(DT, {"client_uuid": client_uuid}, "name")
-        if existing:
-            _get(existing)
-            return {"name": existing, "deduped": True}
+    made = _already_made(client_uuid)
+    if made:
+        return made
     original = _get(name)
     if (guard.own_only(DT)
             and original.cashier != frappe.session.user):
@@ -477,8 +501,9 @@ def refund(name, *, lines=None, payments=None, reason=None, client_uuid=None) ->
         "payments": normalized,
     })
     serials.set_doc_serials(doc, wanted)
-    doc.receipt_no = _receipt_no(doc)
-    doc.insert(ignore_permissions=True)
+    made = _insert(doc)
+    if made:
+        return made
     _move_stock(doc, direction="in")
     frappe.db.commit()
     return {"name": doc.name, "receipt_no": doc.receipt_no,

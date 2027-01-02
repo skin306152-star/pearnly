@@ -8,6 +8,7 @@ from frappe import _
 
 from pearnly_core import browser_text
 from pearnly_core.desk import equal_rows, list_filters
+from pearnly_core.transaction import keyed
 from pearnly_erp_portal.access import guard, listing, rules
 from pearnly_erp_portal.products import categories, codes, contracts, photos, workbook
 
@@ -160,6 +161,16 @@ def _assert_unique(code, barcode, *, exclude: str | None = None, owner: str | No
             codes.assert_free(value, owner=owner, exclude=exclude, company=None if owner else company or codes.active_company())
 
 
+def store(doc, save, *, owner=None) -> None:
+    """存这件商品；别人同一刻先用了同一个编码 / 内部编码（核的时候还没有）：照「已被占用」报，不露数据库原文。"""
+    if not keyed.taken(save):
+        return
+    for value in (doc.code, doc.internal_code):
+        if value:
+            codes.assert_free(value, owner=owner, exclude=doc.name, lock=True)
+    frappe.throw(_(codes.TAKEN))
+
+
 def _internal(value):
     return _text(value, contracts.MAX_INTERNAL_CODE) or None
 
@@ -290,7 +301,7 @@ def create_product(*, product_name, code=None, barcode=None, unit=None, unit_pri
     _assert_unique(values["code"], values["barcode"], internal=values["internal_code"], qr=values["qr_payload"])
 
     doc = frappe.get_doc({"doctype": DOCTYPE, **values})
-    doc.insert()
+    store(doc, doc.insert)
     photos.attach(doc.name, doc.image_url)
     if opening:
         from pearnly_erp_portal.inventory import opening_batch
@@ -433,7 +444,8 @@ def update_product(name: str, **changes):
         changes.pop("internal_code")
     internal = _internal(changes["internal_code"]) if "internal_code" in changes else doc.internal_code
     qr = _text(changes.get("qr_payload"), contracts.MAX_QR) if "qr_payload" in changes else None
-    _assert_unique(None, barcode if barcode != doc.barcode else None, exclude=doc.name, owner=doc.get("express_company"),
+    owner = doc.get("express_company")
+    _assert_unique(None, barcode if barcode != doc.barcode else None, exclude=doc.name, owner=owner,
                    internal=internal if internal != doc.internal_code else None, qr=qr if qr != doc.qr_payload else None)
     if "internal_code" in changes:
         doc.internal_code = internal
@@ -477,7 +489,7 @@ def update_product(name: str, **changes):
         doc.vat_applicable = 1 if changes["vat_applicable"] in (True, 1, "1", "true") else 0
     if "is_active" in changes:
         doc.is_active = 1 if changes["is_active"] in (True, 1, "1", "true") else 0
-    doc.save()
+    store(doc, doc.save, owner=owner)
     if "image_url" in changes:
         photos.attach(doc.name, doc.image_url, previous_image)
     frappe.db.commit()

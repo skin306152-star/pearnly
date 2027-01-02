@@ -18,6 +18,7 @@ import frappe
 from pearnly_core.cc_desktop import contracts
 from pearnly_core.cc_desktop.documents import new, persist, remove
 from pearnly_core.remote import documents, rules
+from pearnly_core.transaction import keyed
 
 DOCTYPE = "Pearnly Remote Computer"
 _BOX, _ANSWER = "pearnly:remote_box:", "pearnly:remote_answer:"
@@ -42,12 +43,17 @@ def find(device_key) -> str:
 
 def register(device_key, label, *, user, channel_digest, moment) -> dict:
     """这台电脑登记成只能远程控制；已经登记过的换一把新密钥（本机丢了才会再来要）。密钥只在这里给一次。"""
-    digest, label = _digest(device_key), contracts.text(label, maximum=140, optional=True)
-    name = find(device_key)
+    values = {"computer_label": contracts.text(label, maximum=140, optional=True), "channel_digest": channel_digest,
+              "registered_by": user, "registered_at": moment}
+    # 同一台电脑的另一次登记（重发、连点）同一刻先建好了：换成这一次的密钥，不报「已存在」
+    return keyed.write(lambda taken: _register(_digest(device_key), values, taken))
+
+
+def _register(digest, values, taken) -> dict:
+    name = frappe.db.get_value(DOCTYPE, {"device_digest": digest}, "name", for_update=taken)  # 别人刚建的，普通读还看不到
     token = rules.computer_token(name or (name := rules.new_computer()))
-    values = {"computer_label": label, "channel_digest": channel_digest, "token_digest": rules.token_digest(token), "registered_by": user,
-              "registered_at": moment}
-    if frappe.db.exists(DOCTYPE, name):
+    values = {**values, "token_digest": rules.token_digest(token)}
+    if taken or frappe.db.exists(DOCTYPE, name):
         doc = frappe.get_doc(DOCTYPE, name, for_update=True)
         doc.update(values)  # overwrite-ok: 整份换成这一次登记的，不是读出再算；行已锁
         persist(doc)

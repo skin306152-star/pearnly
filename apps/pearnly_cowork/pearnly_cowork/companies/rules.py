@@ -23,6 +23,7 @@ from pearnly_cowork.companies.access import CHOICE, COMPANY, read, write
 from pearnly_cowork.push.express import company_choices
 from pearnly_core.express_rules.push.choices import KINDS, several_party_taxes, stale_party_subject
 from pearnly_core.account import names as person_names
+from pearnly_core.transaction import keyed
 
 RULES_MAX = 500
 # 代录资料区拖动时按公司记住的分组（主会话 10-27）：归类键是对方（进项看卖方、销项看买方）税号 + 分店、没有税号按名称，
@@ -88,9 +89,18 @@ def save(company, *, workspace, kind, subject, value, branch="", subject_label="
             or not isinstance(subject, str) or not subject or len(subject) > 1000 or branch is None \
             or not value or len(value) > company_choices.VALUE_MAX:
         frappe.throw(_("cowork.company.choice_unsupported"))
+    evidence = json.dumps(evidence or {}, ensure_ascii=False, default=str)
+    values = {"value": value, "subject_label": str(subject_label or "")[:LABEL_MAX],
+              "value_label": str(value_label or "")[:LABEL_MAX], "source": SOURCES[0],
+              "evidence_json": evidence if len(evidence) <= EVIDENCE_MAX else "{}",
+              "session": str(session or "")[:140], "set_by": frappe.session.user, "set_at": now_datetime()}
+    # 两个人同一刻答同一条：后到的改成它的值，不报「已存在」
+    return keyed.write(lambda taken: _save(company, workspace, kind, subject, branch, values, taken))
+
+
+def _save(company, workspace, kind, subject, branch, values, taken) -> dict:
     name = rule_key(company, kind, subject, branch)
-    now, user = now_datetime(), frappe.session.user
-    existing = frappe.db.exists(CHOICE, name)
+    existing = taken or frappe.db.exists(CHOICE, name)
     if existing:
         doc = read(CHOICE, name, for_update=True)
     else:
@@ -100,11 +110,7 @@ def save(company, *, workspace, kind, subject, value, branch="", subject_label="
         doc = frappe.new_doc(CHOICE)
         doc.update({"input_key": name, "company": company, "workspace": workspace, "kind": kind,
                     "subject": subject, "branch": branch})
-    evidence = json.dumps(evidence or {}, ensure_ascii=False, default=str)
-    doc.update({"value": value, "subject_label": str(subject_label or "")[:LABEL_MAX],
-                "value_label": str(value_label or "")[:LABEL_MAX], "source": SOURCES[0],
-                "evidence_json": evidence if len(evidence) <= EVIDENCE_MAX else "{}",
-                "session": str(session or "")[:140], "set_by": user, "set_at": now})
+    doc.update(values)
     write(doc)
     return {**view(doc), "created": not existing}
 

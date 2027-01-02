@@ -12,6 +12,7 @@
 import frappe
 from frappe import _
 
+from pearnly_core.transaction import conflicts, keyed
 from pearnly_erp_portal.access import guard
 
 DOCTYPE = "ERP Product Category"
@@ -69,8 +70,14 @@ def create(category_name) -> dict:
     if find(text):
         frappe.throw(_(NAME_EXISTS))
     doc = frappe.get_doc({"doctype": DOCTYPE, "category_name": text, "is_active": 1})
-    doc.insert(ignore_permissions=True)  # 权限上面已判（盘点岗也能建），原生 DocPerm 不给盘点岗写
+    _store(lambda: doc.insert(ignore_permissions=True))  # 权限上面已判（盘点岗也能建），原生 DocPerm 不给盘点岗写
     return {"name": doc.name, "category_name": doc.category_name, "is_active": 1}
+
+
+def _store(save) -> None:
+    """存这个分类；别人同一刻先存了同名的：照「已有这个分类」报。"""
+    if keyed.taken(save):
+        frappe.throw(_(NAME_EXISTS))
 
 
 def ensure(category_name) -> str | None:
@@ -78,7 +85,23 @@ def ensure(category_name) -> str | None:
     text = _clean(category_name)
     if not text:
         return None
-    return find(text) or (create(text)["name"] if can_create() else require(text))
+    found = find(text)
+    if found or not can_create():
+        return found or require(text)
+    return keyed.write(lambda taken: _adopt(text) if taken else _add(text))
+
+
+def _add(text) -> str:
+    return frappe.get_doc({"doctype": DOCTYPE, "category_name": text, "is_active": 1}).insert(ignore_permissions=True).name
+
+
+def _adopt(text) -> str:
+    """别人同一刻先建好的同名分类。碰一下修改时间：这笔事务自己改过的行，后面的普通读（建商品时核分类）才看得到。"""
+    name = frappe.db.get_value(DOCTYPE, {"category_name": text}, "name", for_update=True)
+    if not name:
+        frappe.throw(_(conflicts.BUSY))
+    frappe.db.set_value(DOCTYPE, name, "modified", frappe.utils.now(), update_modified=False)
+    return name
 
 
 def accept(value) -> str | None:
@@ -108,7 +131,7 @@ def update(name, *, category_name=None, is_active=None) -> dict:
         doc.category_name = text
     if is_active is not None:
         doc.is_active = 1 if str(is_active) in ("1", "True", "true") else 0
-    doc.save(ignore_permissions=True)
+    _store(lambda: doc.save(ignore_permissions=True))
     return {"name": doc.name, "category_name": doc.category_name, "is_active": doc.is_active}
 
 

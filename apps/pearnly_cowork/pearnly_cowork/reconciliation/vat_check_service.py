@@ -13,6 +13,7 @@ import frappe
 from frappe import _
 from frappe.utils import now_datetime
 
+from pearnly_core.transaction import keyed
 from pearnly_cowork.reconciliation import naming, recon_tasks, vat_check_access
 from pearnly_cowork.reconciliation.export.vat_check_workbook import build_excel
 from pearnly_cowork.reconciliation.vat_check_documents import persist
@@ -79,8 +80,8 @@ def create(workspace, title, request_id, inputs, lang="th"):
 		"lang": _lang(lang), "request_key": key, "inputs_json": json.dumps(inputs, ensure_ascii=False, default=str),
 		"summary_json": json.dumps(summary, ensure_ascii=False, default=str),
 		"created_by": frappe.session.user, "created_at": now_datetime(), **_counts(summary)})
-	persist(task)
-	return {"name": name, "replayed": False}
+	# 同一个请求的另一次（重发、连点）同一刻先存好了：用那一份，不报「已存在」
+	return {"name": name, "replayed": keyed.taken(lambda: persist(task))}
 
 
 def task(task_id, *, for_update=False):

@@ -4,6 +4,8 @@ import requests
 import frappe
 from frappe import _
 
+from pearnly_core.transaction import keyed
+
 
 def enabled():
     return bool(frappe.conf.get("pearnly_billing_remote_url"))
@@ -60,16 +62,20 @@ def sync_topups(name=None):
         if not frappe.db.exists("Pearnly Tenant", values["tenant"]):
             # A foreign control plane must not import tenants into this one.
             continue
-        if frappe.db.exists("Pearnly Topup Request", item["name"]):
-            frappe.db.set_value("Pearnly Topup Request", item["name"], values, update_modified=False)
-        else:
-            doc = frappe.get_doc({"doctype": "Pearnly Topup Request", **values})
-            doc.flags.billing_remote_sync = True
-            doc.insert(ignore_permissions=True, set_name=item["name"])
+        keyed.write(lambda taken: _copy_topup(item["name"], values, taken))  # 两个管理员同时开列表：后到的改成同样的值
         frappe.db.set_value("Pearnly Topup Request", item["name"], {
             "creation": item["creation"], "modified": item["modified"],
         }, update_modified=False)
     frappe.db.commit()
+
+
+def _copy_topup(name, values, taken):
+    if taken or frappe.db.exists("Pearnly Topup Request", name):
+        frappe.db.set_value("Pearnly Topup Request", name, values, update_modified=False)
+        return
+    doc = frappe.get_doc({"doctype": "Pearnly Topup Request", **values})
+    doc.flags.billing_remote_sync = True
+    doc.insert(ignore_permissions=True, set_name=name)
 
 
 def topups(name=None, pending=False):

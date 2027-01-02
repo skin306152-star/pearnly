@@ -133,7 +133,9 @@ def create(workspace, title, request_id, statement_rows, gl_rows, header=None,
 		"run_info_json": bank_recon_contracts.json_dumps(run_values),
 		"created_by": frappe.session.user, "created_at": now_datetime(), **{
 			field: summary_value.get(field, 0) for field in TASK_SUMMARY_FIELDS}})
-	persist(task)
+	made = TASKS.add(task, persist)
+	if made:
+		return made
 	_persist_rows(task, results)
 	return {"name": name, "replayed": False, "status": task.status, "summary": summary_value,
 		"row_count": len(results), "run_info": run_values}

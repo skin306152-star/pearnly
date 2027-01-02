@@ -451,3 +451,11 @@ reason = "远程画面什么时候停、降、断开：要连上真的电脑、�
 [[file]]
 file = "frontend/assistant/src/lib/remote-typing.ts"
 reason = "远程打字怎么从手机键盘变成按键：要连上真的电脑、按几分钟到半小时计，回归实验室没有被控组件；规则由 tests/test_assistant_ui.py 的 test_remote_typing_sends_while_the_word_is_still_being_composed 离线守住，三星 + Windows 实机验过"
+
+[[file]]
+file = "apps/pearnly_control/pearnly_control/provisioning.py"
+reason = "控制面开通：真开通会在身份服务建登录客户端、建产品站点（对外写入），回归实验室没有身份服务、不跑；离线由 tests/test_cloud_onboarding.py 与 tests/test_keyed_sites.py 守住，两次开通同时到、两张单抢同一站点名由实验栈真库并发核过（docs/work/2027-01-02-taken-keys.md）"
+
+[[file]]
+file = "apps/pearnly_dms/pearnly_dms/intake/id_card.py"
+reason = "证件资料登记与匹配的接口：没有页面或 LINE 入口调用它（LINE 建客走 intake/flow.py，有自己的流程），没有流程可点；离线由 tests/test_keyed_sites.py 守住，同一证件号同时登记由实验栈真库并发核过（docs/work/2027-01-02-taken-keys.md）"

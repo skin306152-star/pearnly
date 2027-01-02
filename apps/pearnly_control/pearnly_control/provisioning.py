@@ -37,6 +37,7 @@ from pearnly_control import infra
 from pearnly_control.account import identity_pools
 from pearnly_control.onboarding.line_ids import clean_credential, incomplete
 from pearnly_core import keycloak_admin as kc
+from pearnly_core.transaction import keyed
 
 REQUEST = "Pearnly Provisioning Request"
 DEPLOYMENT = "Pearnly Deployment"
@@ -89,7 +90,10 @@ def build_plan(issue: str, idempotency_key: str | None = None) -> dict:
         "status": "pending",
         "started_at": now(),
     })
-    request.insert()
+    if keyed.taken(request.insert):
+        # 同一张单的另一次开通同一刻先建了请求，正在往下建：回它的进度，不再建一套、也不动它的步骤
+        frappe.db.rollback()  # 到这里只读过；换一笔新事务才看得到那张请求
+        return state(frappe.db.get_value(REQUEST, {"idempotency_key": key}, "name"), allow_pending_create=False)
 
     deployments = []
     steps = []
@@ -164,12 +168,9 @@ def _ensure_deployment(issue, row):
     if not site_name:
         frappe.throw(_("Row {0} on the issue has no domain; cannot build the site").format(row.app))
 
-    name = frappe.db.get_value(DEPLOYMENT, {"site_name": site_name}, "name")
-    if name:
-        existing = frappe.get_doc(DEPLOYMENT, name)
-        if existing.issue != issue.name or existing.tenant != issue.tenant:
-            frappe.throw(_("Site name {0} is already taken by deployment {1}").format(site_name, name))
-        return existing
+    found = _deployment_of_site(issue, site_name)
+    if found:
+        return found
 
     other = frappe.db.get_value(DEPLOYMENT, {"site_name": site_name, "issue": ("!=", issue.name)}, "name")
     if other:
@@ -188,9 +189,22 @@ def _ensure_deployment(issue, row):
         "issue": issue.name,
         "features": _feature_rows(issue, row.app),
     })
-    dep.insert()
+    # 别的单同一刻先占了这个站点名：照「已被占用」报，不露数据库原文
+    if keyed.taken(dep.insert):
+        return _deployment_of_site(issue, site_name, lock=True)
     _ensure_oidc_client(dep, issue.target)
     return dep
+
+
+def _deployment_of_site(issue, site_name, lock=False):
+    """占着这个站点名的部署：本单的就复用，别的单的拒；没有回 None。``lock``：别人刚建的，普通读还看不到，加锁读。"""
+    name = frappe.db.get_value(DEPLOYMENT, {"site_name": site_name}, "name", for_update=lock)
+    if not name:
+        return None
+    existing = frappe.get_doc(DEPLOYMENT, name, for_update=lock)
+    if existing.issue != issue.name or existing.tenant != issue.tenant:
+        frappe.throw(_("Site name {0} is already taken by deployment {1}").format(site_name, name))
+    return existing
 
 
 def _line_credentials_of(row) -> dict:
