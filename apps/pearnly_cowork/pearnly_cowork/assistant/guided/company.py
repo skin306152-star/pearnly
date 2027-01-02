@@ -16,6 +16,7 @@ import json
 
 import frappe
 from frappe import _
+from pearnly_core.assistant.guide import reasons
 
 NOTE_ADD, NOTE_EDIT, NOTE_DELETE, RULE_PROMOTE, RULE_DELETE = "note_add", "note_edit", "note_delete", "rule_promote", "rule_delete"
 ACTIONS = ((NOTE_ADD, "guide.option.company.note_add"), (NOTE_EDIT, "guide.option.company.note_edit"),
@@ -175,7 +176,7 @@ def confirm(ctx, values, draft, consent) -> dict:
         except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
             frappe.db.rollback()
             frappe.clear_messages()
-            return {"returned": {step: {"reason": "company_refused", "text": str(error)[:300]}}}
+            return {"returned": {step: {"reason": "company_refused", "text": reasons.said(error)}}}
     if found.get("status") not in ("saved", "removed"):
         return {"returned": {step: {"reason": "company_refused", "text": str(found.get("reason") or "")[:300]}}}
     # 结果卡给人看的名字（`guide.form_result` 的 label）：加 / 改备注用新正文，删除与规则用选的那条的名字（一样截到 80 字）；删除类写删了几条

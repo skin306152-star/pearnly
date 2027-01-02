@@ -21,6 +21,7 @@ import json
 import frappe
 from frappe import _
 
+from pearnly_core.assistant.guide import reasons as guide_reasons
 from pearnly_core.express_rules.push import doc_sanity
 from pearnly_core.write_precheck import review as card
 
@@ -68,7 +69,7 @@ def intake(ctx, file_ids) -> dict:
                 found = operator_source.intake(str(ctx.get("company") or ""), filename, content, file_id)  # loop-query: 逐份交
             except (frappe.ValidationError, frappe.PermissionError) as error:
                 frappe.clear_messages()
-                refused[file_id] = str(error)[:200]
+                refused[file_id] = guide_reasons.said(error)
                 continue
             batch = str(found.get("name") or found.get("batch") or "")
             if found.get("accepted") and batch:

@@ -13,7 +13,7 @@ import frappe
 from frappe import _
 
 from pearnly_cowork.assistant.guided import recon
-from pearnly_core.assistant.guide import writes
+from pearnly_core.assistant.guide import reasons, writes
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 ZERO_VAT_AS = (("zero_rated", "cowork.tax.pp30.box.2"), ("exempt", "cowork.tax.pp30.box.3"))
@@ -115,7 +115,7 @@ def confirm(ctx, values, draft, consent) -> dict:
             writes.busy(error)
             frappe.db.rollback()
             frappe.clear_messages()
-            return {"returned": {"exempt_sales": {"reason": "tax.option_invalid", "text": str(error)[:300]}}}
+            return {"returned": {"exempt_sales": {"reason": "tax.option_invalid", "text": reasons.said(error)}}}
         files = [{"file": chat_files.resolve(path), "name": path.rsplit("/", 1)[-1]}]
     return {"status": "ready", "draft": summary.get("draft") or "", "period": summary.get("period") or "",
             "outcome": summary.get("outcome") or "", "boxes": dict(summary.get("boxes") or {}),

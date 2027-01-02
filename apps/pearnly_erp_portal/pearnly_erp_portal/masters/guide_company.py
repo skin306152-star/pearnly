@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import frappe
 from frappe import _
-from pearnly_core.assistant.guide import writes
+from pearnly_core.assistant.guide import reasons, writes
 
 PROFILE, SYNC_EXPRESS, SYNC_MRERP = "profile", "sync_express", "sync_mrerp"
 NEW = "new"   # 「添加公司」清单里「新建公司」那一项的码（连接目录的标识都带来源前缀，不会撞）
@@ -216,7 +216,7 @@ def confirm_company(ctx, values) -> dict:
         writes.busy(error)
         frappe.db.rollback()
         frappe.clear_messages()
-        return {"returned": {"action": {"reason": "company_refused", "text": str(error)[:300]}}}
+        return {"returned": {"action": {"reason": "company_refused", "text": reasons.said(error)}}}
     row = _row(ctx)
     title = (row.company_name if row else "") or company
     # 结果卡的同步状态由 `masters.guide.add_result` 每次现读公司上同一个字段（同公司页那一栏）
@@ -255,5 +255,5 @@ def new_confirm(ctx, values) -> dict:
         writes.busy(error)
         frappe.db.rollback()
         frappe.clear_messages()
-        return {"returned": {"company_name": {"reason": "company_refused", "text": str(error)[:300]}}}
+        return {"returned": {"company_name": {"reason": "company_refused", "text": reasons.said(error)}}}
     return {"status": "entered", "label": str(values.get("company_name") or ""), "company": made.get("name") if isinstance(made, dict) else ""}

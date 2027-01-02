@@ -25,6 +25,7 @@ import json
 
 import frappe
 from frappe import _
+from pearnly_core.assistant.guide import reasons
 
 HANDLE, REVIEW, EXPORT, DELETE = "handle", "review", "export", "delete"
 ACTIONS = ((HANDLE, "guide.option.pending.handle"), (REVIEW, "guide.option.pending.review"),
@@ -219,7 +220,7 @@ def _hand_over(ctx, document, at) -> dict:
     except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
         frappe.db.rollback()
         frappe.clear_messages()
-        return {"returned": {"item": {"reason": "pending_refused", "text": str(error)[:300]}}}
+        return {"returned": {"item": {"reason": "pending_refused", "text": reasons.said(error)}}}
     shown = next(iter(item_options(ctx, codes=[document])["options"]), None)
     return {"status": "entered", "docnum": document, "label": (shown or {}).get("name") or "",
             "next": {"run": started.get("run"), "business": business}}

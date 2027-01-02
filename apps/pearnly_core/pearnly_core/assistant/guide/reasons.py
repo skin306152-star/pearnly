@@ -22,6 +22,8 @@ PREFIX = "guide.reason."
 FAILED = "failed"   # 兜底：说不出具体原因时的那一句
 MAX = 300
 _TAG = re.compile(r"<[^>]+>")
+_BREAK = re.compile(r"<br\s*/?>", re.IGNORECASE)
+_MISSING = re.compile(r"\[[^\[\],]+, [^\]]*\]: ")   # Frappe 保存时缺必填项抛的「[单据类型, 名字]: 字段名」：字符串，但不是写给人看的
 
 
 def text(code: str) -> str:
@@ -43,7 +45,9 @@ def _formal(exc: BaseException) -> str:
     if any(not isinstance(part, str) for part in exc.args):
         # 框架自己抛的（撞唯一键的 ``UniqueValidationError(单据类型, 名字, 数据库异常)``）：``str`` 出来是数据库原文，不是写给人看的（12-31 真机）
         return ""
-    message = html.unescape(_TAG.sub("", str(exc or ""))).strip()
+    message = html.unescape(_TAG.sub("", _BREAK.sub(" · ", str(exc or "")))).strip()
+    if type(exc).__name__ == "MandatoryError" and _MISSING.match(message):
+        return ""
     return message[:MAX]
 
 
@@ -58,4 +62,10 @@ def failure(exc: BaseException) -> Tuple[str, str]:
     return code, _formal(exc) or text(code) or text(FAILED)
 
 
-__all__ = ["FAILED", "PREFIX", "failure", "text"]
+def said(exc: BaseException) -> str:
+    """卡片自己接住的拒绝（退回哪一步、没办成）要写的那一句，同 :func:`failure`。各产品的引导卡都经这里出字，不直接 ``str(error)``：
+    撞唯一键、撞上别处改动的是数据库 / 框架原文，不上卡（D-296）。"""
+    return failure(exc)[1]
+
+
+__all__ = ["FAILED", "PREFIX", "failure", "said", "text"]

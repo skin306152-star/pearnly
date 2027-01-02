@@ -18,7 +18,7 @@ import json
 
 import frappe
 from frappe import _
-from pearnly_core.assistant.guide import writes
+from pearnly_core.assistant.guide import reasons, writes
 
 NEW, COUNT, NEW_PRODUCT, CLOSE, ADJUST, DELETE = "new", "count", "new_product", "close", "adjust", "delete"
 ACTIONS = ((NEW, "stock.count.new"), (COUNT, "stock.workbench.record"), (NEW_PRODUCT, "stock.mobile.newProduct"),
@@ -326,4 +326,4 @@ def confirm(ctx, values, draft, consent) -> dict:
         frappe.db.rollback()
         frappe.clear_messages()
         step = "title" if action == NEW else "code" if action == NEW_PRODUCT else "count"
-        return {"returned": {step: {"reason": "stocktake_refused", "text": str(error)[:300]}}}
+        return {"returned": {step: {"reason": "stocktake_refused", "text": reasons.said(error)}}}

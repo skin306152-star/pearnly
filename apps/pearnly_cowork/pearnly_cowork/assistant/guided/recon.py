@@ -16,7 +16,7 @@ import contextlib
 
 import frappe
 from frappe import _
-from pearnly_core.assistant.guide import writes
+from pearnly_core.assistant.guide import reasons, writes
 
 KINDS = ("bank", "income", "vat")
 UPLOAD, READBACK = "upload", "readback"
@@ -143,7 +143,7 @@ def _readback_state(ctx, request=False) -> dict:
         except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
             frappe.db.rollback()
             frappe.clear_messages()
-            return {"status": "failed", "reason_text": str(error)[:300]}
+            return {"status": "failed", "reason_text": reasons.said(error)}
     return found or {"status": "none"}
 
 
@@ -243,7 +243,7 @@ def confirm(ctx, values, draft, consent) -> dict:
             writes.busy(error)
             frappe.db.rollback()
             frappe.clear_messages()
-            return {"returned": {"source": {"reason": "recon_refused", "text": str(error)[:300]}}}
+            return {"returned": {"source": {"reason": "recon_refused", "text": reasons.said(error)}}}
     return {"status": "queued", "kind": kind, "job": started["job"]}
 
 
@@ -316,7 +316,7 @@ def result(ctx, draft):
             state = jobs.status(done["job"])
         except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
             frappe.clear_messages()
-            return {"status": "failed", "reason_text": str(error)[:300]}
+            return {"status": "failed", "reason_text": reasons.said(error)}
         if state.get("state") in ("queued", "running"):
             return {"status": "queued", "wait": True}
         # 对账任务办完记的是 done（`recon_center.jobs` 的 _state / _recovered），原来只认 completed，真跑时结果卡永远是失败（11-19 Flows 查出）

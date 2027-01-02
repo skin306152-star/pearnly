@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import frappe
 from frappe import _
+from pearnly_core.assistant.guide import reasons
 
 ALL = "all"                                 # 仓库题第一项「全部」= 本公司全部仓（同页面仓库筛选留空）
 POSITION, PRODUCT = "position", "product"   # 同页面「显示方式」两项（`stock.view.*`）；按物料 = `contracts.PRODUCT_VIEW`
@@ -77,4 +78,4 @@ def confirm(ctx, values, draft, consent) -> dict:
                                           filename=FILENAME, content_type=CONTENT_TYPE)
         except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
             frappe.clear_messages()
-            return {"returned": {"warehouse": {"reason": "inventory_refused", "text": str(error)[:300]}}}
+            return {"returned": {"warehouse": {"reason": "inventory_refused", "text": reasons.said(error)}}}

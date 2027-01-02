@@ -14,6 +14,7 @@ from __future__ import annotations
 import frappe
 from frappe import _
 
+from pearnly_core.assistant.guide import reasons
 from pearnly_cowork.assistant.guided import recon
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -110,7 +111,7 @@ def draft(ctx, values) -> dict:
     except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
         frappe.db.rollback()
         frappe.clear_messages()
-        return {"returned": {"period": {"reason": "tax.request_invalid", "text": str(error)[:300]}}}
+        return {"returned": {"period": {"reason": "tax.request_invalid", "text": reasons.said(error)}}}
     return {"draft": _next_draft(ctx, summary, values["period"])}
 
 
@@ -195,7 +196,7 @@ def edit(ctx, draft, row, field, value) -> dict:
     except (frappe.ValidationError, frappe.PermissionError) as error:
         frappe.db.rollback()
         frappe.clear_messages()
-        return _refused(field, text=str(error)[:300])
+        return _refused(field, text=reasons.said(error))
     if summary.get("edits_rejected"):
         return _refused(field, str(summary["edits_rejected"][0].get("reason") or "tax.edit_invalid"))
     return {"draft": _next_draft({**ctx, "draft": draft}, summary, period)}

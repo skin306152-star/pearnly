@@ -20,6 +20,7 @@ import json
 
 import frappe
 from frappe import _
+from pearnly_core.assistant.guide import reasons
 
 CREATE, UPDATE, MOVE, DONE, COMMENT = "create", "update", "move", "done", "comment"
 MEMBERS, LABELS_ACTION, CHECKLIST, ATTACH = "members", "labels", "checklist", "attach"
@@ -339,7 +340,7 @@ class WorkGuide:
         except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
             frappe.db.rollback()
             frappe.clear_messages()
-            return {"returned": {"card" if action != CREATE else "list": {"reason": "work_refused", "text": str(error)[:300]}}}
+            return {"returned": {"card" if action != CREATE else "list": {"reason": "work_refused", "text": reasons.said(error)}}}
         shown = next(iter(self.card_options(ctx, codes=[card])["options"]), {}) if card else {}
         return {"status": "entered", "label": shown.get("name") or ""}   # 卡片标题（结果卡不出内部编号）
 

@@ -27,6 +27,7 @@ from pearnly_core.transaction import snapshot
 from frappe import _
 
 from pearnly_core.assistant import guided as assistant_guided
+from pearnly_core.assistant.guide import reasons
 from pearnly_core.express_rules.push import choices as choice_rules, stock_acc_group
 
 from pearnly_core.write_precheck import contracts as card
@@ -200,7 +201,7 @@ def document(history, posting_kind=None, hint=None, conversation=False, group=No
         service._require_matching_account(loaded, found["target"], found["fields"], found["invoice_date"])
     except (frappe.ValidationError, frappe.PermissionError) as error:
         frappe.db.rollback()
-        message = str(error)[:300]
+        message = reasons.said(error)
         legacy = legacy or {"state": "blocked", "message": message, **({"target": target} if target else {})}
         return {**base, "state": card.NOT_WRITABLE, "reason": message, "legacy": legacy,
                 **({"target": target} if target else {})}

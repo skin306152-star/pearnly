@@ -23,6 +23,7 @@ from decimal import Decimal
 import frappe
 from frappe import _
 
+from pearnly_core.assistant.guide import reasons
 from pearnly_core.write_precheck import review as card
 
 INTAKE = "I"
@@ -178,7 +179,7 @@ def intake(ctx, file_ids) -> dict:
             except frappe.ValidationError as error:
                 # 这一份交不进（读不了的文件等）：同 Cowork 记下原因、接着交下一份（原来整次交文件 500）；没有权限照旧整次拒绝
                 frappe.clear_messages()
-                refused[file_id] = str(error)[:200]
+                refused[file_id] = reasons.said(error)
                 continue
             if found.get("status") == chat_intake.FAILED:
                 refused[file_id] = str(found.get("reason") or "failed")
@@ -526,7 +527,6 @@ def restore(ctx, doc_ids) -> dict:
 def confirm(ctx, doc_ids, consent) -> dict:
     """直写：逐张用网页同一个入账函数提交（提交即排直写，带上这段对话：写进本对话账套、过写入计划的门）。代录不经这里。
     一张提交不了（还有没定的行、付款没定、规则不过、出错）这一张留下、原因原样，其余照常。``consent`` 由引擎存档。"""
-    from pearnly_core.assistant.guide import reasons
     from pearnly_core.transaction import conflicts
     from pearnly_erp_portal.express import conversation
     from pearnly_erp_portal.integrations import intake as chat_intake

@@ -24,7 +24,7 @@ import json
 
 import frappe
 from frappe import _
-from pearnly_core.assistant.guide import writes
+from pearnly_core.assistant.guide import reasons, writes
 
 NEW, EDIT = "new", "edit"
 ACTIVE, INACTIVE = "active", "inactive"
@@ -369,7 +369,7 @@ def confirm(ctx, values, draft, consent) -> dict:
         writes.busy(error)
         frappe.db.rollback()
         frappe.clear_messages()
-        return {"returned": {_refused_step(action, fields, error): {"reason": "party_refused", "text": str(error)[:300]}}}
+        return {"returned": {_refused_step(action, fields, error): {"reason": "party_refused", "text": reasons.said(error)}}}
     label = fields.get("name") or (now or {}).get("name") or ""
     return {"status": "entered", "party": (done or {}).get("name") or "", "label": " ".join(str(label).split())[:80]}
 

@@ -28,7 +28,7 @@ import re
 
 import frappe
 from frappe import _
-from pearnly_core.assistant.guide import writes
+from pearnly_core.assistant.guide import reasons, writes
 
 NEW, EDIT, GROUP_NEW, GROUP_EDIT = "new", "edit", "category_new", "category_edit"
 IMPORT, SERIALS = "import", "serial_import"   # 物料页「Excel 导入」；按台期初登记（Excel 逐台导入后开按台）
@@ -424,7 +424,7 @@ def confirm(ctx, values, draft, consent) -> dict:
         writes.busy(error)
         frappe.db.rollback()
         frappe.clear_messages()
-        return {"returned": {_refused_step(action, error): {"reason": "product_refused", "text": _plain(error)}}}
+        return {"returned": {_refused_step(action, error): {"reason": "product_refused", "text": reasons.said(error)}}}
 
 
 def _confirm_product(ctx, values) -> dict:
@@ -458,15 +458,6 @@ def _confirm_group(values) -> dict:
                                  is_active=None if status not in (ACTIVE, INACTIVE) else (1 if status == ACTIVE else 0))
     frappe.db.commit()
     return {"status": "entered", "category": done["name"], "label": str(done.get("category_name") or "")[:80]}
-
-
-def _plain(error) -> str:
-    """网页函数拒绝的原因 → 卡上一行纯文字：网页弹窗按 HTML 显示（按台开不了时逐仓用 <br> 分行、仓名转义），这里换成「 · 」、还原转义。"""
-    import html
-    import re
-
-    text = re.sub(r"<br\s*/?>", " · ", str(error), flags=re.IGNORECASE)
-    return html.unescape(re.sub(r"<[^>]+>", "", text))[:300]
 
 
 def _refused_step(action, error) -> str:
@@ -553,7 +544,7 @@ def _review_import(ctx, values, lines) -> tuple:
             lines.append(_line("rows", "guide.products.rows", str(len(serials.parse_workbook(content))), "file"))
     except frappe.ValidationError as error:
         frappe.clear_messages()
-        return "file", str(error)[:300]
+        return "file", reasons.said(error)
     return "", ""
 
 

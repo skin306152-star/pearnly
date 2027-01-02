@@ -14,6 +14,7 @@
 """
 import datetime
 import json
+import re
 import sys
 import types
 import unittest
@@ -359,6 +360,27 @@ class ConfirmTests(Base):
             failed = run.confirm(name, found["version"])["result"]
             self.assertEqual((failed["status"], failed["reason"], failed["reason_text"]), ("failed", code, text))
             self.assertNotIn("Error Log", json.dumps(failed, ensure_ascii=False))
+
+    def test_a_card_that_handles_its_own_refusal_says_the_formal_sentence_never_the_database_text(self):
+        """D-296：引导卡自己接住的拒绝（退回哪一步、没办成）原来各写各的 ``str(error)``，撞唯一键时把数据库原文写上卡。"""
+        from pearnly_core.assistant.guide import reasons
+
+        frappe.ValidationError = type("ValidationError", (Exception,), {})
+        frappe._ = lambda text: {"guide.reason.failed": "处理出错"}.get(text, text)
+        self.addCleanup(setattr, frappe, "_", lambda text: text)
+        self.addCleanup(delattr, frappe, "ValidationError")
+        twice = type("UniqueValidationError", (frappe.ValidationError,), {})("ERP Product", "x", Exception(1062, "Duplicate entry"))
+        self.assertEqual(reasons.said(twice), "处理出错")
+        missing = type("MandatoryError", (frappe.ValidationError,), {})
+        self.assertEqual(reasons.said(missing("[ERP Product, PRD-1]: unit")), "处理出错")
+        self.assertEqual(reasons.said(missing("Choose a company")), "Choose a company")
+        self.assertEqual(reasons.said(frappe.ValidationError("A: 2<br>B &amp; C: 1")), "A: 2 · B & C: 1")
+
+        apps = Path(__file__).resolve().parents[1] / "apps"
+        cards = [path for path in apps.glob("*/*/**/*.py") if "guide" in path.stem or "guided" in path.parts]
+        self.assertGreater(len(cards), 20)
+        raw = re.compile(r"""["'](?:text|reason_text)["']\s*:\s*(?:_\()?str\((?:error|exc|err|e)\)|\btext=str\((?:error|exc|err|e)\)""")
+        self.assertEqual([str(path.relative_to(apps)) for path in cards if raw.search(path.read_text(encoding="utf-8"))], [])
 
     def test_a_save_conflict_never_puts_the_frameworks_english_on_the_card(self):
         """12-23 实验栈真页面：确定时保存撞上别处的改动，卡上出「Error: … has been modified after you have opened it」。Frappe 保存前比对抛的

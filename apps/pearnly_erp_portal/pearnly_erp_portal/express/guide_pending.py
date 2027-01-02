@@ -14,7 +14,7 @@ import json
 import frappe
 from frappe import _
 
-from pearnly_core.assistant.guide import export_files
+from pearnly_core.assistant.guide import export_files, reasons
 from pearnly_core.assistant.guide import writes
 
 LIMIT = 200
@@ -70,7 +70,7 @@ def _pending_confirm(ctx, values, draft, consent) -> dict:
     except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
         frappe.db.rollback()
         frappe.clear_messages()
-        return {"returned": {"item": {"reason": "pending_refused", "text": _(str(error))[:300]}}}
+        return {"returned": {"item": {"reason": "pending_refused", "text": _(reasons.said(error))}}}
     return {"status": "entered", "docnum": (shown or {}).get("name") or "", "next": {"run": started.get("run"), "business": business}}
 
 
@@ -335,7 +335,7 @@ def _export(ctx, direction) -> dict:
                                           args={"params": {"month": _period(ctx)}}, filename=filename, content_type=XLSX)
         except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
             frappe.clear_messages()
-            return {"returned": {"direction": {"reason": "pending_refused", "text": _(str(error))[:300]}}}
+            return {"returned": {"direction": {"reason": "pending_refused", "text": _(reasons.said(error))}}}
 
 
 def _delete(ctx, direction, codes) -> dict:
@@ -360,7 +360,7 @@ def _delete(ctx, direction, codes) -> dict:
             writes.busy(error)
             frappe.db.rollback()
             frappe.clear_messages()
-            return {"returned": {"items": {"reason": "pending_refused", "text": _(str(error))[:300]}}}
+            return {"returned": {"items": {"reason": "pending_refused", "text": _(reasons.said(error))}}}
     return {"status": "entered", "deleted": int(done.get("deleted") or 0), "skipped": locked + missing, "skip_reason_text": why}
 
 
@@ -388,7 +388,7 @@ def _void(ctx, direction, code, reason) -> dict:
             writes.busy(error)
             frappe.db.rollback()
             frappe.clear_messages()
-            return {"returned": {"item": {"reason": "pending_refused", "text": _(str(error))[:300]}}}
+            return {"returned": {"item": {"reason": "pending_refused", "text": _(reasons.said(error))}}}
     return {"status": "entered", "voided": 1, "label": _row(direction, row)["name"]}
 
 
@@ -423,7 +423,7 @@ def _fill(ctx, direction, code) -> dict:
     except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
         frappe.db.rollback()
         frappe.clear_messages()
-        return {"returned": {"item" if code else "direction": {"reason": "pending_refused", "text": _(str(error))[:300]}}}
+        return {"returned": {"item" if code else "direction": {"reason": "pending_refused", "text": _(reasons.said(error))}}}
     return {"status": "entered", "label": label or _(dict(ACTIONS)[NEW]), "next": {"run": started.get("run"), "business": direction}}
 
 
@@ -471,7 +471,7 @@ def _print(ctx, direction, code, kind) -> dict:
         except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
             frappe.db.rollback()
             frappe.clear_messages()
-            return {"returned": {"kind": {"reason": "pending_refused", "text": _(str(error))[:300]}}}
+            return {"returned": {"kind": {"reason": "pending_refused", "text": _(reasons.said(error))}}}
         return {"status": "entered", "label": _row(direction, row)["name"], "files": [{"file": chat_files.resolve(path), "name": filename}]}
 
 

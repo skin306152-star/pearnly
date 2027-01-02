@@ -12,7 +12,7 @@ from typing import Any, Dict, Mapping, Optional
 
 import frappe
 
-from pearnly_core.assistant.guide import form_result
+from pearnly_core.assistant.guide import form_result, reasons
 from pearnly_core.exports import service as exports
 
 JOB = "export_job"
@@ -51,7 +51,7 @@ def collect(session, job) -> Dict[str, Any]:
         return {"status": form_result.FAILED, "reason_text": state["error"]}
     except REFUSED as error:
         frappe.clear_messages()
-        return {"status": form_result.FAILED, "reason_text": str(error)[:300]}
+        return {"status": form_result.FAILED, "reason_text": reasons.said(error)}
     except Exception:  # noqa: BLE001 — 一直不行到过期时写「文件已过期」
         frappe.db.rollback()
         frappe.log_error(title="Guide export could not be added to the conversation")

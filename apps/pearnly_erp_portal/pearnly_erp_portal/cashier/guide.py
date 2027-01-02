@@ -15,6 +15,7 @@ import contextlib
 
 import frappe
 from frappe import _
+from pearnly_core.assistant.guide import reasons
 
 CURRENT, SUMMARY, SHIFTS, RECEIPTS = "current", "summary", "shifts", "receipts"
 # 码、选项上的字、要的能力码（有其一就列；同各接口取数前的 guard）
@@ -179,7 +180,7 @@ def confirm(ctx, values, draft, consent) -> dict:
     except REFUSED as error:
         frappe.db.rollback()
         frappe.clear_messages()
-        return {"returned": {"action": {"reason": "cashier_refused", "text": str(error)[:300]}}}
+        return {"returned": {"action": {"reason": "cashier_refused", "text": reasons.said(error)}}}
 
 
 def _shifts_file(ctx, values) -> dict:

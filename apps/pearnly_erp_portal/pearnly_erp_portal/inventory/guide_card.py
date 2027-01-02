@@ -14,6 +14,7 @@ import contextlib
 
 import frappe
 from frappe import _
+from pearnly_core.assistant.guide import reasons
 
 # 顺序、名称同导出弹窗（`card_export.REPORTS`）
 REPORTS = (("all", "trade.export.all"), ("by_warehouse", "trade.export.byWarehouse"), ("summary", "trade.export.summary"),
@@ -152,4 +153,4 @@ def confirm(ctx, values, draft, consent) -> dict:
                                           content_type=card_export.content_type(args.get("format")))
         except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
             frappe.clear_messages()
-            return {"returned": {"date_from": {"reason": "stock_card_refused", "text": str(error)[:300]}}}
+            return {"returned": {"date_from": {"reason": "stock_card_refused", "text": reasons.said(error)}}}

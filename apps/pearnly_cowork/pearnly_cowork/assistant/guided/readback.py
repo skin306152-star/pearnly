@@ -18,7 +18,7 @@ import contextlib
 
 import frappe
 from frappe import _
-from pearnly_core.assistant.guide import writes
+from pearnly_core.assistant.guide import reasons, writes
 
 EXPRESS = "express"
 DRAFT_SEP = "@"
@@ -183,7 +183,7 @@ def confirm(ctx, values, draft, consent) -> dict:
             writes.busy(error)
             frappe.db.rollback()
             frappe.clear_messages()
-            return {"returned": {"book": {"reason": "readback_refused", "text": str(error)[:300]}}}
+            return {"returned": {"book": {"reason": "readback_refused", "text": reasons.said(error)}}}
     return {key: made[key] for key in ("readback", "status", "reason") if made.get(key)}
 
 
@@ -208,7 +208,7 @@ def result(ctx, draft):
             state = readback.status(name)
         except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
             frappe.clear_messages()
-            return {"status": "failed", "reason_text": str(error)[:300]}
+            return {"status": "failed", "reason_text": reasons.said(error)}
         if state["status"] == "reading":
             out = {"status": "queued", "wait": True, "reason_text": _(READING)}
             if state.get("reason"):

@@ -16,7 +16,7 @@ import json
 
 import frappe
 from frappe import _
-from pearnly_core.assistant.guide import writes
+from pearnly_core.assistant.guide import reasons, writes
 
 NOTE_ADD, NOTE_EDIT, NOTE_DELETE = "note_add", "note_edit", "note_delete"
 ACTIONS = ((NOTE_ADD, "guide.option.company.note_add"), (NOTE_EDIT, "guide.option.company.note_edit"),
@@ -174,7 +174,7 @@ def confirm(ctx, values, draft, consent) -> dict:
         frappe.db.rollback()
         frappe.clear_messages()
         step = "text" if action == NOTE_ADD else "note"
-        return {"returned": {step: {"reason": "company_refused", "text": str(error)[:300]}}}
+        return {"returned": {step: {"reason": "company_refused", "text": reasons.said(error)}}}
 
 
 # ── 添加公司 ──────────────────────────────────────────────────────────────────
@@ -264,7 +264,7 @@ def add_confirm(ctx, values, draft, consent) -> dict:
         writes.busy(error)
         frappe.db.rollback()
         frappe.clear_messages()
-        return {"returned": {"companies": {"reason": "company_refused", "text": str(error)[:300]}}}
+        return {"returned": {"companies": {"reason": "company_refused", "text": reasons.said(error)}}}
     companies = [{"id": item.get("id"), "title": item.get("title") or item.get("label"),
                   "created": item.get("created"), "linked": bool(item.get("linked"))} for item in made]
     # 结果卡：名字是加的几家（标题连写，截到 80 字）；主档同步的事实状态每次取卡时现读（:func:`add_result`）

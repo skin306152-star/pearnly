@@ -32,7 +32,7 @@ import json
 
 import frappe
 from frappe import _
-from pearnly_core.assistant.guide import steps, writes
+from pearnly_core.assistant.guide import reasons, steps, writes
 
 DOCTYPE = "ERP Stock Entry"
 PRODUCT = "ERP Product"
@@ -1049,7 +1049,7 @@ def _confirm_action(ctx, values, action) -> dict:
             writes.busy(error)
             frappe.db.rollback()
             frappe.clear_messages()
-            return {"returned": {"item": {"reason": REFUSED, "text": str(error)[:300]}}}
+            return {"returned": {"item": {"reason": REFUSED, "text": reasons.said(error)}}}
     return {"returned": {"action": {"reason": "not offered"}}}
 
 
@@ -1087,7 +1087,7 @@ def confirm(ctx, values, draft, consent) -> dict:
                 raise  # 等锁超时不是哪一步填错：交回引导停在确认步、用原按钮再交（`guide.run._busy_back`，12-02）
             frappe.db.rollback()
             frappe.clear_messages()
-            return {"returned": {_step_of(ctx, error): {"reason": REFUSED, "text": str(error)[:300]}}}
+            return {"returned": {_step_of(ctx, error): {"reason": REFUSED, "text": reasons.said(error)}}}
     return {"status": "entered", "name": made["name"], "docnum": made.get("doc_no") or made["name"]}
 
 

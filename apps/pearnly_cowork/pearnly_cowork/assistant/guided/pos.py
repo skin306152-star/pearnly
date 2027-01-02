@@ -15,7 +15,7 @@ import frappe
 from frappe import _
 
 from pearnly_cowork.assistant.guided import recon
-from pearnly_core.assistant.guide import writes
+from pearnly_core.assistant.guide import reasons, writes
 
 FIELDS = {"date": "Date", "receipt": "Receipt No.", "amount": "Amount", "vat": "VAT", "payment": "Payment Method",
           "kind": "Receipt Type", "status": "Status", "item": "Item Name", "sku": "Product code", "qty": "Quantity"}
@@ -79,7 +79,7 @@ def _preview(ctx, values=None) -> dict:
         except (frappe.ValidationError, frappe.PermissionError) as error:
             frappe.db.rollback()
             frappe.clear_messages()
-            return {"status": "failed", "reason_text": str(error)[:300]}
+            return {"status": "failed", "reason_text": reasons.said(error)}
     if out.get("status") == "failed":
         out["reason_text"] = _(out.get("code") or "pos.file_unreadable")
     return out
@@ -252,7 +252,7 @@ def confirm(ctx, values, draft, consent) -> dict:
             writes.busy(error)
             frappe.db.rollback()
             frappe.clear_messages()
-            return {"returned": {"export": {"reason": "pos.file_unreadable", "text": str(error)[:300]}}}
+            return {"returned": {"export": {"reason": "pos.file_unreadable", "text": reasons.said(error)}}}
     if made.get("status") == "layout_needed":
         return {"returned": {"columns": {"reason": "pos.layout_invalid"}}}
     if made.get("status") != "ok":

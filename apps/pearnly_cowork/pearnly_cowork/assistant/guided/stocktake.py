@@ -23,6 +23,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 import frappe
 from frappe import _
+from pearnly_core.assistant.guide import reasons
 
 TEMPLATE, NEW, COUNT, CLOSE, EXPORT, DELETE = "template", "new", "count", "close", "export", "delete"
 # 做什么 → 选项名（盘点页 / 盘点工作台已有词条）
@@ -267,7 +268,7 @@ def _files(found):
 def _refused(step, error):
     frappe.db.rollback()
     frappe.clear_messages()
-    return {"returned": {step: {"reason": "stocktake_refused", "text": str(error)[:300]}}}
+    return {"returned": {step: {"reason": "stocktake_refused", "text": reasons.said(error)}}}
 
 
 def _record(ctx, count, rows, mode):
@@ -310,7 +311,7 @@ def _workbook(count) -> dict:
                                     content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
         frappe.clear_messages()
-        return {"status": "failed", "reason_text": str(error)[:300]}
+        return {"status": "failed", "reason_text": reasons.said(error)}
     return made
 
 
