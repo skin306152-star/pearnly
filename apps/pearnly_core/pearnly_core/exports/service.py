@@ -209,8 +209,15 @@ def own(job):
 
 
 def status(job):
+    """``{job, status, error}``；分段做的（`exports.stepped`）没做完时另带 ``done``、``total``（还没数出来是 0）。"""
     row = own(job)
-    return {"job": row.name, "status": row.status, "error": (row.error or "") if row.status == "failed" else ""}
+    found = {"job": row.name, "status": row.status, "error": (row.error or "") if row.status == "failed" else ""}
+    if row.status in ("queued", "running") and row.file_key == row.name:
+        from pearnly_core.desk import sheet_import
+
+        held = sheet_import.read(row.name) or {}
+        found.update(done=held.get("done") or 0, total=held.get("total") or 0)
+    return found
 
 
 def ready(job):

@@ -6,6 +6,8 @@
 - 后台那个函数收 ``job`` 与 ``lang``，把活交给 :func:`work`：``work(job, lang, lambda progress: {...结果...}, title=…)``；
 - 页面用 ``p.import_progress({job, total}, 标题)``（`public/desk/product.js`）等到做完，数字是真处理到第几行。
 
+分段导出（`exports.stepped`）的进度也放在这份缓存里（只用 :func:`save` 与 :func:`read`；给谁看由 `exports.service.own` 判）。
+
 进度与结果放缓存，只给发起的本人，留 :data:`KEEP_SECONDS`；不落库，没有要清的东西。业务上的拒绝照原话给页面，程序错误只给一句、
 细节进错误日志。
 """

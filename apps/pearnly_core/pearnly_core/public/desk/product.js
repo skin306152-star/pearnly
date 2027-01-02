@@ -428,7 +428,7 @@ frappe.provide("frappe.pearnly");
 	// ── 导出：小的当场下载，大的排后台、做完推送后下载（服务端 `pearnly_core.exports`）────────────────
 	// 原来各页直接 `window.open` / `location.assign` 导出地址，数据多就超时。现在统一走这里：服务端按行数决定，
 	// 回的是文件就直接存；回 `{export_job}` 就挂原生黄色提示等着，收到实时推送 `pearnly_export` 就去查一次，
-	// 推送连着时每 20 秒、断开时每 5 秒兜底查一次；做完下载并给原生完成提示（带提示音，跟账户静音），失败原生弹窗说原因。
+	// 推送连着时每 20 秒、断开时每 5 秒兜底查一次；分段做的（状态里带 `total`）每 2 秒查一次，提示后面跟着真做到第几张；做完下载并给原生完成提示（带提示音，跟账户静音），失败原生弹窗说原因。
 	const EXPORT_API = "pearnly_core.exports.api.";
 	const server_message = (payload, status) => {
 		try {
@@ -475,9 +475,11 @@ frappe.provide("frappe.pearnly");
 		dialog.onhide = stop;
 		dialog.show();
 	};
+	/** 后台做到第几件：导入的进度条、导出的提示同一个写法，数字是服务端真做到的。 */
+	p.progress_text = (done, total) => `${p.number(done)} / ${p.number(total)}`;
 	const wait_export = (job) => new Promise((resolve) => {
 		const notice = frappe.show_alert({ message: p.escape(__("Preparing the file")), indicator: "yellow" }, 3600);
-		let timer = 0, finished = false;
+		let timer = 0, finished = false, counted = false;
 		const handler = (data) => { if (data?.job === job) check(); };
 		const finish = (state) => {
 			if (finished) return;
@@ -500,13 +502,15 @@ frappe.provide("frappe.pearnly");
 		};
 		const schedule = () => {
 			clearTimeout(timer);
-			if (!finished) timer = setTimeout(check, frappe.realtime?.socket?.connected ? 20000 : 5000);
+			if (!finished) timer = setTimeout(check, counted ? 2000 : frappe.realtime?.socket?.connected ? 20000 : 5000);
 		};
 		async function check() {
 			if (finished) return;
 			try {
 				const state = await p.call(EXPORT_API + "status", { job });
 				if (state?.status === "done" || state?.status === "failed") return finish(state);
+				counted = state?.total !== undefined;
+				if (state?.total) notice?.find?.(".alert-message").text(`${__("Preparing the file")} ${p.progress_text(state.done, state.total)}`);
 			} catch (error) { globalThis.pearnlyCaught?.(error, "product");
 				// 查不到（过期 / 没权限）：框架已弹过原因，这里收尾。
 				if (error?.exc_type || error?.status === 403) return finish({ status: "failed", shown: true });
@@ -552,7 +556,7 @@ frappe.provide("frappe.pearnly");
 		let shown, closed = false, missed = 0;
 		const draw = done => {
 			if (closed) return;
-			const bar = frappe.show_progress(title, done, total, `${p.number(done)} / ${p.number(total)}`);
+			const bar = frappe.show_progress(title, done, total, p.progress_text(done, total));
 			if (bar !== shown) { shown = bar; bar.$wrapper.one("hide.bs.modal", () => { closed = true; }); }
 		};
 		draw(0);
