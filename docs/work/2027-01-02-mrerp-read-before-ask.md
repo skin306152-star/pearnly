@@ -32,3 +32,4 @@
 
 真机记录 | erp.line.postback.precheck | 2027-01-02 | 39fc65e7e64a89fa28f1a4dbef36e793fd9aed64 | 三星 SM-A146P + 测试机1 测试栈 | 通过 | WL-9673（票面喂入、不走识别）：点【继续】后 5 秒读全，出卡前问完费用科目、两个导入菜单、单位；点一次保存就写成 PG691220-072632（MR.ERP 测试账套），没有再停
 真机记录 | cowork.line.postback.precheck | 2027-01-02 | 39fc65e7e64a89fa28f1a4dbef36e793fd9aed64 | 三星 SM-A146P + 测试机1 测试栈 | 通过 | WL-531E（票面喂入、不走识别，这本的主档从没读过）：回「正在读取 MR.ERP 菜单…」+【继续】→ 5 秒读完 → 出卡前问费用科目；之后这张从题上取消，没走到出卡与写账（后半段由流程 cowork.line.mrerp-setting、mrerp-held-choice 守）
+真机记录 | cowork.line.postback.precheck | 2027-01-02 | cadf2cf69dd678c892fa01c0c6ba981256cdf24c | 三星 SM-A146P + 测试机1（CC 1.12.83）测试栈 | 通过 | WL-2E7B：先读再问费用科目、单位、付款 → 出卡 → 保存；导入时才读得到的同税号供应商档再选一次（原有设计）→ 写成 PG691220-611728
