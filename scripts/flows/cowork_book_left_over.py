@@ -9,6 +9,7 @@
    在站点里照 LINE 回调调的函数走，回复在脚本里截下，不连 LINE。
 2. 网页「新建录入」、录入规则（文件夹任务）新建、网页与 CC 里打开以前按那本建的任务：选了那个文件夹，账套空着，选项带位置；
    这台浏览器上次选的是不见了的那本、或剩下的那本，都一样；CC 按公司新建任务也不预填。
+3. 停在「那本不见了」的票可换的账套、CC 新对话选了这家公司以后的账套下拉：只剩一项，名字带位置（D-297）；在对话里选它只管这段对话、不改公司记住的选择，所以照旧带。
 不连 Express、不调模型。
 """
 from __future__ import annotations
@@ -17,6 +18,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from cc_lib import JS as CC  # noqa: E402
 from cowork_operator_lib import BASE, CLEANUP, LABEL, TAX  # noqa: E402
 from erp_lib import JS, js_value  # noqa: E402
 
@@ -127,7 +129,7 @@ if said:
 frappe.db.commit()
 unattended["after"] = follow.choose(task, ticket)
 forget()
-print(json.dumps({"unattended": unattended, "connection": conn["name"], "used": used_key, "left": left_key, "line": line_seen}, ensure_ascii=False, default=str))
+print(json.dumps({"unattended": unattended, "connection": conn["name"], "used": used_key, "left": left_key, "ticket": ticket, "company": company["title"], "line": line_seen}, ensure_ascii=False, default=str))
 '''
 
 
@@ -144,7 +146,13 @@ print(json.dumps({"workspace": scope.existing_workspace()}))
 
 
 def cleanup(lab, manifest, params):
-    lab.python(manifest["site"], _mine(CLEANUP) + "\nprint(json.dumps(cleanup()))")
+    lab.python(manifest["site"], _mine(CLEANUP) + f"""
+from pearnly_core.assistant import sessions
+frappe.set_user("admin@cowork.regression")
+for name in frappe.get_all("Cowork Company", filters={{"tax_id": {MY_TAX!r}}}, pluck="name", limit_page_length=5):
+    for sid in frappe.get_all("Pearnly Assistant Session", filters={{"project": name}}, pluck="session_id", limit_page_length=20):
+        sessions.delete(sid)
+print(json.dumps(cleanup()))""")
 
 
 def _mine_only(params):
@@ -192,6 +200,9 @@ const row=await until(()=>all('.result .list-row-container a, .result .list-row-
 if(!row) return {{error:'no task row'}}; row.click();
 await until(()=>window.cur_dialog&&cur_dialog.display&&cur_dialog.fields_dict.account_set_key, 20000); await sleep(1500);
 const seen=await read(cur_dialog,'year','account_set_key'); cur_dialog.hide(); return seen;"""},
+        {"name": "待处理可换的账套", "js": JS + f"""
+const found=await call('pearnly_cowork.assistant.pending_api.account_sets', {{document: {js_value(params["ticket"])}}}, 'GET');
+return {{current: found.current, options: (found.account_sets||[]).map(o=>({{value:o.key,label:o.label}}))}};"""},
         {"name": "转到 CC", "js": "setTimeout(()=>{location.href='/assistant?view=tasks';}, 50); return {};", "wait_ms": 8000},
         {"name": "CC 定时任务：打开原有任务", "shot": True, "file": "5-task-edit", "js": JS.replace("$.active===0", "true") + """
 const task=await until(()=>all('[data-task="CWFR-flow-left"] button')[0], 30000); if(!task) return {error:'no task', text: document.body.innerText.slice(0,600)};
@@ -215,6 +226,15 @@ const book=await until(()=>all('select.cc-input').find(s=>[...s.options].some(o=
 if(!book) return {error:'no account set', options: all('select.cc-input').map(s=>[...s.options].map(o=>o.textContent)), text: document.body.innerText.slice(0,900)};
 const picked=book.value; const options=[...book.options].filter(o=>o.value).map(o=>({value:o.value,label:o.textContent}));
 set(book, options[0].value); await sleep(500); return {picked, options, chosen: book.value};"""},
+        {"name": "到 CC 新对话", "js": "setTimeout(()=>{location.href='/assistant';}, 50); return {};", "wait_ms": 8000},
+        {"name": "CC 新对话的账套", "shot": True, "file": "7-new-chat", "js": CC + f"""
+await toMode('chat'); await until(()=>q('[data-slot="cc-chin-company"]')); const company=await pickCompany({js_value(params["company"])});
+const chip=()=>q('[data-slot="cc-ledger-chip"]'); if(!(await until(chip,120))) return {{error:'no account set chip', company}}; await sleep(800);
+const before=chip().innerText.trim(); press(chip()); await until(()=>qa('.cc-menu-item').length>0,40);
+const options=qa('.cc-menu-item').map(e=>e.innerText.trim()); qa('.cc-menu-item')[0]?.click(); await sleep(600);
+const sent=await say('flow left over'); const sid=()=>new URLSearchParams(location.search).get('c')||''; await until(()=>!!sid(),80);
+const read=sid()?((await call('pearnly_core.assistant.api.ledgers',{{session_id:sid()}}))||{{}}):{{}};
+return {{company, before, options, sent, current: read.current||'', after: (read.options||[]).map(o=>o.label)}};"""},
     ]
 
 
@@ -227,6 +247,13 @@ def judge(params, results, camera_code=None):
         out.append({"case": f"{name}：剩下的那本不自动选上，选项带位置，点了照选", "seen": seen,
                     "ok": seen.get("picked") == "" and not seen.get("before") and len(options) == 1 and params["left"] in options[0]["label"].lower()
                     and (seen.get("chosen") or "").lower() == params["left"] and not seen.get("saveable")})
+    ticket, chat, left = by.get("待处理可换的账套") or {}, by.get("CC 新对话的账套") or {}, params["left"]
+    out.append({"case": "待处理可换的账套：只剩的那本名字带位置、不替人选", "seen": ticket,
+                "ok": not ticket.get("current") and [left in o["label"].lower() for o in ticket.get("options") or []] == [True]})
+    out.append({"case": "CC 新对话的账套下拉：只剩的那本名字带位置、不替人选", "seen": chat,
+                "ok": "Flow Left Co" not in (chat.get("before") or "Flow Left Co") and [left in o.lower() for o in chat.get("options") or []] == [True]})
+    out.append({"case": "选它开了对话：这段对话就用它，公司记住的选择没动、名字照旧带位置", "seen": chat,
+                "ok": bool(chat.get("current")) and [left in o.lower() for o in chat.get("after") or []] == [True]})
     return out
 
 

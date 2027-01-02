@@ -3502,6 +3502,9 @@ viewports = ["desktop"]
 covers = [
   "apps/pearnly_cowork/pearnly_cowork/companies/left_over.py",
   "apps/pearnly_cowork/pearnly_cowork/companies/current_book.py",
+  "apps/pearnly_cowork/pearnly_cowork/companies/pending.py",
+  "apps/pearnly_cowork/pearnly_cowork/companies/provider.py",
+  "apps/pearnly_cowork/pearnly_cowork/companies/identity.py",
   "apps/pearnly_cowork/pearnly_cowork/connections/left_over.py",
   "apps/pearnly_cowork/pearnly_cowork/connections/account_search.py",
   "apps/pearnly_cowork/pearnly_cowork/line/flow.py",
