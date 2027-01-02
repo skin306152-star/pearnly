@@ -822,8 +822,8 @@
 						hidden: line.tracked ? 1 : 0,
 						onchange: () => { if (line.ready && line.photo && !line.form.get_value("photo_view")) set_photo(line, null); } },
 						{ fieldtype: "Column Break" }] : []),
-					// 空一栏：库存卡与上面两排同一个栅格，「删除」落在第三栏
-					...(photo && no_place ? [{ fieldtype: "Column Break" }] : []),
+					// 空一栏：这一排与上面两排同一个栅格，「删除」落在第三栏（单价、库存卡两格里只出一格时才要补）
+					...(Boolean(photo) === no_place ? [{ fieldtype: "Column Break" }] : []),
 					{ fieldtype: "Button", fieldname: "remove", label: __("Delete"),
 						click: () => drop(line) },
 				];
