@@ -135,6 +135,44 @@ def test_a_person_pressing_void_or_retry_right_after_the_restart_gets_through(ri
     _one_good(rig, rig.send("t2", void=number if void else ""))
 
 
+@pytest.mark.parametrize("changed", [{"REFNUM": "INV-78"}, {"SUPCOD": "P002"}], ids=["改了票号", "改了对方"])
+def test_a_document_the_person_finished_under_other_words_is_not_entered_twice(rig, changed):
+    """D-284 ①：CC 中断后，人在留下的 Express 里改了票号或对方、存好；自动派回来时按草稿认不出，以前再录一张。"""
+    rig.cut()
+    rig.left.editing, rig.left.form = False, None
+    rig.left.book["APTRN"][0].update({"NETAMT": 21.4, **changed})
+    number = rig.heads()[0][0]
+    out = rig.send("t1")
+    assert (out["status"], out["reason"]) == ("human", "readback_mismatch") and [n for n, _s in rig.heads()] == [number] and rig.doc().docnum == number
+    out = rig.send("t2")   # 人核对过、点了继续：照他说的录
+    assert out["status"] == "saved" and out["docnum"] != number and len(rig.heads()) == 2
+
+
+def test_a_document_of_this_batch_is_not_taken_for_the_persons(rig):
+    rig.cut()
+    rig.left.editing, rig.left.form = False, None
+    rig.left.book["APTRN"][0]["DOCSTAT"] = "C"   # 人作废了半截的：没有别的单，照常接着录
+    _one_good(rig, rig.send("t1"))
+
+
+def test_cut_again_after_the_empty_one_was_already_gone(rig):
+    """D-284 ②：要作废的空单早被人删掉，点【作废】后直接从头录；录到一半 CC 又被结束，以前当成人的单放手、锁留着。"""
+    rig.cut()
+    number = rig.heads()[0][0]
+    rig.left.editing, rig.left.form = False, None
+    rig.left.book["APTRN"].clear()
+    rig.first, rig.left.kill = True, True
+    with pytest.raises(_Killed):
+        rig.send("t2", void=number)
+    rig.first = False
+    assert rig.doc().past_void and rig.left.editing
+    rig.left.book["APTRN"][0]["USERID"] = "BIT9"
+    H.mark_opened(rig.root, PID, "b1", "", str(rig.root / "book"))
+    rig.restart()
+    _one_good(rig, rig.send("t2", void=number))
+    assert not H.read_marks(rig.root)
+
+
 def test_the_page_cannot_settle_the_document_before_the_left_express_is_put_away(rig):
     """页面先来收尾：那个 Express 还开着就先不收，不然这张不再是「正在录」，收拾时会当成人的单放手、锁一直留着。"""
     rig.cut()

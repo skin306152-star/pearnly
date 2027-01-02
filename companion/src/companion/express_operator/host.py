@@ -568,8 +568,40 @@ class Host:
         state, store = self._state_of(batch_id)
         doc = state.doc(doc_id) if state is not None else None
         if doc is not None and task == task_id and (doc.status, doc.reason) == (K.WAITING, "cc_restarted") and not doc.held:
+            other = self._finished_by_hand(state, doc)
+            if other:   # 不自己再录一张：带那张的单号交人核对，人看过再点继续才录
+                log.warning("operator resume · batch=%s · doc=%s · %s was saved in Express meanwhile, left for a person", batch_id, doc_id, other)
+                doc.reason, doc.docnum, doc.recheck = "readback_mismatch", other, True
+                store.save(state)
+                return
             doc.status, doc.reason, doc.recheck = K.ENTERING, "", False
             store.save(state)
+
+    @staticmethod
+    def _finished_by_hand(state, doc) -> str:
+        """CC 中断到自动派回之间，人可能在留下的那个 Express 里把这张的票号、对方改了再存好（D-284）：按草稿认不出它，会再录一张。回开录之后
+        这本账套里新出现的同种有效单的单号：同一个 Express 账号录的、不是这一批别的单。按草稿认得出的回空（照常认）；读不了也回空，
+        录之前那一步会再读。"""
+        from . import book as B
+        from . import credentials
+        from .draft import Draft
+
+        if not doc.counts_before:
+            return ""
+        try:
+            draft, book = Draft(**doc.draft), B.DbfBook(state.account_dir)
+            found = B.state_of(draft, book, doc.counts_before)
+            if found["docnum"] or found["placeholders"]:
+                return ""
+            heads = B.heads_for(draft, book.rows_since(doc.counts_before, [B.DOC_TYPES[draft.doc_type]["head"]]))
+        except Exception as error:  # noqa: BLE001
+            log.warning("operator resume · the account set was not read: %s: %s", type(error).__name__, str(error)[:200])
+            return ""
+        user = str(credentials.user_name(credentials.target("default")) or "").strip().upper()
+        known = {number for one in state.docs for number in (one.docnum, *one.voided, *one.placeholders) if number}
+        return next((number for head in heads for number in [str(head.get("DOCNUM") or "").strip()]
+                     if number not in known and str(head.get("DOCSTAT") or "").strip().upper() != "C"
+                     and (not user or str(head.get("USERID") or "").strip().upper() == user)), "")
 
     def _switch_book(self, store, state, target: str, settings, info: Dict) -> None:
         """原来那本的记录挪到一边，正在用的换成这本的：以前录过就换回它的，没录过就先存一份空的。正在用的那份从不空着——空着时再换回
