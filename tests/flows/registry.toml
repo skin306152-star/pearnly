@@ -2666,6 +2666,20 @@ covers = [
 ]
 
 [[flow]]
+id = "cowork.stocktake.photo-view"
+title = "Cowork 盘点记录的照片点开在本页看大图，不另开页面（D-303，01-02）"
+module = "scripts/flows/stocktake_photo_view.py"
+product = "cowork"
+start = "/desk/pearnly-stocktake"
+user = "stocktake"
+datasets = ["new", "old"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_cowork/pearnly_cowork/public/desk/stocktake.js",
+  "apps/pearnly_core/pearnly_core/public/desk/card-grid.js",
+]
+
+[[flow]]
 id = "cowork.stocktake.entry"
 title = "Cowork 盘点录入：一个框打字 / 输码 / 扫码，扫完自动接下一项（11-02）"
 module = "scripts/flows/cowork_stocktake_entry.py"
@@ -7036,6 +7050,19 @@ covers = [
   "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/products.js",
   "scripts/flows/desk_list_frozen.py",
   "scripts/flows/erp_list_frozen_units.py",
+]
+
+[[flow]]
+id = "erp.stocktake.photo-view"
+title = "ERP 盘点记录的照片点开在本页看大图，不另开页面（D-303，01-02）"
+module = "scripts/flows/stocktake_photo_view.py"
+start = "/desk/pearnly-stock-count"
+user = "stock"
+datasets = ["new", "old"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/stocktake.js",
+  "apps/pearnly_core/pearnly_core/public/desk/card-grid.js",
 ]
 
 [[flow]]
