@@ -5182,8 +5182,11 @@ class LinkProducts(PushModule):
         """写进的是 ERP 早有的那件：编码留在它身上，这一行改指它，随单新建的停用（12-30）。"""
         self.products["PRD-9"] = {"name": "PRD-9", "product_name": "น้ำแข็ง", "express_company": "CO-1",
                                   "express_code": "ST-0099", "is_active": 1}
-        self.assertIsNone(self.link([{"seq": 2, "name": "น้ำแข็งก้อน", "code": "ST-0099"}])[1])
+        queued = []
+        with mock.patch.object(sys.modules["frappe"], "enqueue", lambda method, **given: queued.append((method, given["gone"], given["stays"])), create=True):
+            self.assertIsNone(self.link([{"seq": 2, "name": "น้ำแข็งก้อน", "code": "ST-0099"}])[1])
         self.assertEqual((self.lines["L2"]["product"], self.products["PRD-1"]["is_active"], self.products["PRD-9"]["express_code"]), ("PRD-9", 0, "ST-0099"))
+        self.assertEqual(queued, [("pearnly_erp_portal.products.stock_card.merged", "PRD-1", "PRD-9")])  # 图由后台带过去（01-02）
 
     def test_other_documents_of_the_same_company_do_not_keep_the_code_away(self):
         """第一张写成之前同一家公司已经用这件新物料开了几张单（采购、销售、收银、出入库都算）：随单新建出来的照样挂码；别家公司用过的
