@@ -19,4 +19,29 @@
 
 字段含义、必填、计算、保存提交、文案、权限、存储都不变；没有迁移。量大：每行多两到三个分栏元素，没有新增请求。
 
-同类：采购 / 销售明细是表格，已提交的单是只读表，CC 引导卡是逐题问，都没有这份行版面，不动。
+同类：
+
+| 处 | 结论 |
+| --- | --- |
+| 入库、出库、调拨、物料调整；弹窗、完整页面；盘点生成的调整单草稿 | 同一份行版面，一起改 |
+| 采购单、销售单（`purchase-form.js`、`sales-form.js`） | 也是一条一段，各有自己的版面；这次用户说的是四种库存单，没动 |
+| 录入期初（`stock-opening.js`） | 也是一条一段，「删除」在单独一节；这次没动 |
+| 已提交的单、CC 引导卡 | 只读表、逐题问，没有行版面 |
+
+## 检查（本机实验栈，2027-01-02，头 `749e2b5f3f`）
+
+共用件 `erp-transactions` 的 31 个入口：自动 21 个全过；人工 10 个见下。受影响流程 36 条 104/104 格过，另补 11 条 36/36 格过。
+
+| 人工入口 | 结果 | 怎么测的 |
+| --- | --- | --- |
+| `erp.stock-entry.stock-card` | 通过 | 同名流程，含这次版面的断言 |
+| `erp.stock-in.item-scan`、`erp.stock-out.item-scan` | 通过 | 流程 `erp.stock-entry.scan`，手机宽度用假摄像头 |
+| `erp.scan.pick-product` | 出库明细行通过；盘点、LINE 盘点、收银查码没测到 | 页面上两件撞码出候选、选中的填进行里；其余三处不经过这份行版面 |
+| `erp.place.header` | 通过 | 流程 `erp.place.blank`、`erp.stock-out.new`、`erp.stock-transfer`、`erp.trade.line-stock` |
+| `erp.products.new-dialog.opening` | 通过 | 流程 `erp.products.opening`、`erp.products.full-page-opening` |
+| `erp.trade.line-stock` | 网页手动录入通过；上传识别、LINE 打开没测到 | 流程 `erp.trade.line-stock`、`erp.trade.line-stock-sales`；采购 / 销售行没改 |
+| `erp.report.stock-count-variance` | 通过 | 流程 `erp.stocktake.report` |
+| `erp.warehouses.express-new-hidden` | 入库单通过；采购、销售、出库、调拨与筛选里的仓库框没测到 | 接 Express、接 MR.ERP 的公司：仓库页没有「新建仓库」，入库行的仓库框打字没有新建项；没接账本的公司照旧有按钮 |
+| `erp.inventory.opening.row-warehouse` | 手工录入通过；Excel 带仓库列导入没测到 | 两行（一行空着用表头仓、一行另选）预览、提交后各落各的仓；期初页没改 |
+
+另点验：删中间一行只删那一行，段号接上，提交落库就是剩下两行；按台管理的物料不出库存卡，「删除」位置不变。
