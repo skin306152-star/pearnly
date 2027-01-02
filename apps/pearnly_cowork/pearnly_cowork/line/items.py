@@ -7,11 +7,10 @@
   供应商 · 单号 / 新物料：1. … 2. …   [全部新建存货] [全部记费用] [逐项选择] [取消]
 
 「逐项选择」一项一问：[新建存货] [记费用] [选已有存货] [取消]；「选已有存货」：这份账套的存货（库存品与非库存品）不超过 12 件直接列
-序号按钮，多于 12 件请打名称或编码找（12-18「超过 12 个才让输入匹配」，共用件 ``line_ui.pick``）。多仓账套（在用的仓 ≥ 2）还没记过默认仓时，
-这些行问完（或点了「全部…」）接着问一次仓：快捷回复列在用的仓（照账套顺序，多仓不推荐，用户 12-04；多于 12 个请打仓库名称或编号找），
-答案记成这份账套的默认仓（11-08，评估 docs/work/2026-11-07-cowork-express-warehouse-评估.md；一张票一个仓，不逐行问，要分仓去网页复核页改）。
-没有要问的行就不单为仓问。答案经推送服务 `save_choices` 记进账套记忆（同复核页、CC 卡片；推送侧经钩子 ``cowork_line_items``），之后推送照它走。
-这几题与写账前置判定的存货对照、仓是同一份 ``needed``（`assistant.precheck_source.choice_items`）；留在这里先问，是因为它有「全部新建 /
+序号按钮，多于 12 件请打名称或编码找（12-18「超过 12 个才让输入匹配」，共用件 ``line_ui.pick``）。多仓账套的仓不在这里问：仓按行记
+（12-05），由后面的写账前置判定逐行问、题上带品名（D-300：这里原来不带品名先问一次，只记给已有物料的那一行，新物料的仓又问一遍）。
+答案经推送服务 `save_choices` 记进账套记忆（同复核页、CC 卡片；推送侧经钩子 ``cowork_line_items``），之后推送照它走。
+这几题与写账前置判定的存货对照是同一份 ``needed``（`assistant.precheck_source.choice_items`）；留在这里先问，是因为它有「全部新建 /
 全部记费用」一次答完整张、「记费用」在大存货表里也有按钮，判定那边逐行一题一问。答完记进账套记忆，判定重算时这些行就是已定、不再问。
 
 一张一张问、答完怎么接（写账前置判定、出卡）、取消（= 卡片「取消」）都在 `line.ask`；这里只出题、认按钮，状态存在交进来的 LINE 会话载荷
@@ -84,8 +83,7 @@ def _side(name):
 
 
 def rows_of(history) -> list:
-    """这张票推往的 Express 账套里定不了的行 ``[{kind, subject, label}]``，多仓账套末尾可跟一项仓库（``kind = location``，带
-    ``options``）（推送侧 `push.application.line_items.rows`）。"""
+    """这张票推往的 Express 账套里定不了的行 ``[{kind, subject, label}]``（推送侧 `push.application.line_items.rows`）。"""
     rows = _side("rows")
     return rows(history) if rows else []
 
@@ -150,8 +148,6 @@ def first_question(history, rows) -> dict:
 
 def _row_question(asking) -> dict:
     row = asking["rows"][asking["i"]]
-    if row.get("kind") == "location":
-        return _location_question(asking)
     # 逐项那条也写明是哪张票（对方 · 单号）、哪一行（品名 · 数量 × 单价）、问什么（提问重做 12-16）
     ask = " · ".join(part for part in (_("choice.ask.item"), _scope(row)) if part)
     head = "\n".join(part for part in (_why(row.get("expense", True)), _title(asking["history"]), ask,
@@ -187,8 +183,8 @@ def _negallow_after_new(row) -> bool:
 
 
 def _ask_negallow(payload, asking, indexes, then) -> tuple:
-    """这几行选了新建存货：逐行问「允许负库存」（同一会话答过同名的照记、不再问），问完照 ``then`` 接着走（``location``：多仓问仓；
-    ``next``：逐项选择的下一项）。"""
+    """这几行选了新建存货：逐行问「允许负库存」（同一会话答过同名的照记、不再问），问完照 ``then`` 接着走（``next``：逐项选择的下一项；
+    空：这张问完）。"""
     asking["neg"], asking["neg_then"] = list(indexes), then
     return _next_negallow(payload, asking)
 
@@ -211,31 +207,20 @@ def _next_negallow(payload, asking) -> tuple:
         return PENDING, [_neg_question(asking)]
     asking.pop("neg", None)
     if asking.pop("neg_then", "") == "next":
-        asking["i"] += 1
-        if asking["i"] < len(asking["rows"]):
-            return PENDING, [_row_question(asking)]
-        return DONE, []
-    place = next((index for index, row in enumerate(asking["rows"]) if row.get("kind") == "location"), None)
-    if place is not None:  # 多仓账套：接着问一次仓
-        asking["i"] = place
-        return PENDING, [_location_question(asking)]
+        return _following(asking)
+    return DONE, []
+
+
+def _following(asking) -> tuple:
+    """逐项选择的下一项；没有了就是这张问完。"""
+    asking["i"] += 1
+    if asking["i"] < len(_items(asking["rows"])):
+        return PENDING, [_row_question(asking)]
     return DONE, []
 
 
 def _option_label(option) -> str:
     return " ".join(part for part in (option.get("code"), option.get("name")) if part)
-
-
-def _location_question(asking) -> dict:
-    """问仓：列在用的仓（照账套顺序、不推荐），点一个记成这份账套的默认仓；多于 12 个请打仓库名称或编号找（:func:`search`）。"""
-    options = asking["rows"][asking["i"]].get("options") or []
-    note = "\n".join(part for part in (_("choice.why.location"), _title(asking["history"])) if part)  # 提问重做（12-16）的描述句与单据行
-    text = pick.ask(_("choice.ask.location"), _("Type the warehouse name or code to find it"),
-                    [_option_label(row) for row in options], note=note)
-    if not pick.listable(len(options)):
-        asking["search"] = True  # 打的字在这几个仓里找（编号、名称）
-        return _message(text, [])
-    return _message(text, [_button(_option_label(row), v="loc", i=asking["i"], k=index) for index, row in enumerate(options)])
 
 
 def _pick_question(asking) -> dict:
@@ -300,7 +285,7 @@ def _save(asking, answers):
     shown = asking.setdefault("answers", [])
     for row, _value, text in answers:
         if text and len(shown) < ANSWERS_MAX:
-            shown.append({"label": str(row["label"] or _("Warehouse")), "value": str(text)})
+            shown.append({"label": str(row["label"]), "value": str(text)})
 
 
 def answer(payload, data) -> tuple:
@@ -337,26 +322,21 @@ def _answer(payload, asking, params) -> tuple:
         shown = _("cowork.line.items.newOne") if value == "all_new" else _("cowork.choice.expenseLine")
         _save(asking, [(row, NEW if value == "all_new" else EXPENSE, shown) for row in _items(rows)])
         new_rows = [index for index, row in enumerate(rows) if _negallow_after_new(row)] if value == "all_new" else []
-        return _ask_negallow(payload, asking, new_rows, "location")
+        return _ask_negallow(payload, asking, new_rows, "")
     if current is None or str(params.get("i", "")) != str(current):
         return _stale()
     row = rows[current]
-    if value == "pick" and row.get("kind", "item") == "item":
+    if row.get("kind") == "location":
+        return DONE, []  # 这版上线时正停在原来的问仓那一步：不记，后面的判定逐行问
+    if value == "pick":
         return PENDING, [_pick_question(asking)]
-    if value == "new" and row.get("kind", "item") == "item":
+    if value == "new":
         _save(asking, [(row, NEW, _("cowork.line.items.newOne"))])
         for key in ("search", "offered", "offered_labels"):  # 这一行定了：搜索那一步收起（同 :func:`_answered`），不串到下一行
             asking.pop(key, None)
         return _ask_negallow(payload, asking, [current] if _negallow_after_new(row) else [], "next")
-    if value == "expense" and row.get("kind", "item") == "item":
+    if value == "expense":
         return _answered(asking, EXPENSE, _("cowork.choice.expenseLine"))
-    if value == "loc" and row.get("kind") == "location":
-        options = row.get("options") or []
-        try:
-            picked = options[int(params.get("k", ""))]
-        except (ValueError, IndexError, KeyError):
-            return _stale()
-        return _answered(asking, picked["code"], _option_label(picked))
     if value == "o":
         offered, labels = asking.get("offered") or [], asking.get("offered_labels") or []
         try:
@@ -388,14 +368,11 @@ def _answered(asking, value, shown):
     asking.pop("search", None)
     asking.pop("offered", None)
     asking.pop("offered_labels", None)
-    asking["i"] += 1
-    if asking["i"] < len(asking["rows"]):
-        return PENDING, [_row_question(asking)]
-    return DONE, []
+    return _following(asking)
 
 
 def typed(payload, text) -> tuple | None:
-    """这一步列着序号（找到的存货、要选的仓）时打的数字＝点此刻这一组的第几个按钮，回法同 :func:`answer`；不是序号回 None。"""
+    """这一步列着序号（找到的存货）时打的数字＝点此刻这一组的第几个按钮，回法同 :func:`answer`；不是序号回 None。"""
     params = _typed_choice(payload, text)
     return _taken(payload, payload[ASKING], params) if params else None
 
@@ -408,10 +385,6 @@ def _typed_choice(payload, text) -> dict | None:
     if asking.get("search") and asking.get("offered"):
         index = typed_number(text, len(asking["offered"]), asking["offered"])
         return None if index is None else {"v": "o", "i": str(current), "k": str(index)}
-    row = asking["rows"][current]
-    if row.get("kind") == "location" and not asking.get("search"):  # 仓多于 12 个时没列序号：打的数字是编号，交 :func:`search`
-        index = typed_number(text, len(row.get("options") or []), [option.get("code") for option in row.get("options") or []])
-        return None if index is None else {"v": "loc", "i": str(current), "k": str(index)}
     return None
 
 
@@ -427,8 +400,6 @@ def search(payload, text) -> list | None:
 def _found(asking, text) -> list:
     wanted = str(text).strip()
     row = asking["rows"][asking["i"]]
-    if row.get("kind") == "location":
-        return _search_location(asking, row, wanted)
     find = _side("search")
     options = [found for found in (find(asking["history"], wanted[:60], MAX_RESULTS + 1, row) if find else [])
                if found.get("code")]
@@ -446,23 +417,6 @@ def _found(asking, text) -> list:
                         note=_(pick.SIMILAR) if all(row.get("similar") for row in options) else "")
     return [_message(text, [_button(str(index), v="o", i=asking["i"], k=index - 1)
                                          for index in range(1, len(options) + 1)])]
-
-
-def _search_location(asking, row, wanted) -> list:
-    """仓多于 12 个时打的字：在这几个仓里按编号、名称找（共用规则 `text_search`），找到的列序号按钮（回传同找到的存货 ``o``，点了才算）。"""
-    from pearnly_core.desk import text_search
-
-    hits = text_search.found(row.get("options") or (), wanted, lambda option: (option.get("code"), option.get("name")))
-    found = [hit.row for hit in hits]
-    if not found:
-        asking.pop("offered", None)
-        return [{"type": "text", "text": _("No match for “{0}”").format(wanted[:40])}, _location_question(asking)]
-    total, more, found = len(found), len(found) > MAX_RESULTS, found[:MAX_RESULTS]
-    asking["offered"] = [option["code"] for option in found]
-    asking["offered_labels"] = [_option_label(option) for option in found]
-    text = pick.results(_("Found {0} warehouses. Tap the number to choose:").format(total), asking["offered_labels"], more,
-                        _("Too many matches; type a few more letters to narrow it down"), note=_(pick.SIMILAR) if text_search.similar(hits) else "")
-    return [_message(text, [_button(str(index), v="o", i=asking["i"], k=index - 1) for index in range(1, len(found) + 1)])]
 
 
 __all__ = ["ACTION", "ASKING", "CANCELLED", "DONE", "PENDING", "STALE", "active", "answer", "finish", "first_question", "is_step",

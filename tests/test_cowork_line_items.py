@@ -5,7 +5,7 @@
 - 全部新建存货 / 全部记费用：一次记进账套记忆，这一张问完（不回「已保存」，接着由 `line.ask` 问判定剩下的题、出卡）；
 - 逐项：一项一问，「选已有存货」打字找（库存品与非库存品），点序号记下；旧按钮、别的项的按钮不生效；
 - 取消：回「取消」状态、不记任何选择（这张票照卡片「取消」处理在 `line.ask`）；
-- 多仓账套还没记过默认仓（推送侧在行后面跟一项仓库，11-08）：行问完 / 点了「全部…」接着问一次仓，点一个记成默认仓；
+- 多仓账套的仓不在这里问（D-300）：行问完就结束，由写账前置判定逐行问；上线时正停在旧的问仓那一步的会话照样走得完；
 - 答过的结果交回卡片列出（行名 → 选的值）。
 """
 import json
@@ -211,20 +211,23 @@ class LineItemsTest(unittest.TestCase):
         self.assertEqual(self.items.finish(self.payload), [])
         self.assertNotIn("items", self.payload)
 
-    def test_a_multi_warehouse_book_asks_the_warehouse_once_after_the_lines(self):
+    def test_the_warehouse_is_left_to_the_check_before_writing(self):
+        """D-300：这里不带品名先问一次仓、只记给已有物料那一行，新物料的仓后面又问一遍。推送侧只交物料行；上线时会话里还留着旧的
+        问仓那一项的：问完行就结束；正停在那一步的，按钮点回来什么都不记、这张接着往下走。"""
         first = self.items.start(self.payload, "H4")
-        self.assertEqual(first["text"].splitlines(), ["choice.why.item_expense", "Shop · IVH4", "choice.ask.item", "new", "1. Box"])  # 仓库不进新物料清单
         _status, neg = self.tap(first, "allNew")
-        self.assertEqual(neg["text"].splitlines(), ["Shop · IVH4", "express.item.negallow", "Box"])  # 新建的先问允许负库存
-        _status, ask = self.tap(neg, NO)
-        self.assertEqual(ask["text"].splitlines(), ["choice.why.location", "Shop · IVH4", "choice.ask.location", "1. 01 Main", "2. 30 Branch"])
-        self.assertEqual(self.labels(ask), ["01 Main", "30 Branch", "Cancel"])
-        status, done = self.tap(ask, "30 Branch")
-        self.assertEqual(self.saved[-2], ("H4", [{"kind": "negallow", "subject": "purchase|t|box", "value": "N", "label": "Box"}]))
-        self.assertEqual(self.saved[-1], ("H4", [{"kind": "location", "subject": "*", "value": "30", "label": ""}]))
+        status, done = self.tap(neg, NO)
         self.assertEqual((status, done), (self.items.DONE, None))
-        self.assertEqual(self.items.finish(self.payload), [{"label": "Box", "value": "newOne"},
-                                                           {"label": "Warehouse", "value": "30 Branch"}])
+        self.assertEqual({item["kind"] for _h, items in self.saved for item in items}, {"item", "negallow"})
+        self.assertEqual(self.items.finish(self.payload), [{"label": "Box", "value": "newOne"}])
+        _status, row = self.tap(self.items.start(self.payload, "H4"), "each")
+        self.assertEqual(self.tap(row, "expenseLine"), (self.items.DONE, None))
+        before = len(self.saved)
+        self.items.start(self.payload, "H4")
+        asking = self.payload["items"]
+        asking["i"] = 1
+        self.assertEqual(self.items.answer(self.payload, f"a=cowork_item&v=loc&i=1&k=1&n=H4&q={asking['q']}"), (self.items.DONE, []))
+        self.assertEqual(len(self.saved), before)
 
     def test_a_new_item_is_asked_allow_negative_stock_once_per_name_in_the_session(self):
         """12-17：选了新建存货接着问「允许负库存」（是 = 记 Y，否 = 记 N、不写）；同一会话里后面的票同名照记、不再问；旧按钮不生效。"""
@@ -280,18 +283,6 @@ class LineItemsTest(unittest.TestCase):
         self.assertNotIn("sales|t|install", asked)
         self.assertNotIn("sales|u|install", asked)
 
-    def test_one_by_one_reaches_the_warehouse_question_last(self):
-        first = self.items.start(self.payload, "H4")
-        _status, row = self.tap(first, "each")
-        self.assertEqual(row["text"], "choice.why.item_expense\nShop · IVH4\nchoice.ask.item\n1/1 · Box")
-        _status, ask = self.tap(row, "expenseLine")
-        self.assertEqual(ask["text"].splitlines()[:3], ["choice.why.location", "Shop · IVH4", "choice.ask.location"])
-        _status, stale = self.tap(row, "newOne")  # 物料那一项的旧按钮：不生效
-        self.assertEqual(stale["text"], "This option is no longer current")
-        self.tap(ask, "01 Main")
-        self.assertEqual(self.saved[-1][1], [{"kind": "location", "subject": "*", "value": "01", "label": ""}])
-
-
     def test_pick_lists_up_to_twelve_items_and_asks_to_type_from_thirteen(self):
         """12-18「超过 12 个才让输入匹配」：点「选已有存货」先取 13 件判多少，不超过 12 件直接列序号按钮，13 件起才请打字。"""
         self.products = [{"code": f"P{n:02d}", "name": f"Item {n:02d}"} for n in range(1, 13)]
@@ -315,32 +306,6 @@ class LineItemsTest(unittest.TestCase):
         self.assertEqual(self.labels(prompt), ["Cancel"])
         found = self.items.search(self.payload, "13")[-1]
         self.assertEqual(found["text"].splitlines()[1:], ["1. P13 Item 13"])
-
-    def test_more_than_twelve_warehouses_are_found_by_name_or_code(self):
-        """12-18：仓多于 12 个原来按钮只给前 12 个、第 13 个以后只能打编号；改成请打仓库名称或编号找，找到的列序号按钮。"""
-        places = [{"code": f"{n:02d}", "name": f"Store {n:02d}"} for n in range(1, 14)]
-        self.needed["H8"] = [{"kind": "item", "subject": "purchase|t|box", "label": "Box", "expense": True},
-                             {"kind": "location", "subject": "*", "label": "", "options": places}]
-        _status, neg = self.tap(self.items.start(self.payload, "H8"), "allNew")
-        _status, ask = self.tap(neg, NO)  # 新建的先问允许负库存（12-17）
-        self.assertEqual(ask["text"].splitlines(), ["choice.why.location", "Shop · IVH8", "choice.ask.location",
-                                                    "Type the warehouse name or code to find it"])
-        self.assertEqual(self.labels(ask), ["Cancel"])
-        self.assertIsNone(self.items.typed(self.payload, "13"))  # 没列序号：打的数字是编号，交给找
-        found = self.items.search(self.payload, "13")[-1]
-        self.assertEqual(found["text"].splitlines()[1:], ["1. 13 Store 13"])
-        self.payload = json.loads(json.dumps(self.payload))
-        by_name = self.items.search(self.payload, "store 1")[-1]  # 名称也认：Store 10–13，编码 01 的也列、排在最后
-        self.assertEqual(self.labels(by_name), ["1", "2", "3", "4", "5", "Cancel"])
-        self.payload = json.loads(json.dumps(self.payload))
-        status, done = self.tap(by_name, "4")
-        self.assertEqual(self.saved[-1][1], [{"kind": "location", "subject": "*", "value": "13", "label": ""}])
-        self.assertEqual((status, done), (self.items.DONE, None))
-        self.needed["H9"] = [dict(self.needed["H8"][0]), {**self.needed["H8"][1], "options": places[:12]}]
-        self.items.finish(self.payload)
-        _status, twelve = self.tap(self.items.start(self.payload, "H9"), "allNew")  # 「Box」的允许负库存上一张答过，不再问
-        self.assertEqual(len(self.labels(twelve)), 13)  # 正好 12 个：照旧全列按钮
-        self.assertNotIn("find it", twelve["text"])
 
 
 if __name__ == "__main__":

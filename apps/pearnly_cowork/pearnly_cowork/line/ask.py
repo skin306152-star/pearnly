@@ -5,8 +5,8 @@
 
 0. 开头这段：账套组与对方档（同税号在 Express 里有几个客户 / 供应商档时的「客户编号 / 供应商编号」，12-14 用户：它是这张票的
    主档，先于存货问；同 CC 卡的顺序）：共用出题器只出这一段（``line_ask.enqueue(head=True)``）；没有题直接往下；
-1. 按行追问（`line.items`：新物料怎么处理、多仓选仓；有「全部新建 / 全部记费用」一次答完整张）；
-2. 写账前置判定剩下的题（账套、存货科目组、Express 对应项、现 / 赊……）：共用出题器 `pearnly_core.write_precheck.line_ask`，判定与记答同
+1. 按行追问（`line.items`：新物料怎么处理；有「全部新建 / 全部记费用」一次答完整张）；
+2. 写账前置判定剩下的题（账套、存货科目组、多仓账套逐行选仓、Express 对应项、现 / 赊……）：共用出题器 `pearnly_core.write_precheck.line_ask`，判定与记答同
    CC 卡片（产品钩子 ``pearnly_write_precheck`` → `assistant.precheck_source`）；票归哪家公司、每题开头那行经
    `assistant.precheck_source.line_ticket`（line → assistant 只经这一个函数）。推荐项排第一个按钮，点了才算。
    归不上公司主档的票，判定先问「写进哪本账套」（选了按那本建 / 认主档），再问剩下的；一本可选的都没有只回一句事实、不出卡；
