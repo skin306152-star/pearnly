@@ -45,10 +45,12 @@ frappe.db.commit()
 print("{{}}")
 """)
     else:
-        # 第一次推：菜单、主档都还没从 MR.ERP 读到过；凭据是编造的，导入那一步换成替身
+        # 菜单、主档都没读到过、刚读失败（没读过的会先读再问，D-301；读失败的照样出卡，保存后才停）；凭据是编造的，导入那一步换成替身
         lab.python(manifest["site"], f"""
 frappe.db.set_value("ERP MRERP Connection", {params['connection']!r}, {{"menu_options": None, "master_options": None, "credential_username": "flow"}},
                     update_modified=False)
+from pearnly_erp_portal.mrerp import choices as mr_choices
+mr_choices.observe({params['connection']!r}, {base.SET!r}, None, None, error="ERR_LOGIN")
 from frappe.utils.password import set_encrypted_password
 set_encrypted_password("ERP MRERP Connection", {params['connection']!r}, frappe.generate_hash(length=12), "credential_password")
 result = json.loads(frappe.db.get_value("ERP LINE Intake", {params['intake']!r}, "result"))
