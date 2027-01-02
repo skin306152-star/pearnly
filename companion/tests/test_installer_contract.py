@@ -295,7 +295,8 @@ def test_a_file_in_use_stops_the_install_before_anything_is_removed():
     assert "if WasRunning then" in prepare and "'--background'" in prepare   # 刚关掉的 CC 重新打开
     assert "ExtractFileName(Busy)" in prepare and "msgCannotContinue" not in prepare   # 那一句安装程序自己会接，写上就出现两遍
     can = code.split("function CanReplace", 1)[1].split("function BusyFile", 1)[0]
-    assert "$C0010000" in can   # 读 + 写 + 删除：少了删除，别人打开着不许删的文件看不出来
+    # 全部文件只要删除的权限；要写的权限只给程序文件（全都要写，杀毒逐个扫，三千个文件多停 20 秒）
+    assert can.index("Access := $00010000;") < can.index("'.exe'") < can.index("Access := $C0010000;")
     check = (COMPANION / "packaging" / "install_check.py").read_text(encoding="utf-8")
     updater = (COMPANION / "src" / "companion" / "updater.py").read_text(encoding="utf-8")
     for flag in ("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"):

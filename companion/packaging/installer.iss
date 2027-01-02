@@ -157,13 +157,18 @@ function CreateFile(lpFileName: String; dwDesiredAccess, dwShareMode, lpSecurity
 function CloseHandle(hObject: THandle): BOOL;
   external 'CloseHandle@kernel32.dll stdcall';
 
-{ 这个文件现在换不换得掉:以读、写、删除的权限、允许别人同时用地打开一次(不改内容)。正在运行的程序、别人打开着不许写或不许删的
-  文件打不开。 }
+{ 这个文件现在换不换得掉:以删除的权限、允许别人同时用地打开一次(不改内容、不删)。别人打开着不许删的文件打不开。
+  程序文件(.exe)另加写的权限:正在运行、或被系统当程序拿着(没人点的「是否允许」框)的,只有这样才打不开。不能全都要写的权限:
+  杀毒会把每个文件都扫一遍,测试机 1 上 1.12.83 的 3,023 个文件要 20 秒,只要删除的权限是 0.1 秒(2027-01-02)。 }
 function CanReplace(const Path: String): Boolean;
 var
   Handle: THandle;
+  Access: LongWord;
 begin
-  Handle := CreateFile(Path, $C0010000, 7, 0, 3, 0, 0);
+  Access := $00010000;
+  if CompareText(ExtractFileExt(Path), '.exe') = 0 then
+    Access := $C0010000;
+  Handle := CreateFile(Path, Access, 7, 0, 3, 0, 0);
   Result := Handle <> THandle(-1);
   if Result then
     CloseHandle(Handle);
