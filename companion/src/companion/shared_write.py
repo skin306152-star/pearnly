@@ -1246,7 +1246,8 @@ def _run_runner_once(cmd: List[str], action: str, folder: Optional[Path] = None)
     except subprocess.TimeoutExpired:
         log.warning("[shared-write] runner %s still running after %ss: result pending, waiting for it to finish", action,
                     APPLY_TIMEOUT_SECONDS)
-    started = moved = said = time.monotonic()
+    started = said = time.monotonic()
+    still = 0   # 连着看了几秒都没动：按看的次数数，电脑睡了一觉醒来不算它卡住
     seen = _runner_progress(proc, folder)
     while True:
         watchdog.WRITER.mark()
@@ -1257,8 +1258,10 @@ def _run_runner_once(cmd: List[str], action: str, folder: Optional[Path] = None)
             pass
         now, look = time.monotonic(), _runner_progress(proc, folder)
         if look != seen:
-            seen, moved = look, now
-        elif now - moved >= RUNNER_STALL_SECONDS:
+            seen, still = look, 0
+        else:
+            still += RUNNER_LOOK_SECONDS
+        if still >= RUNNER_STALL_SECONDS:
             log.error("[shared-write] runner %s made no progress for %ss: no longer waited for (not ended); its folder is kept",
                       action, RUNNER_STALL_SECONDS)
             raise RunnerAbandoned(f"runner {action} made no progress for {RUNNER_STALL_SECONDS}s, result pending") from None
