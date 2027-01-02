@@ -956,6 +956,7 @@ class DetailTests(unittest.TestCase):
                 (shown + " | {'ok': True, 'row': 43, 'search': 'skipped', 'name': '9.บริษัท ข'} | wanted P:\\69EXP\\TEST", shown),
                 (shown + " | {'ok': True, 'row': 43, 'name': '9.บริษัท", shown),   # 截断过的
                 ("book files held in another account set | {'row': 1, 'name': 'บริษัท ข'} | wanted P:\\x", ""),
+                (shown + " | wanted P:\\บัญชี\\TEST | press: ปุ่ม | book holders: none บัญชี", shown),   # 账套路径本身带泰文
                 (shown, shown)):
             self.assertEqual(self.feed.reason_detail("[OPERATOR_COMPANY_MISMATCH] " + raw), said)
         self.assertEqual(self.feed.reason_detail("[OPERATOR_UNKNOWN_SCREEN] express shows P:\\บัญชี | wanted P:\\x | book holders: none"), "P:\\บัญชี")
