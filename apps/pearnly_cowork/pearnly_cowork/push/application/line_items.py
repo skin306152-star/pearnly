@@ -3,8 +3,8 @@
 LINE 域不导入推送 / 单据域（`architecture-policy.json` 的 `cowork_domain_dependencies`），经钩子 ``cowork_line_items`` 取本模块
 （同对账经 ``cowork_recon_known_numbers`` 取推送记录的做法）。判定、记法与复核页「要选的项」、CC 卡片是同一套：
 
-- :func:`rows`：这张票推往的 Express 账套里定不了的行（共用写账规则 ``needed`` 里 ``kind = item`` 且 ``expense``）；多仓账套还没记过
-  默认仓时末尾跟一项 ``kind = location``（同一段追问里接着问一次仓，11-08；没有要问的行就不单为仓问）；
+- :func:`rows`：这张票推往的 Express 账套里定不了的行（共用写账规则 ``needed`` 里 ``kind = item`` 且 ``expense``）；多仓账套的仓不在
+  这里问，由写账前置判定逐行问（D-300）；
 - :func:`title`：提问开头的「对方 · 单号」；
 - :func:`save`：答案记进这份账套的记忆（`service.save_choices`）；
 - :func:`search`：「选已有存货」打字找（这份账套的库存品与非库存品，按编码或名称包含）。
@@ -22,7 +22,7 @@ from pearnly_cowork.push.application import service
 
 
 def rows(history) -> list:
-    """``[{kind, subject, label, preselect}]``（``preselect``：这一行的推荐 ``__new__`` / ``__expense__`` / 空；仓库那一项另带 ``options`` ``[{code, name}]``，照账套顺序、不推荐）；不是 Express 去向、账套主档还没读到、
+    """``[{kind, subject, label, preselect}]``（``preselect``：这一行的推荐 ``__new__`` / ``__expense__`` / 空）；不是 Express 去向、账套主档还没读到、
     判不了的回空（不问，照推送时的规则走）。"""
     doc = storage.read(history)
     if (doc.get("intake_target") or "") != "express" or not doc.get("push_connection"):
@@ -40,24 +40,16 @@ def rows(history) -> list:
     # 每行带推荐（``preselect``：`service._choices` 经共用分派给的，同卡片存货对照题；LINE 把推荐按钮排第一，12-04）
     # 提问重做（12-16）：没声明过账类型的行（``non_stock``，两个方向都问）；「记费用」只给进项（``expense``）；每行带票面数量单价、
     # 管多久（``scope``，按这家对方记），LINE 照摆、不预选
-    found = [{"kind": "item", "subject": item["subject"], "label": str(item.get("label") or "")[:50],
-              "preselect": str((item.get("preselect") or {}).get("value") or ""), "expense": bool(item.get("expense")),
-              "line": _line_text((item.get("context") or {}).get("line")),
-              "scope": str((item.get("context") or {}).get("scope") or ""),
-              "direction": str(((item.get("context") or {}).get("doc") or {}).get("direction") or ""),
-              # 「新建」建的不是库存品（销售服务行）：选了新建不追问「允许负库存」（12-19 真机 B6）
-              **({NO_NEGALLOW: True} if item.get(NO_NEGALLOW) else {}),
-              # 写明只记账的行：打字找时也只找非库存品（:func:`search`，12-23）
-              **({choice_rules.SERVICE_ONLY: True} if item.get(choice_rules.SERVICE_ONLY) else {})}
-             for item in needed if item.get("kind") == "item" and (item.get("non_stock") or item.get("expense"))]
-    location = next((item for item in needed if item.get("kind") == "location"), None)
-    if found and location:
-        # 多仓不推荐默认仓（用户 12-04「都不推荐默认仓」）：照账套里的顺序列，不把主仓排第一
-        options = location.get("options") or []
-        found.append({"kind": "location", "subject": location["subject"], "label": "",
-                      "options": [{"code": str(row.get("code") or ""), "name": str(row.get("name") or "")}
-                                  for row in options if row.get("code")]})
-    return found
+    return [{"kind": "item", "subject": item["subject"], "label": str(item.get("label") or "")[:50],
+             "preselect": str((item.get("preselect") or {}).get("value") or ""), "expense": bool(item.get("expense")),
+             "line": _line_text((item.get("context") or {}).get("line")),
+             "scope": str((item.get("context") or {}).get("scope") or ""),
+             "direction": str(((item.get("context") or {}).get("doc") or {}).get("direction") or ""),
+             # 「新建」建的不是库存品（销售服务行）：选了新建不追问「允许负库存」（12-19 真机 B6）
+             **({NO_NEGALLOW: True} if item.get(NO_NEGALLOW) else {}),
+             # 写明只记账的行：打字找时也只找非库存品（:func:`search`，12-23）
+             **({choice_rules.SERVICE_ONLY: True} if item.get(choice_rules.SERVICE_ONLY) else {})}
+            for item in needed if item.get("kind") == "item" and (item.get("non_stock") or item.get("expense"))]
 
 
 def _line_text(line) -> str:
@@ -89,7 +81,7 @@ def card_head(history) -> dict:
 
 
 def save(history, items) -> None:
-    """``items`` = ``[{kind: item | location, subject, value, label}]``：记进这张票推往的账套（同复核页「要选的项」）。"""
+    """``items`` = ``[{kind: item | negallow, subject, value, label}]``：记进这张票推往的账套（同复核页「要选的项」）。"""
     doc = storage.read(history)
     service.save_choices(history, doc.push_connection, doc.get("push_account_set") or None, json.dumps(items))
     frappe.db.commit()
