@@ -202,7 +202,7 @@ class LineAskTest(unittest.TestCase):
         self.assertEqual([m["text"] for m in messages], ["Reading the chart of accounts"])
         self.assertEqual(self.labels(messages[-1]), ["Continue"])
         (key, to, kw), = watched
-        self.assertEqual((to, kw["topics"], kw["args"]), ("U1", ["cowork:refresh:EXP1"], {"line_user_id": "U1", "name": "H1"}))
+        self.assertEqual((to, kw["topics"], kw["args"]), ("U1", ["cowork:refresh:EXP1", "cowork:mrerp-masters:EXP1"], {"line_user_id": "U1", "name": "H1"}))
         self.tap("Continue", messages[-1])                     # 还没读完就点：再说一次那句 +【继续】
         self.assertEqual((self.last()["text"], self.labels()), ("Reading the chart of accounts", ["Continue"]))
         # 读完：这张还有一题；不推、不发，点【继续】才接着问
