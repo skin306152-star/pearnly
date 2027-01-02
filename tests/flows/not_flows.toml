@@ -373,6 +373,10 @@ file = "apps/pearnly_core/pearnly_core/cc_desktop/logs.py"
 reason = "同上 logs_api.py 背后的模块（取电脑日志的权限、审计、下载、每天清理）：要真的 CC 桌面版交回日志，流程跑不了；tests/test_cc_desktop_channel.py::RemoteLogs 离线守住"
 
 [[file]]
+file = "apps/pearnly_cowork/pearnly_cowork/folder_intake/machine.py"
+reason = "Cowork 定时任务的机器通道：只收 exp_ 机器令牌的精确 POST（CC 桌面版每分钟同步文件夹、领上传地址、报传完），没有页面、不经浏览器；回归实验室没有 CC 桌面版。离线由 tests/test_cowork_folder_intake.py、test_cowork_folder_computers.py、test_cowork_folder_follow_year.py、test_cowork_folder_tasks_mrerp.py 守住"
+
+[[file]]
 file = "apps/pearnly_cowork/pearnly_cowork/folder_intake/logs_api.py"
 reason = "取电脑日志（NLT #9，Cowork 那条通道）：要一台在线的 Windows CC 桌面版，回归实验室和 CI 都没有；定向领取、只给管理员、领时再核管理员由 tests/test_cowork_companion_requests.py 离线守住，真机走拼车（产品地图 cowork.cc.action.computer-logs）"
 
