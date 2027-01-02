@@ -585,12 +585,10 @@ def minus_photos_options(ctx, txt="", start=0, page_length=20, codes=None):
 
 def photos_check(ctx, value) -> str:
     """只收图片（页面的选择框可以改成选别的文件）。不是本对话的文件由引擎登记时拒。"""
-    from pearnly_core.assistant import files as chat_files
     from pearnly_core.desk import heic
     from pearnly_core.originals.rules import file_extension
 
-    with _conversation(ctx):
-        names = {item["file_id"]: item["filename"] for item in chat_files.attachments()}
+    names = photo_names(ctx)
     return PHOTO_TYPE if any(file_id in names and file_extension(names[file_id]) not in heic.VIEWABLE_EXTENSIONS
                              for file_id in (value or {}).values()) else ""
 
@@ -738,13 +736,13 @@ def file_check(ctx, value) -> str:
     return FILES_LIMIT if len(value or ()) > attachments.LIMIT else ""
 
 
-def _original_id(ctx, file_id) -> str:
+def _original_id(ctx, file_id, direction=None) -> str:
     """原件 id：网页上传同一个公开入口（`recognition.originals.original_id`：站点 + 本人 + 方向 + 幂等键，按方向要开单能力）；
     幂等键 = 这次引导 + 对话文件编号的摘要（同网页的键写法：字母数字与连字符）。"""
     from pearnly_erp_portal.recognition import originals
 
     key = hashlib.sha256(f"{ctx.get('run')}|{file_id}".encode()).hexdigest()[:40]
-    return originals.original_id(f"stock_{_direction(ctx)}", key)
+    return originals.original_id(direction or f"stock_{_direction(ctx)}", key)
 
 
 def _stored_files(ctx, file_ids) -> list:
@@ -760,13 +758,28 @@ def _with_photos(ctx, lines) -> list:
                 for index, line in enumerate(lines, start=1)]
 
 
-def _store(ctx, file_id, row=None) -> str:
+def item_photos(ctx, given) -> dict:
+    """物料卡里交的图（``{格: 对话文件编号}``）→ ``{格: 地址}``：存法、规格同上，按物料页那一类上传收。同一份文件给了两格就存两条。"""
+    with _conversation(ctx):
+        return {field: frappe.db.get_value("File", _store(ctx, file_id, row=field, direction="product"), "file_url")  # loop-query: 两格
+                for field, file_id in given.items()}
+
+
+def photo_names(ctx) -> dict:
+    """这段对话里的文件 ``{编号: 文件名}``。"""
+    from pearnly_core.assistant import files as chat_files
+
+    with _conversation(ctx):
+        return {item["file_id"]: item["filename"] for item in chat_files.attachments()}
+
+
+def _store(ctx, file_id, row=None, direction=None) -> str:
     """对话里的一份文件 → 本人私有、没挂单的登记 File（原件层配了存原件层，没配存本机，同网页经服务器上传 `originals.upload`）。
     同一次引导同一份文件（同一行）只存一次（重来认出上次那条）。"""
     from pearnly_core.assistant import files as chat_files
     from pearnly_core.originals import registered
 
-    original_id = _original_id(ctx, file_id if row is None else f"{file_id}|photo{row}")
+    original_id = _original_id(ctx, file_id if row is None else f"{file_id}|photo{row}", direction)
     existing = frappe.db.get_value("File", {"file_name": original_id + ".bin", "owner": frappe.session.user}, "name")
     if existing:
         return existing

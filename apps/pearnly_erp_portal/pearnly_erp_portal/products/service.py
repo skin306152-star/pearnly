@@ -436,7 +436,7 @@ def get_product(name: str):
 
 def update_product(name: str, **changes):
     guard.require("products.manage")
-    if changes.get("stock_card"):  # 与库存单那边的后台更新排队：先锁住再读
+    if "stock_card" in changes:  # 与库存单那边的后台更新排队：先锁住再读
         frappe.db.get_value(DOCTYPE, str(name), "name", for_update=True)
     doc = _get(name)
     # 编码是系统发的，改它等于让历史单据行换了货（旧线上 ERP 门户也把它按原值写回）。
@@ -495,24 +495,26 @@ def update_product(name: str, **changes):
         doc.vat_applicable = 1 if changes["vat_applicable"] in (True, 1, "1", "true") else 0
     if "is_active" in changes:
         doc.is_active = 1 if changes["is_active"] in (True, 1, "1", "true") else 0
-    card = _stock_card(doc, changes.get("stock_card"))
-    if card:
-        doc.stock_card = card
+    card = _stock_card(doc, changes["stock_card"]) if "stock_card" in changes else {}
+    if cards.FIELD in card:
+        doc.stock_card = card[cards.FIELD]
     store(doc, doc.save, owner=owner)
+    if card:
+        frappe.db.set_value(DOCTYPE, doc.name, cards.AT, card[cards.AT], update_modified=False)  # 不经 `doc.save()`：它不进改动记录
     if "image_url" in changes:
         photos.attach(doc.name, doc.image_url, previous_image)
     frappe.db.commit()
     return {"name": doc.name}
 
 
-def _stock_card(doc, url):
-    """物料页上传的库存卡换成当前那张，回新地址。按台管理的物料没有这一格（同库存单明细行），交来也跳过。"""
+def _stock_card(doc, url) -> dict:
+    """物料页换的、清的库存卡 → 要改的列。按台管理的物料没有这一格（同库存单明细行），交来也跳过。"""
     from pearnly_erp_portal.inventory import serials
     from pearnly_erp_portal.masters import company as companies
 
-    if not url or serials.tracked([doc.name], companies.active_company()):
-        return None
-    return cards.replace(doc.name, url, doc.stock_card)
+    if serials.tracked([doc.name], companies.active_company()):
+        return {}
+    return cards.change(doc.name, url, doc.stock_card)
 
 
 def set_active(name: str, active):

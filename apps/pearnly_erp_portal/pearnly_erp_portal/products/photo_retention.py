@@ -3,6 +3,7 @@
 - 库存卡：每件物料留最近 :data:`CARDS` 张，单据行上附的（按提交时间、同一张单按行号）与物料页直接传的（按换上的时刻）合在一起从新到旧数；
   作废的单也算，草稿不算。给物料当前用的只有一条复制登记（与来源共用同一份原件），换下来的复制不另存。
 - 物料图片：当前 1 张加换下来的 :data:`IMAGES` 张。
+- 物料页上清掉的（那一格空着）：物料名下的一张不留，真删；单据行上的库存卡是单据自己的，照上面的张数留。
 - 真删走 `registered.discard`：先删存放处的原图与小图、再删登记；别的登记还指着同一份时只删这条登记。
 - 单据行上的编号留着：查不到文件就是清理过的，页面写「已清理」（`inventory.documents`）。
 
@@ -34,8 +35,9 @@ def trim(product) -> bool:
     if not now:
         return False
     names = _own(product, CARD, now[CARD])
-    names += _unused(_own(product, IMAGE, now[IMAGE])[IMAGES:])
-    names += _cards(product)[CARDS:]
+    names += _unused(_own(product, IMAGE, now[IMAGE])[IMAGES if now[IMAGE] else 0:])
+    cleared = [] if now[CARD] else _own(product, DIRECT, "")
+    names += cleared + [name for name in _cards(product) if name not in cleared][CARDS:]
     from pearnly_core.originals import registered
 
     for name in names:
@@ -83,12 +85,14 @@ def over_limit() -> dict:
             WHERE d.attached_to_doctype = %s AND d.attached_to_field = %s) cards
             GROUP BY product HAVING COUNT(*) > {CARDS}""", (ENTRY, ENTRY, CARD, PRODUCT, DIRECT)):
         found.setdefault(product, {"cards": 0, "images": 0})["cards"] = count - CARDS
-    for field, key, keep in ((CARD, "cards", 0), (IMAGE, "images", IMAGES)):
-        statement = f"""SELECT p.name, COUNT(*) FROM `tabFile` f JOIN `tab{PRODUCT}` p ON p.name = f.attached_to_name
-            WHERE f.attached_to_doctype = %s AND f.attached_to_field = %s AND f.file_url != IFNULL(p.{field}, '')
-            GROUP BY p.name HAVING COUNT(*) > {keep}"""
-        for product, count in frappe.db.sql(statement, (PRODUCT, field)):  # loop-query: 两格各一条
-            found.setdefault(product, {"cards": 0, "images": 0})[key] += count - keep
+    # 那一格空着（在物料页清掉了）：物料名下的一张不留，物料页传过的库存卡也是
+    for field, attached, key, keep, only in ((CARD, CARD, "cards", 0, ""), (CARD, DIRECT, "cards", 0, f" AND IFNULL(p.{CARD}, '') = ''"),
+                                             (IMAGE, IMAGE, "images", f"IF(IFNULL(p.{IMAGE}, '') = '', 0, {IMAGES})", "")):
+        statement = f"""SELECT p.name, COUNT(*) - {keep} extra FROM `tabFile` f JOIN `tab{PRODUCT}` p ON p.name = f.attached_to_name
+            WHERE f.attached_to_doctype = %s AND f.attached_to_field = %s AND f.file_url != IFNULL(p.{field}, ''){only}
+            GROUP BY p.name HAVING extra > 0"""
+        for product, extra in frappe.db.sql(statement, (PRODUCT, attached)):  # loop-query: 三样各一条
+            found.setdefault(product, {"cards": 0, "images": 0})[key] += int(extra)
     return found
 
 

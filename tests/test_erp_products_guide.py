@@ -23,6 +23,7 @@ import sys
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 for app in ("pearnly_core", "pearnly_erp_portal"):
@@ -372,7 +373,8 @@ class NewProduct(Base):
         self.assertEqual(list(asked), ["fields", "category"])
         subs = self.subs(found)
         self.assertEqual(list(subs), ["code_value", "product_name", "attribute", "internal_code", "unit", "base_unit",
-                                      "unit_price", "default_cost", "min_stock", "vat_applicable"])
+                                      "unit_price", "default_cost", "min_stock", "vat_applicable", "image_url", "stock_card"])
+        self.assertEqual([(subs[key]["input"], subs[key]["required"]) for key in ("image_url", "stock_card")], [("photo", False)] * 2)
         self.assertTrue(subs["product_name"]["required"])
         self.assertFalse(subs["unit"]["required"])
         self.assertNotIn("facts", subs["unit"])
@@ -388,6 +390,25 @@ class NewProduct(Base):
             "vat_applicable": 0, "category": "CAT-1"}, ["CO-1"])])
         self.assertEqual((done["result"]["status"], done["result"]["docnum"]), ("entered", "Spark plug"))
         self.assertEqual(STATE["acting"], [])
+
+    def test_the_two_pictures_are_stored_and_sent_like_the_page_does(self):
+        """物料图片、库存卡（用户 01-02）：同物料页弹窗，可不答；交了的存好再交地址，文件编号不落进物料。"""
+        from pearnly_erp_portal.products import guide
+
+        stored = []
+        keep = mock.Mock(photos_check=lambda ctx, given: "stock_photo_type" if "file_bad" in given.values() else "",
+                         photo_names=lambda ctx: {"file_a": "a.jpg", "file_b": "b.jpg"},
+                         item_photos=lambda ctx, given: stored.append(given) or {key: f"/private/files/{one}" for key, one in given.items()})
+        with mock.patch.dict(sys.modules, {"pearnly_erp_portal.inventory.stock_guide": keep}), \
+                mock.patch.object(sys.modules["pearnly_erp_portal.inventory"], "stock_guide", keep, create=True):
+            ctx = {"session": SESSION, "answers": {}}
+            self.assertEqual(guide.photos_check(ctx, {"stock_card": "file_bad"}), "stock_photo_type")
+            self.assertEqual(guide.photos_check(ctx, {"product_name": "Nut"}), "")
+            values = {"action": "new", "fields": {"product_name": "Nut", "image_url": "file_a", "stock_card": "file_b"}}
+            self.assertEqual(guide._payload(values), {"product_name": "Nut"})
+            self.assertEqual(guide._stored_photos(ctx, values), {"image_url": "/private/files/file_a", "stock_card": "/private/files/file_b"})
+            self.assertEqual(guide._stored_photos(ctx, {"action": "edit", "changes": {"unit": "box"}}), {})
+        self.assertEqual(stored, [{"image_url": "file_a", "stock_card": "file_b"}])
 
     def test_a_barcode_shaped_code_goes_to_the_barcode_column(self):
         name, found = self.walk({"action": "new"}, {"fields": {"product_name": "Nut", "code_value": "8850012"}})
@@ -476,7 +497,7 @@ class EditProduct(Base):
 class LockedFields(Base):
     def test_a_synced_product_asks_only_the_erp_own_fields_and_keeps_its_status(self):
         name, found = self.walk({"action": "edit"}, {"product": "P-X"})
-        self.assertEqual(list(self.subs(found, "changes")), ["attribute", "default_cost", "min_stock", "vat_applicable"])
+        self.assertEqual(list(self.subs(found, "changes")), ["attribute", "default_cost", "min_stock", "vat_applicable", "image_url", "stock_card"])
         self.assertEqual([row["code"] for row in self.questions(found)["status"]["options"]], ["active"])
         found = run.answer(name, {"changes": {"min_stock": "5", "attribute": "1L"}, "status": "active"})
         run.confirm(name, found["version"])
