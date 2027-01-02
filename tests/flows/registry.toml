@@ -1492,6 +1492,22 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.products.stock-card"
+title = "ERP 物料页添加 / 更换库存卡：与四种库存单合成五个来源，最新的一张是当前，物料弹窗与库存页一起变，只留最近 3 张（01-02）"
+module = "scripts/flows/erp_product_stock_card.py"
+start = "/desk/pearnly-products"
+user = "admin"
+datasets = ["new", "old"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/products.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/erp-originals.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/products/stock_card.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/products/photo_retention.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/products/service.py",
+]
+
+[[flow]]
 id = "erp.products.full-page"
 title = "ERP 新建物料弹窗点「在完整页面编辑」：已填的字段（含内部编码、按台管理）都带到整页并落库（D-68）"
 module = "scripts/flows/erp_product_full_page.py"

@@ -28,7 +28,7 @@ const PREVIEW_CODE = 'P-000042';
 // 商品上的默认仓 09-24 删（6a76beada），分类由数字改成主档（5ca6ef9d7）。
 const NEW_FIELDS = ['code_value', 'product_name', 'category', 'attribute', 'code', 'internal_code',
   'unit', 'base_unit', 'unit_price', 'default_cost', 'min_stock',
-  'vat_applicable', 'image_url'];
+  'vat_applicable', 'image_url', 'stock_card'];
 
 function boot({ product = null, supported = true, can_write = true } = {}) {
   const calls = [], messages = [], scans = [], dialogs = [], editAll = [], sounds = [];

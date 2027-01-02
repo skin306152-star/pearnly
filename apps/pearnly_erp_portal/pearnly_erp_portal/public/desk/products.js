@@ -90,6 +90,7 @@
 
 		// `preview_code`：新建时把**系统将要发的编码**显示在只读那一格（用户 2026-09-22 口径：
 		// 编码不给手输，但要看得见，跟入库/出库表单显示当前单据号同一个道理）。
+		const tracked_card = existing => Boolean(existing.track_serial && existing.stock_card && p.unit_tracking());
 		function product_fields(existing = {}, preview_code = "") {
 			const value = (field, fallback = null) =>
 				existing[field] === undefined ? fallback : existing[field];
@@ -155,8 +156,11 @@
 				// 图片走原生附件控件（自带上传按钮、只收图片、带缩略图预览），落库的还是那个 URL。
 				{ fieldtype: "Attach Image", fieldname: "image_url", item_photo: 1, label: t("product.field.image"),
 					default: value("image_url") },
-				// 库存卡：库存单明细行上附的那一张同步来（用户 01-01），只看；新建时没有
-				...(existing.name ? [{ fieldtype: "HTML", fieldname: "stock_card_view" }] : []),
+				// 库存卡：这里能添加、更换（用户 01-02，同物料图片一格），四种库存单明细行上附的也更新到这里，最新的一张是当前
+				// （`products/stock_card.py`）。按台管理的没有这一格（同库存单明细行），先前有过的只看
+				...(tracked_card(existing) ? [{ fieldtype: "HTML", fieldname: "stock_card_view" }]
+					: [{ fieldtype: "Attach Image", fieldname: "stock_card", item_photo: 1, label: __("stock.card.title"),
+						default: value("stock_card"), ...(p.unit_tracking() ? { depends_on: "eval:!doc.track_serial" } : {}) }]),
 			] };
 		}
 
@@ -229,6 +233,7 @@
 			// 落库的两列由 `code_changes` 拆好，这里把它摘掉。
 			delete out.code_value;
 			delete out.origin_text;
+			if (out.track_serial) delete out.stock_card;  // 按台管理的没有库存卡那一格
 			// 开 / 关按台不走保存商品的接口（`toggle_serial`）
 			delete out.track_serial;
 			// 期初库存网格 → 服务端 `create_product(opening=…)`：只交有数量的行（与商品同一事务建，多仓闭环 P1 G1）
@@ -501,6 +506,7 @@
 			);
 			dialog.$wrapper.find(".modal-dialog").addClass("modal-lg");
 			p.photo_thumb(dialog.fields_dict.image_url);
+			p.photo_thumb(dialog.fields_dict.stock_card);
 			attach_scan_icon(dialog, state, null, !borrowed);
 			const placed = lost && put_back(dialog, state, lost);
 			keep(dialog, () => ({ kind: "new", values: p.form_draft.values(dialog), scanned: state.scanned,
@@ -562,6 +568,8 @@
 				default: 1, columns: 1 },
 			{ fieldtype: "Attach Image", fieldname: "image_url", item_photo: 1, label: t("product.field.image"),
 				columns: 2 },
+			{ fieldtype: "Attach Image", fieldname: "stock_card", item_photo: 1, label: __("stock.card.title"),
+				columns: 2, ...(can_track() ? { depends_on: "eval:!doc.track_serial" } : {}) },
 		];
 
 		// 整页的「期初库存」表（D-69）：与弹窗那张同一份字段（`opening_grid`），前面多一列「物料」指上面哪一行。
@@ -689,6 +697,7 @@
 				min_stock: row.min_stock,
 				vat_applicable: row.vat_applicable,
 				image_url: row.image_url,
+				...(row.stock_card && !row.track_serial ? { stock_card: row.stock_card } : {}),
 				...code_payload(row.code_value, row.__scanned),
 				...(openings_of(row).length ? { opening: openings_of(row) } : {}),
 			});
@@ -827,9 +836,10 @@
 				fields,
 				t("product.action.submit"),
 				async (values, d) => {
-					await p.call(api + "api_update_product",
-						{ name: existing.name, ...normalize({ ...values, ...code_changes(state, values) }) },
-						"POST");
+					const payload = normalize({ ...values, ...code_changes(state, values) });
+					// 没换过的不交：打开以后库存单那边可能已经换了新的，别拿旧的盖回去
+					if (payload.stock_card === (existing.stock_card || "")) delete payload.stock_card;
+					await p.call(api + "api_update_product", { name: existing.name, ...payload }, "POST");
 					if (p.unit_tracking() && !await toggle_serial(existing.name, existing.track_serial, values.track_serial, values.serial_kind)) return;
 					d.hide();
 					p.success(t("product.notice.saved", values.product_name), "click");
@@ -839,7 +849,8 @@
 			);
 			dialog.$wrapper.find(".modal-dialog").addClass("modal-lg");
 			p.photo_thumb(dialog.fields_dict.image_url, { url: existing.image_url, thumb: existing.image_thumb });
-			p.stock_card_view(dialog.fields_dict.stock_card_view.$wrapper, existing.stock_card, existing.stock_card_thumb);
+			if (dialog.fields_dict.stock_card) p.photo_thumb(dialog.fields_dict.stock_card, { url: existing.stock_card, thumb: existing.stock_card_thumb });
+			else p.stock_card_view(dialog.fields_dict.stock_card_view.$wrapper, existing.stock_card, existing.stock_card_thumb);
 			// 按台管理的商品：看这件的每一台（服务端分页）
 			if (existing.track_serial && p.unit_tracking()) dialog.add_custom_action(__("serial.units"), () => open_units(existing));
 			origin_link(dialog, existing);

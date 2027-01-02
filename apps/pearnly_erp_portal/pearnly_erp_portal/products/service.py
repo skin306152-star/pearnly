@@ -10,6 +10,7 @@ from pearnly_core import browser_text
 from pearnly_core.desk import equal_rows, list_filters
 from pearnly_erp_portal.access import guard, listing, rules
 from pearnly_erp_portal.products import categories, codes, contracts, photos, workbook
+from pearnly_erp_portal.products import stock_card as cards
 
 DOCTYPE = "ERP Product"
 UNIT_DOCTYPE = "ERP Product Unit"
@@ -237,7 +238,7 @@ def create_product(*, product_name, code=None, barcode=None, unit=None, unit_pri
                    vat_applicable=True, image_url=None, min_stock=None, default_cost=None,
                    qr_payload=None, base_unit=None,
                    category=None, attribute=None,
-                   internal_code=None, serial_kind=None, opening=None, origin=None):
+                   internal_code=None, serial_kind=None, opening=None, origin=None, stock_card=None):
     """建一件商品。``opening``（可选，多仓闭环 P1 G1）：建好顺手放期初 ``[{warehouse, qty, unit_cost}]``，与商品
     同一个事务写（复用期初服务 `opening_batch`，同一套「每个位置只初始化一次」的规矩）；任何一行不成整件商品都不建。
     接了 Express 的公司期初读 Express，不在这里录（期初服务照样拒）。
@@ -277,6 +278,7 @@ def create_product(*, product_name, code=None, barcode=None, unit=None, unit_pri
     })
     doc.insert()
     photos.attach(doc.name, doc.image_url)
+    cards.start(doc.name, stock_card)
     if opening:
         from pearnly_erp_portal.inventory import opening_batch
 
@@ -406,6 +408,8 @@ def get_product(name: str):
 
 def update_product(name: str, **changes):
     guard.require("products.manage")
+    if changes.get("stock_card"):  # 与库存单那边的后台更新排队：先锁住再读
+        frappe.db.get_value(DOCTYPE, str(name), "name", for_update=True)
     doc = _get(name)
     # 编码是系统发的，改它等于让历史单据行换了货（旧线上 ERP 门户也把它按原值写回）。
     if "code" in changes and (_text(changes["code"], contracts.MAX_CODE) or "") != (doc.code or ""):
@@ -462,11 +466,24 @@ def update_product(name: str, **changes):
         doc.vat_applicable = 1 if changes["vat_applicable"] in (True, 1, "1", "true") else 0
     if "is_active" in changes:
         doc.is_active = 1 if changes["is_active"] in (True, 1, "1", "true") else 0
+    card = _stock_card(doc, changes.get("stock_card"))
+    if card:
+        doc.stock_card = card
     doc.save()
     if "image_url" in changes:
         photos.attach(doc.name, doc.image_url, previous_image)
     frappe.db.commit()
     return {"name": doc.name}
+
+
+def _stock_card(doc, url):
+    """物料页上传的库存卡换成当前那张，回新地址。按台管理的物料没有这一格（同库存单明细行），交来也跳过。"""
+    from pearnly_erp_portal.inventory import serials
+    from pearnly_erp_portal.masters import company as companies
+
+    if not url or serials.tracked([doc.name], companies.active_company()):
+        return None
+    return cards.replace(doc.name, url, doc.stock_card)
 
 
 def set_active(name: str, active):

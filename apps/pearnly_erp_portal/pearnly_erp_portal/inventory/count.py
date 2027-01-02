@@ -36,6 +36,7 @@ from pearnly_erp_portal.inventory import count_import, count_live, count_state, 
 # 决定"表上那一列显示条码还是二维码内容"。这是单向依赖，products 不认识 inventory。
 from pearnly_erp_portal.products import categories as product_categories
 from pearnly_erp_portal.products import photos as product_photos
+from pearnly_erp_portal.products import stock_card as product_cards
 from pearnly_erp_portal.products import contracts as product_contracts
 
 COUNT = "ERP Stock Count"
@@ -606,6 +607,7 @@ def create_product_here(*, count, code, product_name, internal_code=None, track_
     })
     doc.insert(ignore_permissions=True)  # 建档权限只放这一条路（`count.write`）；商品页的其余能力照旧要 `products.manage`
     product_photos.attach(doc.name, doc.image_url)
+    product_cards.start(doc.name, standard.get("stock_card"))
     return {"name": doc.name, "created": True}
 
 
