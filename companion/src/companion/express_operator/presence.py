@@ -40,11 +40,6 @@ CAP_S = 60  # 最多等这么久；人还在点 → 这张转人工（interrupte
 HOOK_LOST_MS = 1000  # 系统记到的输入比钩子看到的最后一个事件还晚这么多：钩子被摘了（超时会被系统悄悄摘掉）
 
 
-def _later(tick: int, than: int) -> bool:
-    """``GetTickCount`` 开机约 49 天绕回一次：比先后看差值，不直接比大小。"""
-    return 0 < ((int(tick) - int(than)) & 0xFFFFFFFF) < 0x80000000
-
-
 _LIVE: set = set()  # 正挂着钩子的各批：几批同时录时，最前面是谁的 Express 要一起认
 
 
@@ -61,7 +56,6 @@ class HardwareInput:
         self.target = target  # 本批绑定的 Express 进程号（没绑定回 None）
         self.last_express = 0  # 最后一次落在本批 Express 上的点击 / 按键（1.12.23 ⑥：移动、滚轮、切前后台都不算）
         self.last_human = 0  # 最后一次不是 CC 自己发的输入（GetTickCount 毫秒）
-        self.since = 0  # 这一次是什么时候挂上的：更早的输入没看见
         self.last_any = 0  # 最后一次任何输入（含 CC 自己的），用来看钩子是否还活着
         self.active = False
         self._thread: Optional[threading.Thread] = None
@@ -176,7 +170,7 @@ class HardwareInput:
         self._tid = int(k.GetCurrentThreadId())
         module = k.GetModuleHandleW(None)
         hooks = [u.SetWindowsHookExW(kind, proc, module, 0) for kind, proc in zip((WH_KEYBOARD_LL, WH_MOUSE_LL), self._procs)]
-        self.last_human = self.last_any = self.since = int(k.GetTickCount())
+        self.last_human = self.last_any = int(k.GetTickCount())
         self.active = all(hooks)
         if not self.active:
             ready.set()
@@ -247,15 +241,6 @@ class WindowsSignals:
             return None
         return self.hooks.last_express
 
-    def untouched_since(self, tick: int) -> bool:
-        """这一刻（``GetTickCount``）以后没人碰过本批的 Express：整台电脑没有过输入，或钩子一直挂着、没看到落在它上面的点击 / 按键。
-        说不准的（钩子中途才挂上、被摘过，之后又有过输入）回否。"""
-        if not _later(self._system_tick(), tick):
-            return True
-        if not self.hardware_only or not self.target() or _later(self.hooks.since, tick):
-            return False
-        return not (self.hooks.last_express and _later(self.hooks.last_express, tick))
-
     def last_input_tick(self) -> int:
         if self.hooks.active:
             return self.hooks.last_human
@@ -299,14 +284,6 @@ class Presence:
 
     def resume_now(self) -> None:
         self._resume_now = True
-
-    def now(self) -> int:
-        return self.signals.now_tick()
-
-    def untouched_since(self, tick: int) -> bool:
-        """这一刻以后没人碰过本批的 Express；看不了的回否。"""
-        look = getattr(self.signals, "untouched_since", None)
-        return bool(look(tick)) if callable(look) else False
 
     def _new_input(self) -> Optional[int]:
         """开局以来（或上次恢复以来）出现、且不是本程序发的输入：回它的系统时刻，没有回 None。"""

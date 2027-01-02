@@ -282,7 +282,6 @@ class Engine:
         self.on_user_form: Callable[[], None] = lambda: None  # 留住那一刻告诉宿主记到本机：这之后 CC 被结束，重启收拾时也不关
         # 编辑中的是不是 CC 自己的：从按下「新建」（或在付款页打开自己那张）起，到存好、收干净为止。别的时候编辑中的都是人的（D-283）
         self.my_number = ""   # 自己那张最后记下的单号格（:meth:`_note_number`）
-        self.my_number_at: Optional[int] = None   # 记下它的时刻（系统计时）
         self.waited = False   # 自己那张停下等过人了
         self.my_shown: Optional[tuple] = None   # 自己那张没收掉、留着等人那一刻，格子里的内容（:meth:`_remember_mine`）
         self.taken_over: Callable[[], bool] = lambda: False  # 人把这个 Express 换到（或正在换）别的公司了吗（``Session.taken_over``）
@@ -1391,26 +1390,18 @@ class Engine:
     def _note_number(self) -> None:
         """记下自己那张此刻的单号格。等锁、无响应停下的，那时读不出画面，靠它认：单号变了的不是这一张。"""
         try:
-            at = self.presence.now() if hasattr(self.presence, "now") else None   # 先取时刻再读：读的那一下有人动也算动过
-            self.my_number, self.my_number_at = self.docnum_text(), at
+            self.my_number = self.docnum_text()
         except Exception as error:  # noqa: BLE001
             log.info("operator · own number not noted: %s", str(error)[:200])
 
     def number_kept(self) -> str:
-        """前台这张的单号格跟自己那张最后记下的比：``same`` / ``changed`` / ``unsure``（当时还没占号，现在有号了）；没记过回空串。
-        当时还没占号、这之后没人碰过这个 Express：锁放开时 Express 自己接着落的单头，是自己那张（D-285）。碰过的照旧说不准：人收了它、又照
-        同一张票自己录的，画面上一样。"""
+        """前台这张的单号格跟自己那张最后记下的比：``same`` / ``changed`` / ``unsure``（当时还没占号，现在有号了）；没记过回空串。"""
         if not self.my_number:
             return ""
         now, unnumbered = self.docnum_text(), not re.search(r"\d", self.my_number) or "NEW" in self.my_number.upper()
         if now == self.my_number:
             return "same"
-        if not unnumbered:
-            return "changed"
-        alone = bool(re.search(r"\d", now)) and self.my_number_at is not None and self.presence.untouched_since(self.my_number_at)
-        if alone:
-            log.info("operator · own document got its number while nobody touched Express · %s", now)
-        return "same" if alone else "unsure"
+        return "unsure" if unnumbered else "changed"
 
     def _front_form(self) -> int:
         return next((int(f["hwnd"]) for f in self._editing() if f.get("active")), 0)
