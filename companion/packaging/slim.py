@@ -21,8 +21,7 @@ from pathlib import Path
 
 # CC 直接 import 的 PySide6 模块，与它们在 C++ 里再 import 的 QtPrintSupport（tests/test_package_slim.py 拿源码核对）
 MODULES = ("QtCore", "QtGui", "QtWidgets", "QtNetwork", "QtWebChannel", "QtWebEngineCore", "QtWebEngineWidgets", "QtPrintSupport")
-# 网页内核自带的字（右键菜单、PDF 查看器）的语言包：只留四种的话包再小约 7 MB，等用户定；定了把这里改成 True
-OUR_LOCALES_ONLY = False
+# 网页内核自带的字（右键菜单、PDF 查看器）的语言包，只留我们有的四种语言（用户 2027-01-02 定）；别的 Windows 语言由内核退回英文
 LOCALES = ("en-US", "th", "zh-CN", "ja")
 
 _RULES = (
@@ -43,9 +42,9 @@ REQUIRED = (
     "PySide6/resources/qtwebengine_resources_100p.pak", "PySide6/resources/qtwebengine_resources_200p.pak",
     "PySide6/resources/v8_context_snapshot.bin",
 ) + tuple(f"PySide6/{name}.pyd" for name in MODULES) + tuple(f"PySide6/translations/qtwebengine_locales/{name}.pak" for name in LOCALES)
-MAX_FILES = 260          # _internal 里瘦身后 208 个（只留四种语言包时 159 个）
-MAX_UNPACKED_MB = 420    # 瘦身后 365 MB
-MAX_INSTALLER_MB = 115   # 瘦身后约 103–107 MB
+MAX_FILES = 200          # _internal 里瘦身后 159 个
+MAX_UNPACKED_MB = 360    # 瘦身后 323 MB
+MAX_INSTALLER_MB = 105   # 瘦身后约 97–100 MB
 
 
 def _slash(name: str) -> str:
@@ -59,7 +58,7 @@ def dropped(name: str) -> str:
         if re.search(pattern, path):
             return why
     locale = re.search(r"PySide6/translations/qtwebengine_locales/([^/]+)\.pak$", path)
-    if OUR_LOCALES_ONLY and locale and locale.group(1) not in LOCALES:
+    if locale and locale.group(1) not in LOCALES:
         return "只留泰、简中、英、日的内核语言包"
     return ""
 

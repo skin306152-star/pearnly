@@ -66,11 +66,9 @@ def test_the_fixed_list_matches_either_slash(name):
     assert slim.dropped(name)
 
 
-def test_locale_packs_stay_until_the_switch_is_turned_on(monkeypatch):
-    german, thai = ("PySide6\\translations\\qtwebengine_locales\\%s.pak" % code for code in ("de", "th"))
-    assert slim.OUR_LOCALES_ONLY is False and slim.dropped(german) == ""
-    monkeypatch.setattr(slim, "OUR_LOCALES_ONLY", True)
-    assert slim.dropped(german) and slim.dropped(thai) == ""
+def test_only_our_four_engine_languages_are_kept():
+    pack = "PySide6\\translations\\qtwebengine_locales\\%s.pak"
+    assert [code for code in ("en-US", "th", "zh-CN", "ja", "de", "zh-TW", "en-GB") if not slim.dropped(pack % code)] == list(slim.LOCALES)
 
 
 def test_a_whole_package_passes():
