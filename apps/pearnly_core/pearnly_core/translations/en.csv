@@ -848,6 +848,7 @@ Sales documents and customer dealings,Sales documents and customer dealings
 Sales returns account,Sales returns account
 Salesperson,Salesperson
 Same ID number means the same customer,Same ID number means the same customer
+Same name as on the document,Same name as on the document
 Save,Save
 Save purchase order,Save purchase order
 Saved,Saved
@@ -1566,6 +1567,7 @@ guide.why.history,From Express history
 guide.why.payment.rule,From the document type
 guide.why.remembered,Chosen before and remembered
 guide.why.rule,By rule
+guide.why.same_name,Same name as on the document
 guide.why.suggested,Suggested from past entries
 guide_missing_customer,Customer
 guide_missing_date,Date

@@ -850,6 +850,7 @@ Sales documents and customer dealings,販売伝票と顧客取引
 Sales returns account,売上返品勘定
 Salesperson,営業
 Same ID number means the same customer,同一の身分証番号は同一顧客とみなす
+Same name as on the document,伝票と同じ名称
 Save,保存
 Save purchase order,仕入伝票を保存
 Saved,保存しました
@@ -1568,6 +1569,7 @@ guide.why.history,Express の過去伝票から
 guide.why.payment.rule,書類の種類から判断
 guide.why.remembered,前回の選択を記憶
 guide.why.rule,ルールで判断
+guide.why.same_name,伝票と同じ名称
 guide.why.suggested,過去の記帳から提案
 guide_missing_customer,顧客
 guide_missing_date,日付

@@ -218,3 +218,8 @@ test('an option that also takes a number brings one number field and hands both 
   assert.equal(dialog.entered(unit, {c0: 'BOX', c0_number: 12}, 'c0'), 'BOX');  // 改选了不用填的：填过的数不带
   assert.equal(dialog.entered(item, {c0: 'A1'}, 'c0'), 'A1');
 });
+
+test('an item recommended for its name does not claim Express history (D-290)', () => {
+  const dialog = load();
+  same(['name', true, undefined].map(hint => dialog.why({hint})), ['guide.why.same_name', 'guide.why.history', '']);
+});

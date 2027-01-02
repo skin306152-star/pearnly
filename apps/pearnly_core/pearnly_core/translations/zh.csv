@@ -850,6 +850,7 @@ Sales documents and customer dealings,销售单据与客户往来
 Sales returns account,销货退回科目
 Salesperson,销售
 Same ID number means the same customer,证件号相同视为同一客户
+Same name as on the document,与票面同名
 Save,保存
 Save purchase order,保存采购单
 Saved,已保存
@@ -1568,6 +1569,7 @@ guide.why.history,按 Express 历史单据
 guide.why.payment.rule,按票种判断
 guide.why.remembered,上次选过并记住
 guide.why.rule,按规则判断
+guide.why.same_name,与票面同名
 guide.why.suggested,按往来记录建议
 guide_missing_customer,客户
 guide_missing_date,日期
