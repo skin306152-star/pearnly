@@ -11,7 +11,7 @@ assert.ok(from > 0 && to > from);
 async function run(states) {
   const seen = {texts: [], waits: [], removed: 0, downloads: 0};
   const p = {escape: text => text, number: value => Number(value).toLocaleString('en-US'), success() {},
-    call: async () => states.shift()};
+    call: async () => { const next = states.shift(); if (next instanceof Error) throw next; return next; }};
   const element = () => ({click() { seen.downloads += 1; }, remove() {}});
   await vm.runInNewContext(`(async () => {${source.slice(from, to)}; await p.export_file('m');})()`, {
     p, URLSearchParams, FormData, Blob, URL, navigator: {userAgent: ''}, window: {}, globalThis: {}, __: text => text, clearTimeout() {},
@@ -32,4 +32,9 @@ test('a job done in parts shows how many are really done, and is asked often', a
 test('a job that cannot tell how far it is keeps the plain notice and is asked as before', async () => {
   const seen = await run([{status: 'running'}, {status: 'done'}]);
   assert.deepEqual([seen.texts, seen.waits[0], seen.downloads], [[], 20000, 1]);
+});
+
+test('while the server is not answering it is asked as before, then often again', async () => {
+  const seen = await run([{status: 'running', done: 1, total: 9}, new Error('502'), {status: 'running', done: 2, total: 9}, {status: 'done'}]);
+  assert.deepEqual([seen.waits.slice(0, 3), seen.downloads], [[2000, 20000, 2000], 1]);
 });
