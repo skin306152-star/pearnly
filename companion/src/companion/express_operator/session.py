@@ -393,7 +393,7 @@ class Session:
                     return
                 if self.holder_verdict == "other":
                     # 状态栏读不到字、改用进程占用核：CC 起的这个 Express 开着别的账套目录 = 开错了公司，立刻停、不写
-                    raise self._wrong_company(f"book files held in another account set | {self.picked}")
+                    raise self._wrong_company("book files held in another account set")
                 if not self.holder_error:
                     failing_since = 0.0
                 if self.holder_verdict == "none" and not self.holder_error:
@@ -427,7 +427,7 @@ class Session:
                     self.sleep(1)
                     waited += 1
                     continue
-                raise self._wrong_company(f"{self.status_line() or self.seen_text()} | {self.picked}")
+                raise self._wrong_company(self.status_line() or self.seen_text())
             if stage == "none":
                 self._start_express()
             elif stage in ("login", "company") and not self.program_ok():
@@ -533,7 +533,7 @@ class Session:
         return self.attached and not self.company_deferred
 
     def _not_this_book(self, seen: str) -> NeedHuman:
-        return self._someone_changed_it(seen) if self._was_ours() else self._wrong_company(f"{seen} | {self.picked} | wanted {self.account_dir}")
+        return self._someone_changed_it(seen) if self._was_ours() else self._wrong_company(seen)
 
     def taken_over(self) -> bool:
         """收尾、收拾之前看一眼（D-252）：核对通过过、现在开着的却是别的公司 = 有人在用它，从此不碰。看不出的、CC 自己开错的照原来的收。"""
@@ -555,13 +555,14 @@ class Session:
         self.attached = False
         if self.pid is not None:
             self.on_gone(self.pid)
-        stop = self._wrong_company(f"{seen} | {self.picked} | wanted {self.account_dir}")
+        stop = self._wrong_company(seen)
         stop.hands_off = True   # 引擎据此不关窗、不取消、不截图
         return stop
 
-    def _wrong_company(self, detail: str) -> NeedHuman:
-        """进的不是这家公司：整批停。"""
-        return NeedHuman("company_mismatch", detail[:300])
+    def _wrong_company(self, seen: str) -> NeedHuman:
+        """进的不是这家公司：整批停。说明会原样给用户看，只放 Express 上写着的公司与账套；选的哪一行、要的哪本写进本机日志（D-288）。"""
+        log.warning("operator another company is open · express shows %s · picked %s · wanted %s", seen[:300], self.picked, self.account_dir)
+        return NeedHuman("company_mismatch", seen[:300])
 
     def _period_refused(self) -> str:
         """Express 弹着「工作日期不在期间」的提示框（配方 ``session.work_date_refused`` 的标题）时回它的字，没有回空。"""

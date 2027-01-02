@@ -111,6 +111,7 @@ _MISSING = frozenset({"party_missing", "item_missing", "warehouse_missing", "dep
                       "unit_missing", "item_tax_mismatch", "qty_decimals"})
 _AI = re.compile(r"^ai(?::|\s+(?:not connected|gave no answer|unavailable\b))")
 _BOX = re.compile(r"unknown dialog:\s*(.+)$", re.DOTALL)  # 认不出的框：后面是框上的原文
+_PART = re.compile(r"^(?:express shows|[a-z_]+:)\s+")   # 说明里几段用「 | 」隔开，段首是 CC 自己的记号
 _BUTTON_WORDS = re.compile("&?(?:" + "|".join(map(re.escape, choice_points.BUTTON_WORDS)) + r")(?=\s|$)")
 _THAI = re.compile(r"[\u0e00-\u0e7f]")
 _STEP = re.compile(r"(?:^|\s·\s)(form_menu|form_open|new|header|line|before_save|save|after_save)(\d*)(?:\.[^:]*)?:")
@@ -126,6 +127,8 @@ def _user_part(reason: str, text: str) -> str:
         text = box.group(1)
     elif _AI.match(text):
         return ""
+    elif " | " in text and reason not in _MISSING:   # 只留 Express 上写着的那几段；选的哪一行、要的哪本、占用查询这些是给排查看的（D-288，旧版 CC 也这样报）
+        text = " | ".join(_PART.sub("", part) for part in text.split(" | ") if _THAI.search(part) and "{" not in part)
     text = " ".join(_BUTTON_WORDS.sub(" ", text).split())
     # 账本的话是泰文；查不到的码、缺的库存照给；其余没有泰文的是开发诊断
     return text if _THAI.search(text) or reason in _MISSING else ""
