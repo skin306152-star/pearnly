@@ -548,6 +548,38 @@ frappe.provide("frappe.pearnly");
 		return { status: "failed" };
 	};
 
+	// ── 导入：大表在后台进（服务端 `pearnly_core.desk.sheet_import`），原生进度条，数字是真处理到第几行 ──────────────
+	/** 等到做完，回结果（没做成的已弹窗说原因）。关掉进度条不影响导入；`away` = 人关了进度条。 */
+	p.import_progress = async ({ job, total }, title) => {
+		let shown, closed = false, missed = 0;
+		const draw = done => {
+			if (closed) return;
+			const bar = frappe.show_progress(title, done, total, `${p.number(done)} / ${p.number(total)}`);
+			if (bar !== shown) { shown = bar; bar.$wrapper.one("hide.bs.modal", () => { closed = true; }); }
+		};
+		draw(0);
+		try {
+			for (;;) {
+				await new Promise(resolve => setTimeout(resolve, 1000));
+				let state;
+				try {
+					state = await p.call("pearnly_core.desk.sheet_import.state", { job });
+					missed = 0;
+				} catch (error) {
+					globalThis.pearnlyCaught?.(error, "product");
+					// 断网一两下接着问；服务端明确拒绝、或一直连不上才停
+					if (error?.status && error.status < 500 || ++missed >= 10) throw error;
+					continue;
+				}
+				if (state.status === "failed") frappe.msgprint({ title, indicator: "red", message: p.escape(state.error) });
+				if (state.status === "done" || state.status === "failed") return { rows: 0, ...state, away: closed };
+				draw(state.done);
+			}
+		} finally {
+			if (!closed) frappe.hide_progress();
+		}
+	};
+
 	// ── 识别等候：白底 + 官方转圈（框架样式表自带的 `spinner-border`）+ 一行真实进度 ──────────────
 	// 用户 2026-09-30：识别时「白屏加动画」，不再用整屏灰遮罩。盖住这一页的内容区，顶栏与侧栏照常；页头按钮
 	// 等候期间停用（识别结果回来前不让提交 / 保存），结束后按原样恢复。文字只写真实的数（份数、已用秒数），不估算。

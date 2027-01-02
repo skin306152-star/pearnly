@@ -195,10 +195,16 @@ def apply_movement(*, product: str, warehouse: str, movement_type: str, qty, uni
             "moved_unit_cost": detail["unit_price"]}
 
 
+LOCK_CHUNK = 500
+
+
 def lock_products(products):
-    # Stable lock order also protects first-ever stock in a new position.
-    for product in sorted(set(products)):
-        frappe.db.sql("select name from `tabERP Product` where name=%s for update", (product,))
+    """按编号先后锁住这几件（先后固定，两张单互相等不成死锁；也护住第一次放货的新位置）。一批一次锁：几千行的期初每过一段都要重锁剩下的，
+    逐件锁时 1,000 行发 7.4 万条查询（01-02）。只走主键，不让库改成整表扫（那会把别的物料也锁上）。"""
+    names = sorted(set(products))
+    for start in range(0, len(names), LOCK_CHUNK):
+        frappe.db.sql("select name from `tabERP Product` force index (primary) where name in %s order by name for update",  # loop-query: 每 LOCK_CHUNK 件一次
+                      (tuple(names[start:start + LOCK_CHUNK]),))
 
 
 def _movement_company(warehouse, company, internal):

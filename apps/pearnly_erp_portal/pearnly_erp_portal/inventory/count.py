@@ -264,9 +264,12 @@ def apply_import(*, count, rows, progress=None) -> dict:
     units = {}  # 这张表里已经登记过的台 → (盘点行, 记过实盘没有)
     batch = count_import.Batch(task)
     segment = Segments(after=lambda: count_state.lock_task(count))
+    made_ahead = {}  # 这一段里成批建好的物料：第几行 → 物料（`count_import.create_ahead`）
     for number, row in enumerate(rows, start=2):
         if number > 2 and segment.advance() and progress:  # 上一行写完：到段头就提交
             progress(number - 2)
+        if (number - 2) % count_import.ROWS == 0:
+            made_ahead = count_import.create_ahead(task, company, known, rows[number - 2:number - 2 + count_import.ROWS], number, tracking)
         if row.get("serial_no") and tracking:
             # 按台公司一台一行（岳父 10-25）：按车架号认台；表里没有的台 = 没盘到（同手机逐台扫）
             batch.write()
@@ -280,7 +283,11 @@ def apply_import(*, count, rows, progress=None) -> dict:
         if any(scan_codes.web_address(row.get(key)) for key in ("barcode", "product_code", "internal_code")):
             problems.append({"row": number, "reason": "not_product_code"})  # 表里抄进来的认证码网址：不认、不建
             continue
-        product = known.product(row)
+        product = made_ahead.get(number)
+        if product:
+            known.created(product)  # 走到这一行才算有了：更前面的行照旧认不到它
+        else:
+            product = known.product(row)
         # 表里有品名、码在系统里完全没有：当场建（同 Desk / LINE 的就地新建）；没品名的照旧列进问题行
         create = not product and bool(row.get("product_name")) and known.unused(row)
         if not product and not create:
@@ -291,11 +298,7 @@ def apply_import(*, count, rows, progress=None) -> dict:
             problems.append({"row": number, "reason": "unit_by_unit"})
             continue
         if create:
-            # 内部编码一列有值就记成这件的内部编码（岳父 10-25），条码 / 编码那格照旧作扫码用的码
-            code = (row.get("barcode") or row.get("product_code") or "").strip()
-            made = create_product_here(count=task.name, code=code or None, product_name=row["product_name"], unit=row.get("unit"),
-                                       internal_code=(row.get("internal_code") or "").strip() or None,
-                                       attribute=row.get("attribute") or None, category=row.get("category") or None)
+            made = create_product_here(count=task.name, **sheet_record(row))
             product = frappe.db.get_value(PRODUCT, made["name"], "*", as_dict=True)
             known.created(product)
         batch.add(product, row)
@@ -548,6 +551,44 @@ def _with_specs(rows, *, searchable=False):
 
 
 
+def here_record(task, company, *, code=None, product_name, internal_code=None, track_serial=None, owner=None, **standard) -> dict:
+    """盘点里就地新建一件要落库的字段（系统编码还没发，码占没占由调用方查）。逐件建与盘点表成批建（`products.batch`）同用这一份。
+    ``owner``：已经算过这家公司的归属就带进来（成批时不逐行查）。"""
+    from pearnly_erp_portal.express import push as express_push
+    from pearnly_erp_portal.products import gs1
+    from pearnly_erp_portal.products import service as product_service
+
+    try:
+        name = product_contracts.require_name(product_name)
+    except ValueError:
+        frappe.throw(_(NAME_REQUIRED))
+    # GS1 码（Data Matrix、DataBar、GS1-128）建档只记它的商品条码：GTIN 写成 13 位 EAN（首位不是 0 的写 14 位），下次扫同一件
+    # 不管带不带批号、有效期、序列号都按条码认得出（`products.gs1`，10-30）
+    fields = gs1.parse(code) if code else None
+    if fields:
+        code = fields["01"][1:] if fields["01"].startswith("0") else fields["01"]
+    allowed = ("unit", "unit_price", "vat_applicable", "image_url", "min_stock", "default_cost", "base_unit", "category",
+               "attribute", "serial_kind")
+    if standard.get("category"):
+        standard["category"] = product_categories.accept(standard["category"])
+    return {
+        "product_name": name, **({product_contracts.code_field(code): code} if code else {}), "internal_code": internal_code,
+        **product_service.standard_fields(**{key: value for key, value in standard.items() if key in allowed}),
+        "track_serial": 1 if str(track_serial or "") in ("1", "True", "true") and companies.unit_tracking(company) else 0,
+        "is_active": 1,
+        "express_company": express_push.owner(company, task.creation) if owner is None else owner or None,
+        "origin": "stocktake", "origin_doctype": COUNT, "origin_name": task.name,
+    }
+
+
+def sheet_record(row) -> dict:
+    """盘点表里一行没见过的物料 → `create_product_here` 的那几格。内部编码一列有值就记成这件的内部编码（岳父 10-25），条码 / 编码那格
+    照旧作扫码用的码。"""
+    return {"code": (row.get("barcode") or row.get("product_code") or "").strip() or None, "product_name": row["product_name"],
+            "unit": row.get("unit"), "internal_code": (row.get("internal_code") or "").strip() or None,
+            "attribute": row.get("attribute") or None, "category": row.get("category") or None}
+
+
 def create_product_here(*, count, code, product_name, internal_code=None, track_serial=None, **standard) -> dict:
     """盘点里扫到系统没有的码：当场建商品（多仓评估 13.2-6，用户 10-29 批复）。有盘点录入权（``count.write``）就能建。
     Desk 弹的是物料页同一个新建弹窗（用户 11-01），``standard`` 收那几格（`product_service.standard_fields`，与商品页建档同一份）；
@@ -577,33 +618,10 @@ def create_product_here(*, count, code, product_name, internal_code=None, track_
             frappe.throw(_("Several matches found for {0}. Please select a record.").format(value))
         if found:
             return {"name": found[0]["name"], "created": False}
-    try:
-        name = product_contracts.require_name(product_name)
-    except ValueError:
-        frappe.throw(_(NAME_REQUIRED))
-    # GS1 码（Data Matrix、DataBar、GS1-128）建档只记它的商品条码：GTIN 写成 13 位 EAN（首位不是 0 的写 14 位），下次扫同一件
-    # 不管带不带批号、有效期、序列号都按条码认得出（`products.gs1`，10-30）
-    from pearnly_erp_portal.products import gs1
-
-    fields = gs1.parse(code) if code else None
-    if fields:
-        code = fields["01"][1:] if fields["01"].startswith("0") else fields["01"]
-    field = product_contracts.code_field(code) if code else None
-    system_code = product_service._allocate_code()
-    product_service._assert_unique(system_code, code if field == "barcode" else None, internal=internal,
-                                   qr=code if field and field != "barcode" else None)
-    allowed = ("unit", "unit_price", "vat_applicable", "image_url", "min_stock", "default_cost", "base_unit", "category",
-               "attribute", "serial_kind")
-    if standard.get("category"):
-        standard["category"] = product_categories.accept(standard["category"])
-    doc = frappe.get_doc({
-        "doctype": PRODUCT, "product_name": name, "code": system_code, **({field: code} if code else {}), "internal_code": internal,
-        **product_service.standard_fields(**{key: value for key, value in standard.items() if key in allowed}),
-        "track_serial": 1 if str(track_serial or "") in ("1", "True", "true") and companies.unit_tracking(company) else 0,
-        "is_active": 1,
-        "express_company": express_push.owner(company, task.creation),
-        "origin": "stocktake", "origin_doctype": COUNT, "origin_name": task.name,
-    })
+    values = here_record(task, company, code=code, internal_code=internal, product_name=product_name, track_serial=track_serial, **standard)
+    values["code"] = product_service._allocate_code()
+    product_service._assert_unique(values["code"], values.get("barcode"), internal=internal, qr=values.get("qr_payload"))
+    doc = frappe.get_doc({"doctype": PRODUCT, **values})
     doc.insert(ignore_permissions=True)  # 建档权限只放这一条路（`count.write`）；商品页的其余能力照旧要 `products.manage`
     product_photos.attach(doc.name, doc.image_url)
     return {"name": doc.name, "created": True}

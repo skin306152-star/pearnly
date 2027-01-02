@@ -102,7 +102,7 @@ class CountImport(unittest.TestCase):
                 mock.patch.object(count.companies, "unit_tracking", return_value=False), \
                 mock.patch.object(count, "create_product_here", create), mock.patch.object(count, "_refresh_totals"), \
                 mock.patch.object(count.count_live, "changed"), mock.patch.object(count.frappe, "db", database), \
-                mock.patch.object(count.count_import, "Batch", Batch):
+                mock.patch.object(count.count_import, "create_ahead", return_value={}), mock.patch.object(count.count_import, "Batch", Batch):
             return count.apply_import(count="STC-1", rows=rows), written, made
 
     def test_no_row_is_lost_for_its_warehouse_name(self):
@@ -129,36 +129,38 @@ class CountImport(unittest.TestCase):
 
     def _held(self, **values):
         held = {"user": "a@x", "status": "running", "done": 3, "total": 9, "at": self.module.time.time(), **values}
-        store = {"erp-count-import:job1": held, "erp-count-import:STC-1": "job1"}
+        store = {self.module.sheet_import.key("job1"): held, self.module.sheet_import.key("STC-1"): "job1"}
         return types.SimpleNamespace(get_value=lambda key, **_: store.get(key))
 
     def _ask(self, function, *args, cache, user="a@x", alive=True):
         def throw(message, error=self.frappe.ValidationError):
             raise error(message)
 
+        shared = self.module.sheet_import
         with mock.patch.object(self.module.frappe, "cache", cache), mock.patch.object(self.module.frappe, "throw", throw), \
-                mock.patch.object(self.module, "_", str), mock.patch.object(self.module, "is_job_enqueued", return_value=alive), \
+                mock.patch.object(self.module, "_", str), mock.patch.object(shared, "_", str), \
+                mock.patch.object(shared, "is_job_enqueued", return_value=alive), \
                 mock.patch.object(self.module.frappe, "session", types.SimpleNamespace(user=user)):
             return function(*args)
 
     def test_only_the_person_who_started_it_sees_the_progress(self):
-        self.assertEqual(self._ask(self.module.state, "job1", cache=self._held()), {"status": "running", "done": 3, "total": 9})
+        self.assertEqual(self._ask(self.module.sheet_import.state, "job1", cache=self._held()), {"status": "running", "done": 3, "total": 9})
         for user, job in (("b@x", "job1"), ("a@x", "gone")):
             with self.assertRaises(self.frappe.PermissionError):
-                self._ask(self.module.state, job, cache=self._held(), user=user)
+                self._ask(self.module.sheet_import.state, job, cache=self._held(), user=user)
 
     def test_an_import_whose_process_died_is_told_as_failed(self):
         old = self.module.time.time() - 60
-        self.assertEqual(self._ask(self.module.state, "job1", cache=self._held(at=old))["status"], "running")
-        self.assertEqual(self._ask(self.module.state, "job1", cache=self._held(at=old), alive=False)["status"], "failed")
-        self.assertEqual(self._ask(self.module.state, "job1", cache=self._held(at=old - 600))["status"], "failed")
-        self.assertEqual(self._ask(self.module.state, "job1", cache=self._held(status="queued", at=old - 600))["status"], "queued")
+        self.assertEqual(self._ask(self.module.sheet_import.state, "job1", cache=self._held(at=old))["status"], "running")
+        self.assertEqual(self._ask(self.module.sheet_import.state, "job1", cache=self._held(at=old), alive=False)["status"], "failed")
+        self.assertEqual(self._ask(self.module.sheet_import.state, "job1", cache=self._held(at=old - 600))["status"], "failed")
+        self.assertEqual(self._ask(self.module.sheet_import.state, "job1", cache=self._held(status="queued", at=old - 600))["status"], "queued")
 
     def test_an_import_that_ends_while_being_asked_about_is_not_told_as_failed(self):
         at = self.module.time.time() - 60
         answers = [{"user": "a@x", "status": status, "done": 9, "total": 9, "at": at} for status in ("running", "done")]
         cache = types.SimpleNamespace(get_value=lambda _key, **_: answers.pop(0))
-        self.assertEqual(self._ask(self.module.state, "job1", cache=cache, alive=False)["status"], "done")
+        self.assertEqual(self._ask(self.module.sheet_import.state, "job1", cache=cache, alive=False)["status"], "done")
 
     def test_a_count_is_not_used_while_its_sheet_goes_in_nor_after_it_broke_off(self):
         def refuse(loading, deleting=False, **held):
@@ -178,7 +180,7 @@ class CountImport(unittest.TestCase):
 
     def test_a_small_sheet_going_in_is_told_as_going_in(self):
         for since, said in ((self.module.time.time(), self.module.IMPORTING), (self.module.time.time() - 900, "Import failed"), (None, "Import failed")):
-            cache = types.SimpleNamespace(get_value=lambda key, _since=since, **_: _since if key == "erp-count-import:STC-9:since" else None)
+            cache = types.SimpleNamespace(get_value=lambda key, _since=since, **_: _since if key == self.module.sheet_import.key("STC-9:since") else None)
             with mock.patch.object(self.module.frappe, "db", types.SimpleNamespace(get_value=lambda *_args: 1)), \
                     self.assertRaisesRegex(self.frappe.ValidationError, said):
                 self._ask(self.module.refuse_while_importing, "STC-9", cache=cache)

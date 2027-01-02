@@ -4,6 +4,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
+from pearnly_core.desk import sheet_import
 from pearnly_core.transaction import conflicts
 from pearnly_erp_portal.inventory import (
     attachments,
@@ -689,7 +690,7 @@ def api_create_stock_count(**kwargs):
     if not file_url:
         return task
     if len(rows) > count_import.INLINE_ROWS:
-        # 大表后台进（12-31：线上 883 行页面停了 68 秒）：先回盘点号，页面按 `api_stock_count_import_state` 显示真实进度
+        # 大表后台进（12-31：线上 883 行页面停了 68 秒）：先回盘点号，页面按 `pearnly_core.desk.sheet_import.state` 显示真实进度
         return {**task, **count_import.start(task["name"], file_url, len(rows))}
     count_import.loading(task["name"], True)  # 请求半路被掐断时也看得出这份没进完
     try:
@@ -700,12 +701,6 @@ def api_create_stock_count(**kwargs):
         raise
     return {**task, "rows": imported["rows"], "counted": imported["counted"],
             "problems": imported["problems"] + problems}
-
-
-@frappe.whitelist()
-def api_stock_count_import_state(job):
-    """上传导入排到后台后的进度（只给发起的本人）：``{status, done, total}``，做完另带 ``rows / counted / problems``。"""
-    return count_import.state(job)
 
 
 @frappe.whitelist()
@@ -943,8 +938,23 @@ def _opening_transaction(operation, **kwargs):
 
 @frappe.whitelist(methods=["POST"])
 def api_submit_stock_opening(warehouse, as_of_date, rows, review_token, note=None):
-    return _opening_transaction(opening_batch.submit, warehouse=warehouse, as_of_date=as_of_date, rows=rows,
-                                review_token=review_token, note=note)
+    given = {"warehouse": warehouse, "as_of_date": as_of_date, "rows": opening_batch._rows(rows), "review_token": review_token, "note": note}
+    if len(given["rows"]) > OPENING_INLINE_ROWS:
+        opening_batch.require_batch_access()
+        return sheet_import.start("pearnly_erp_portal.inventory.api.run_stock_opening", total=len(given["rows"]), given=given)
+    return _opening_transaction(opening_batch.submit, **given)
+
+
+OPENING_INLINE_ROWS = 100  # 不超过这么多行当场放，更多的排后台、显示进度：上限 5,000 行，在一个网页请求里放不完
+
+
+def run_stock_opening(job, given, lang=None) -> None:
+    """后台任务：期初批量提交（核对、审核签名、分段提交都同当场提交）。中途失败已放的留着，重新预览时显示为已有，再交只放剩下的。"""
+    def doing(progress):
+        done = _opening_transaction(opening_batch.submit, **given, progress=progress)
+        return {"created": done["created"], "skipped": done["skipped"]}
+
+    sheet_import.work(job, lang, doing, title="Opening stock import failed")
 
 
 @frappe.whitelist()

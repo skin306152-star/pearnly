@@ -81,7 +81,17 @@ def _cells(content):
     return header, cells
 
 
-def create(title, request_id, content):
+INLINE_ROWS = 200  # 不超过这么多行当场进，更多的由盘点页排后台、显示进度（`desk_api`）；只决定在哪儿进，不限制行数
+WRITE_ROWS = 500
+
+
+def lines(content) -> int:
+    """表里有几行（不算表头）：决定当场进还是排后台。"""
+    return len(_cells(content)[1])
+
+
+def create(title, request_id, content, progress=None):
+    """``progress(写到第几行)``：每写 :data:`WRITE_ROWS` 行报一次；整份仍是一个事务，不成就一行都没有。"""
     workspace = scope.default_workspace()
     access.require(workspace)
     request_id = service.contract(identifier, request_id)
@@ -101,7 +111,12 @@ def create(title, request_id, content):
                              created_by=user, created_at=timestamp))
         task = frappe.get_doc(TASK, request_id)
         docs = []
-        for row in items:
+        for done, row in enumerate(items):
+            if done and done % WRITE_ROWS == 0:
+                persist_new(docs)
+                docs = []
+                if progress:
+                    progress(done)
             actual = row.pop("actual_qty")
             item = service._new(ITEM, str(uuid4()), workspace, task=request_id, **row, actual_qty=None, version=0)
             docs.append(item)

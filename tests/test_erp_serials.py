@@ -257,6 +257,7 @@ class Serials(unittest.TestCase):
         stock = types.SimpleNamespace(lock_products=lambda products: None)
         package = sys.modules["pearnly_erp_portal.inventory"]
         with mock.patch.object(S, "stock_by_warehouse", lambda product, company=None: {"W1": 2.0}), \
+                mock.patch.object(S, "_free_numbers", lambda units, owners: set()), \
                 mock.patch.object(S, "_visible", lambda places: {"W1": ("Main", "นิภา")}), \
                 mock.patch.object(S.frappe.utils, "escape_html", lambda text: text, create=True), \
                 mock.patch.dict(sys.modules, {"pearnly_erp_portal.inventory.warehouses": warehouses,

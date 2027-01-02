@@ -554,10 +554,16 @@
 						}, "POST");
 					} finally { frappe.dom.unfreeze(); }
 					d.hide();
-					p.success(t("cowork.stock.count.created", created.rows), "click");
-					report_problems(created.problems);
-					await list.reload();
-					open_detail(created.name);
+					if (created.job) created = { ...created, ...await p.import_progress(created, t("cowork.stock.count.modeImport")) };
+					// 关了进度条或去了别的页的人，做完只告诉结果，不把人拉回来（同 ERP）
+					const at_list = () => frappe.get_route()[0] === root && frappe.get_route().length === 1;
+					const here = !created.away && at_list();
+					if (created.status !== "failed") {
+						p.success(t("cowork.stock.count.created", created.rows), "click");
+						report_problems(created.problems);
+					}
+					if (at_list()) await list.reload();
+					if (here && created.status !== "failed") open_detail(created.name);
 				},
 			);
 			dialog.$wrapper.find(".modal-dialog").addClass("modal-lg");

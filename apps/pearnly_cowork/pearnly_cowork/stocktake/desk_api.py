@@ -19,6 +19,7 @@ from uuid import uuid4
 import frappe
 from frappe.core.doctype.access_log.access_log import make_access_log
 
+from pearnly_core.desk import sheet_import
 from pearnly_core.transaction import conflicts
 from pearnly_cowork.access import scope
 from pearnly_cowork.stocktake import access, counting, service, upload
@@ -81,8 +82,17 @@ def api_create_stock_count(title, file_url=None, notes=None, warehouse=None):
     # 只有“上传导入”一种（Cowork 没有库存系统，去掉了“盘点在库”）。
     if not file_url:
         service.fail("stocktake.file_invalid")
+    total = upload.lines(_uploaded(file_url)[1])
+    if total > upload.INLINE_ROWS:
+        # 大表后台进、页面显示真实进度（01-02）：上限一万行，线上一个网页请求里可能进不完
+        return sheet_import.start("pearnly_cowork.stocktake.desk_api.run_create_stock_count", total=total, title=title, file_url=file_url,
+                                  notes=notes)
+    return _create(title, file_url, notes)
+
+
+def _create(title, file_url, notes, progress=None):
     doc, content = _uploaded(file_url)
-    created = _transaction(upload.create, title, str(uuid4()), content)
+    created = _transaction(upload.create, title, str(uuid4()), content, progress)
     if notes:
         frappe.db.set_value(TASK, created["id"], "notes", str(notes)[:2000], update_modified=False)
     frappe.delete_doc("File", doc.name, ignore_permissions=True, force=True)
@@ -90,12 +100,9 @@ def api_create_stock_count(title, file_url=None, notes=None, warehouse=None):
             "problems": created["problems"]}
 
 
-@frappe.whitelist(methods=["GET", "POST"])
-def api_stock_count_template(warehouse=None, name=None):
-    from pearnly_core.exports import service as exports
-
-    return exports.give("cowork-stock-count-template.xlsx", upload.template(),
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+def run_create_stock_count(job, title, file_url, notes=None, lang=None):
+    """后台任务：上传盘点（进度与结果由 `pearnly_core.desk.sheet_import` 给页面）。"""
+    sheet_import.work(job, lang, lambda progress: _create(title, file_url, notes, progress), title="Stock count import failed")
 
 
 # ── 工作台：复核快照 ─────────────────────────────────────────────────────────

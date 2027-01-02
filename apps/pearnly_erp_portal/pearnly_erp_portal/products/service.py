@@ -25,6 +25,7 @@ IMPORT_ERRORS = {
     "not_a_workbook": "That file is not an Excel workbook",
     "missing_name_column": "The sheet needs a product name column",
 }
+IMPORT_INLINE_ROWS = 200  # 不超过这么多行当场进（一段成批写），更多的排后台；只决定在哪儿进，不限制能传多少行
 # 模板文件名用户会看到（下载存盘时）。
 TEMPLATE_FILE = "products-import-template.xlsx"
 # 逐行校验的 token → 用户看得懂的提示（解析层是纯规则层，不翻文案，只报 token）。
@@ -169,6 +170,14 @@ def _get(name: str):
 CODE_COUNTER = "pearnly-product-code"  # 物料自动编码的自用计数器（`tabSeries` 一行，12-02）
 
 
+def highest_code() -> int:
+    """已有系统编码里最大的号（全租户；没有是 0）。在库里算，不把几万个编码取回来再比（01-02：导入时每建一件取一遍，越往后越慢）。
+    只数 ``P-`` 加数字的（同 `contracts.code_number`，分大小写）；超过 15 位的不是发出来的号。"""
+    found = frappe.db.sql(f"""select max(cast(substring(`code`, {len(contracts.CODE_PREFIX) + 1}) as unsigned)) from `tab{DOCTYPE}`
+        where `code` like %s and `code` regexp %s""", (f"{contracts.CODE_PREFIX}%", f"(?-i)^{contracts.CODE_PREFIX}[0-9]{{1,15}}$"))
+    return int(found[0][0] or 0) if found else 0
+
+
 def _allocate_code(take=True) -> str:
     """发下一个商品编码（旧线上 ERP 门户里编码是只读的，新平台同样不让手输）。
 
@@ -178,9 +187,7 @@ def _allocate_code(take=True) -> str:
     """
     from pearnly_erp_portal.express import bulk
 
-    used = frappe.get_all(DOCTYPE, filters={"code": ["like", f"{contracts.CODE_PREFIX}%"]},
-                          pluck="code", limit_page_length=0)
-    candidate = contracts.next_code(used)
+    candidate = contracts.code_of(highest_code() + 1)
     if not take:
         # 预览照计数器（失败留下的空号会让计数器跑在已有最大号前面）：只读、不加锁、不占号
         row = frappe.db.sql("select `current` from `tabSeries` where `name` = %s", (CODE_COUNTER,))
@@ -195,8 +202,7 @@ def _allocate_code(take=True) -> str:
         # 发号多半一次就空着；被占（手工录进内部编码、旧数据）才往后试，最多 100 次
         if not codes.holders(candidate) and not frappe.db.exists(DOCTYPE, {"code": candidate}):  # loop-query: 见上
             break
-        used.append(candidate)
-        candidate = contracts.next_code(used)
+        candidate = contracts.code_of(contracts.code_number(candidate) + 1)
     return candidate
 
 
@@ -233,6 +239,26 @@ def standard_fields(*, unit=None, unit_price=None, vat_applicable=True, image_ur
     }
 
 
+def new_record(*, product_name, code=None, barcode=None, qr_payload=None, internal_code=None, origin=None, **standard) -> dict:
+    """新建一件要落库的字段（校验过；``code`` 空着 = 还没发号，码占没占也还没查）。逐件建与成批导入（`products.batch`）同用这一份。"""
+    try:
+        product_name = contracts.require_name(product_name)
+    except ValueError:
+        frappe.throw(_(NAME_REQUIRED))
+    return {
+        "product_name": product_name,
+        # 编码留空就发一个（导入的表里带码时照收）—— 与旧线上 ERP 门户的 `prepare()` 同一条规则。
+        "code": _text(code, contracts.MAX_CODE),
+        "internal_code": _internal(internal_code),
+        "barcode": _text(barcode, contracts.MAX_BARCODE),
+        "qr_payload": _text(qr_payload, contracts.MAX_QR),
+        **standard_fields(**standard),
+        "is_active": 1,
+        # 来由：手建 / 导入（盘点新建、采购 / 销售自动建、Express 同步各在自己那条路上写）
+        "origin": "import" if origin == "import" else "manual",
+    }
+
+
 def create_product(*, product_name, code=None, barcode=None, unit=None, unit_price=None,
                    vat_applicable=True, image_url=None, min_stock=None, default_cost=None,
                    qr_payload=None, base_unit=None,
@@ -251,30 +277,14 @@ def create_product(*, product_name, code=None, barcode=None, unit=None, unit_pri
         if not guard.cost_visible():
             default_cost = None
     opening = _opening_rows(opening)
-    try:
-        product_name = contracts.require_name(product_name)
-    except ValueError:
-        frappe.throw(_(NAME_REQUIRED))
-    # 编码留空就发一个（导入的表里带码时照收）—— 与旧线上 ERP 门户的 `prepare()` 同一条规则。
-    code = _text(code, contracts.MAX_CODE) or _allocate_code()
-    barcode = _text(barcode, contracts.MAX_BARCODE)
-    internal_code = _internal(internal_code)
-    _assert_unique(code, barcode, internal=internal_code, qr=_text(qr_payload, contracts.MAX_QR))
+    values = new_record(
+        product_name=product_name, code=code, barcode=barcode, unit=unit, unit_price=unit_price, vat_applicable=vat_applicable,
+        image_url=image_url, min_stock=min_stock, default_cost=default_cost, qr_payload=qr_payload, base_unit=base_unit, category=category,
+        attribute=attribute, internal_code=internal_code, serial_kind=serial_kind, origin=origin)
+    values["code"] = values["code"] or _allocate_code()
+    _assert_unique(values["code"], values["barcode"], internal=values["internal_code"], qr=values["qr_payload"])
 
-    doc = frappe.get_doc({
-        "doctype": DOCTYPE,
-        "product_name": product_name,
-        "code": code,
-        "internal_code": internal_code,
-        "barcode": barcode,
-        "qr_payload": _text(qr_payload, contracts.MAX_QR),
-        **standard_fields(unit=unit, unit_price=unit_price, vat_applicable=vat_applicable, image_url=image_url,
-                          min_stock=min_stock, default_cost=default_cost, base_unit=base_unit, category=category,
-                          attribute=attribute, serial_kind=serial_kind),
-        "is_active": 1,
-        # 来由：手建 / 导入（盘点新建、采购 / 销售自动建、Express 同步各在自己那条路上写）
-        "origin": "import" if origin == "import" else "manual",
-    })
+    doc = frappe.get_doc({"doctype": DOCTYPE, **values})
     doc.insert()
     photos.attach(doc.name, doc.image_url)
     if opening:
@@ -625,30 +635,81 @@ def api_import_template():
                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
-def import_products(data: bytes) -> dict:
-    """把上传的表逐行入库。**逐行报错、不整批回滚** —— 一行错不该让 200 行白导。
-
-    入库走的是 `create_product`，与手工录入同一条校验路径（编码/条码唯一、金额非负、
-    "没设价"与 ฿0 的区别），所以导入不会绕开任何规则。
-    """
-    guard.require("products.manage")
+def read_import(data: bytes) -> tuple:
+    """表 → ``(能进的行, 行级错误)``；认不出表头、空表当场说。"""
     try:
-        rows, errors = workbook.parse_workbook(data, workbook.header_aliases(_label_texts()))
+        return workbook.parse_workbook(data, workbook.header_aliases(_label_texts()))
     except ValueError as exc:
         frappe.throw(_(IMPORT_ERRORS.get(str(exc), IMPORT_BAD_FILE)))
+
+
+def import_products(data: bytes, progress=None) -> dict:
+    """把上传的表逐行入库。**逐行报错、不整批回滚** —— 一行错不该让 200 行白导。
+
+    没有问题的行一段一段成批写（`products.batch`，字段校验与手工录入同一份 `new_record`）；码被占着、不合格、拿不准的行走
+    `create_product`，与手工录入同一条路，由它报原来那句话。所以导入不会绕开任何规则。``progress(处理到第几行)``：每段报一次。
+    """
+    from pearnly_core.transaction import conflicts
+    from pearnly_erp_portal.products import batch
+
+    guard.require("products.manage")
+    rows, errors = read_import(data)
     # 解析层只报 token，文案在这里翻（纯层不连 Frappe、也不该管界面话术）。
     errors = [{"row": row["row"], "error": _row_error(row["error"])} for row in errors]
-    created = 0
-    for index, row in enumerate(rows, start=1):
+    created, known, waiting = 0, {}, []
+
+    def flush():
+        nonlocal created, waiting
+        chunk, waiting = waiting, []
+        made = {}
+        if len(chunk) > 1:
+            try:  # 撞上别人的写（死锁）只重来这一段：前面的段都提交过了；几次都撞上就逐件，不让整张表停下
+                made = conflicts.attempt(batch.create, [_batch_record(row) for _number, row in chunk])
+            except frappe.ValidationError:
+                frappe.clear_messages()
+        frappe.db.commit()
+        created += len(made)
+        for index, (number, row) in enumerate(chunk):
+            if index not in made:
+                one(number, row)
+
+    def one(number, row):
+        nonlocal created
         try:
             if row.get("category"):
-                row["category"] = categories.ensure(row["category"])  # 表里写的是分类名称：没有就建（有权新建时）
+                row = {**row, "category": categories.ensure(row["category"])}  # 表里写的是分类名称：没有就建（有权新建时）
             create_product(**row, origin="import")
             created += 1
+            return row.get("category")
         except Exception as exc:  # noqa: BLE001 - 单行失败要变成行级错误，不连累整批
             frappe.db.rollback()
-            errors.append({"row": index, "error": _row_error(str(exc))})
+            errors.append({"row": number, "error": _row_error(str(exc))})
+
+    for done, row in enumerate(rows, start=1):
+        number, text = row.pop("row"), row.get("category")
+        if text and text not in known:
+            known[text] = categories.find(text)  # loop-query: 一种分类只查一次
+        if text and not known[text]:
+            flush()  # 第一次见的分类：前面的先进，这一行逐件建时把分类一起建上，往后的行就认得了
+            known[text] = one(number, row)
+        else:
+            waiting.append((number, {**row, "category": known[text]} if text else row))
+            if len(waiting) >= batch.CHUNK:
+                flush()
+        if progress and not waiting:
+            progress(done)
+    flush()
+    errors.sort(key=lambda row: row["row"])
     return {"created": created, "failed": len(errors), "errors": errors[:100]}
+
+
+def _batch_record(row) -> dict | None:
+    """成批写要的那份字段；不合格的只留码（占住先后），由逐件那条路报错。"""
+    try:
+        return new_record(**row, origin="import")
+    except Exception:  # noqa: BLE001 - 见上
+        frappe.clear_messages()
+        return {field: row.get(field) for field in ("code", "internal_code", "barcode", "qr_payload")}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -659,11 +720,28 @@ def api_import_products(**kwargs):
     会先把文件落成 `File` 记录并做大小/类型限制，我们只要按 URL 取回字节即可 ——
     两件事分开，各自的失败也分得清（传失败 vs 解析失败）。
     """
+    from pearnly_core.desk import sheet_import
+
     kwargs.pop("cmd", None)
+    guard.require("products.manage")
     file_url = str(kwargs.get("file_url") or "").strip()
-    if not file_url:
-        frappe.throw(_(IMPORT_NO_FILE))
-    name = frappe.db.get_value("File", {"file_url": file_url}, "name")
+    content = _import_file(file_url)
+    total = len(read_import(content)[0])
+    if total > IMPORT_INLINE_ROWS:
+        # 大表后台进、页面显示真实进度（01-02）：几千行在一个网页请求里会超过 120 秒被掐断，进了多少也说不清
+        return sheet_import.start("pearnly_erp_portal.products.service.run_import", total=total, file_url=file_url)
+    return import_products(content)
+
+
+def _import_file(file_url) -> bytes:
+    name = frappe.db.get_value("File", {"file_url": file_url}, "name") if file_url else None
     if not name:
         frappe.throw(_(IMPORT_NO_FILE))
-    return import_products(frappe.get_doc("File", name).get_content(encodings=()))
+    return frappe.get_doc("File", name).get_content(encodings=())
+
+
+def run_import(job, file_url, lang=None) -> None:
+    """后台任务：物料导入（进度与结果由 `pearnly_core.desk.sheet_import` 给页面）。"""
+    from pearnly_core.desk import sheet_import
+
+    sheet_import.work(job, lang, lambda progress: import_products(_import_file(file_url), progress), title="Product import failed")

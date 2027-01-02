@@ -84,11 +84,21 @@ def _base_qty(line, company, source=None, day=None):
     return int(round(qty))
 
 
+def _insert(doc):
+    """存一条；开始前预留过编号的（:func:`turn_on`）领一个用，不再碰全站共用的编号计数器。"""
+    from pearnly_erp_portal.express import bulk
+
+    reserved = bulk.take(doc.doctype)
+    if reserved:
+        doc.name, doc.flags.name_set = reserved, True
+    return doc.insert(ignore_permissions=True)
+
+
 def _event(unit, action, ref_type, ref_id, posting_date, prev_status="", warehouse=None):
-    frappe.get_doc({"doctype": MOVEMENT, "serial": unit.name, "product": unit.product, "company": unit.company,
+    _insert(frappe.get_doc({"doctype": MOVEMENT, "serial": unit.name, "product": unit.product, "company": unit.company,
                     "warehouse": warehouse if warehouse is not None else unit.warehouse, "action": action,
                     "prev_status": prev_status, "ref_type": ref_type, "ref_id": ref_id,
-                    "posting_date": posting_date or nowdate(), "reversed": 0}).insert(ignore_permissions=True)
+                    "posting_date": posting_date or nowdate(), "reversed": 0}))
 
 
 def _unit(name):
@@ -97,8 +107,8 @@ def _unit(name):
     return frappe.get_doc(DOCTYPE, name, for_update=True)
 
 
-def register(*, product, company, warehouse, entry, ref_type, ref_id, posting_date, action="in"):
-    """登记一台新车（进货、入库「其他」、按台期初）。"""
+def register(*, product, company, warehouse, entry, ref_type, ref_id, posting_date, action="in", free=()):
+    """登记一台新车（进货、入库「其他」、按台期初）。``free``：这一批号码里已经成批查过没人占的（:func:`turn_on`），不再逐个查。"""
     serial_no = clean(entry.get("serial_no"), MAX_NO)
     if not serial_no:
         frappe.throw(_(QTY_MISMATCH))
@@ -108,7 +118,7 @@ def register(*, product, company, warehouse, entry, ref_type, ref_id, posting_da
 
     secondary_no = clean(entry.get("secondary_no"), MAX_NO)
     for number in (serial_no, secondary_no):  # 车架号、发动机号与商品的码同一个命名空间（主会话 10-26）
-        if number:
+        if number and number not in free:
             codes.assert_free(number, owner=company)
     unit = frappe.get_doc({"doctype": DOCTYPE, "product": product, "company": company, "serial_no": serial_no,
                            "serial_key": key(company, serial_no), "serial_tail": tail(serial_no),
@@ -116,7 +126,7 @@ def register(*, product, company, warehouse, entry, ref_type, ref_id, posting_da
                            "color": clean(entry.get("color"), MAX_COLOR) or None, "status": IN_STOCK,
                            "warehouse": warehouse, "in_ref_type": ref_type, "in_ref": ref_id,
                            "in_date": posting_date or nowdate()})
-    unit.insert(ignore_permissions=True)
+    _insert(unit)
     _event(unit, action, ref_type, ref_id, posting_date)
     return unit
 
@@ -280,9 +290,20 @@ def stock_by_warehouse(product, company=None) -> dict:
     return {warehouse: qty for warehouse, qty in out.items() if abs(qty) > 1e-9}
 
 
-def turn_on(product, units=None, kind=None):
+def turn_on(product, units=None, kind=None, progress=None):
+    from pearnly_erp_portal.express import bulk
+
+    try:
+        return _turn_on(product, units, kind, progress)
+    finally:
+        for doctype in (DOCTYPE, MOVEMENT):
+            bulk.release(doctype)
+
+
+def _turn_on(product, units, kind, progress):
     """开按台。没有库存的直接开；有库存的要随附按台期初登记 ``units``（``[{serial_no, secondary_no, color, warehouse}]``），
     每个仓登记的台数等于账面数才在同一个事务里开（主会话 10-26）。"""
+    from pearnly_erp_portal.express import bulk
     from pearnly_erp_portal.inventory import stock, warehouses
 
     stock.lock_products([product])  # 与过账同一把锁：开按台期间这件商品不进出
@@ -293,28 +314,57 @@ def turn_on(product, units=None, kind=None):
         return {"name": product, "track_serial": 1, "registered": 0}
     on_hand = stock_by_warehouse(product)
     units = [unit for unit in (units or []) if isinstance(unit, dict)]
-    counted = {}
+    counted, places = {}, {}
     for unit in units:
-        warehouse = warehouses.required(unit.get("warehouse"))
+        named = str(unit.get("warehouse") or "").strip()
+        if named not in places:
+            places[named] = warehouses.required(named)  # loop-query: 一个仓名只认一次
+        warehouse = places[named]
         counted[warehouse] = counted.get(warehouse, 0) + 1
         unit["warehouse"] = warehouse
     if any(qty < 0 or abs(qty - round(qty)) > 1e-9 for qty in on_hand.values()) or \
             {w: int(round(q)) for w, q in on_hand.items()} != counted:
         frappe.throw(_shortfall(on_hand, counted), title=_(OPENING_MISMATCH))
     today, seen = nowdate(), set()
-    for unit in units:
-        company = warehouses.company_of(unit["warehouse"])
+    owners = {warehouse: warehouses.company_of(warehouse) for warehouse in counted}  # loop-query: 一个仓只查一次
+    free = _free_numbers(units, owners)
+    if len(units) > INLINE_UNITS:
+        # 整份一个事务：编号先在独立短连接上领够，登记的几十秒里不拿着全站共用的计数器（01-02 实测会把别人建单堵住）；没领到就照旧逐条
+        for doctype in (DOCTYPE, MOVEMENT):
+            bulk.hold(doctype, bulk.reserve_aside(doctype, len(units)))
+    for done, unit in enumerate(units, start=1):
+        company = owners[unit["warehouse"]]
         number = clean(unit.get("serial_no"), MAX_NO).upper()
         if not number or (company, number) in seen:
             frappe.throw(_(DUPLICATE) + (f": {number}" if number else ""))
         seen.add((company, number))
         register(product=product, company=company, warehouse=unit["warehouse"], entry=unit, ref_type=OPENING_REF, ref_id=product,
-                 posting_date=today, action="opening")
+                 posting_date=today, action="opening", free=free)
+        if progress and done % 100 == 0:
+            progress(done)
     doc.track_serial = 1
     if kind:
         doc.serial_kind = kind
     doc.save()
     return {"name": product, "track_serial": 1, "registered": len(units)}
+
+
+def _free_numbers(units, owners) -> set:
+    """这张表里肯定没人占的号码（主号、第二个号）：成批查一次，查到有人占的、表内写了两遍的、是网址的都不在里面，仍由
+    :func:`register` 逐个查、由它报和谁撞。几家公司的仓混在一张表里时按全租户查（只会多查，不会漏）。"""
+    from pearnly_core.desk import scan_codes
+    from pearnly_erp_portal.products import batch
+
+    numbers = [clean(unit.get(field), MAX_NO) for unit in units for field in ("serial_no", "secondary_no")]
+    forms, twice = set(), set()
+    for number in filter(None, numbers):
+        form = batch.fold(number)
+        (twice if form in forms else forms).add(form)
+    companies = set(owners.values())
+    taken = batch.held(numbers, companies.pop() if len(companies) == 1 else None)
+    if taken - forms:
+        return set()
+    return {number for number in numbers if number and batch.fold(number) not in twice | taken and not scan_codes.web_address(number)}
 
 
 def names_of_company(company) -> list:
@@ -431,6 +481,7 @@ WORKBOOK_FIELDS = ("serial_no", "secondary_no", "color", "warehouse")
 PRIMARY_LABELS = {"vehicle": "serial.vehicle.primary", "device": "serial.device.primary"}
 SECONDARY_LABELS = {"vehicle": "serial.vehicle.secondary", "device": "serial.device.secondary"}
 MAX_IMPORT = 2000  # 一次开按台要在一个请求里逐台建档、整份全有或全无，太多会撞上网页请求时限；超出当场说
+INLINE_UNITS = 30  # 不超过这么多台当场登记，更多的排后台、显示进度（同盘点表导入的口径）
 
 
 def _require_read():
@@ -643,15 +694,35 @@ def parse_workbook(data) -> list:
 @frappe.whitelist(methods=["POST"])
 def api_turn_on_from_file(product=None, file_url=None, kind=None):
     """按台期初登记（Excel 逐台导入）后打开按台：上传框传上来的文件按地址读回（只认本人刚上传的）。"""
+    from pearnly_core.desk import sheet_import
+
     _require_manage()
+    units = _units_of(file_url)
+    if len(units) > INLINE_UNITS:
+        return sheet_import.start("pearnly_erp_portal.inventory.serials.run_turn_on", total=len(units), product=product, file_url=file_url,
+                                  kind=kind)
+    result = turn_on(product, units, kind)
+    frappe.db.commit()
+    return result
+
+
+def _units_of(file_url) -> list:
     name = frappe.db.get_value("File", {"file_url": file_url, "owner": frappe.session.user}, "name") if file_url else None
     if not name:
         frappe.throw(_("Choose a file to import"))
     with open(frappe.get_doc("File", name).get_full_path(), "rb") as handle:
-        units = parse_workbook(handle.read())
-    result = turn_on(product, units, kind)
-    frappe.db.commit()
-    return result
+        return parse_workbook(handle.read())
+
+
+def run_turn_on(job, product, file_url, kind=None, lang=None) -> None:
+    """后台任务：按台期初登记（进度与结果由 `pearnly_core.desk.sheet_import` 给页面）。整份一个事务，不成就一台都不登记。"""
+    from pearnly_core.desk import sheet_import
+
+    def doing(progress):
+        _require_manage()
+        return turn_on(product, _units_of(file_url), kind, progress)
+
+    sheet_import.work(job, lang, doing, title="Unit opening import failed")
 
 
 @frappe.whitelist()

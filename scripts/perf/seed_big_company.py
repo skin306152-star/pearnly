@@ -79,13 +79,12 @@ def add_noise(co, warehouse, total):
     insert("tabERP Product", head + ["product_name", "code", "code_key", "unit", "base_unit", "is_active"],
            [meta(p) + [f"สินค้าอื่น {i:05d}", f"N{i:05d}", f"|N{i:05d}", "ชิ้น", "ชิ้น", 1] for i, p in enumerate(noise, 1)])
     insert("tabERP Stock Movement", head + ["posting_date", "posting_time", "movement_type", "product", "warehouse", "qty", "unit",
-                                            "factor", "qty_base", "cost_known", "unit_cost", "value_delta", "ref_type", "doc_no",
-                                            "location"],
+                                            "factor", "qty_base", "cost_known", "unit_cost", "value_delta", "ref_type", "doc_no"],
            [meta(f"STM-N{tag}-{i:07d}") + [str(start), "09:00:00", "opening", p, other, 10, "ชิ้น", 1, 10, 1, 5, 50, "PERFSEED",
-                                            f"PN-{i:07d}", ""] for i, p in enumerate(noise)])
-    insert("tabERP Stock Balance", head + ["product", "warehouse", "location", "qty_on_hand", "cost_known", "unit_cost", "value",
+                                            f"PN-{i:07d}"] for i, p in enumerate(noise)])
+    insert("tabERP Stock Balance", head + ["product", "warehouse", "qty_on_hand", "cost_known", "unit_cost", "value",
                                            "last_movement_at"],
-           [meta(contracts.position_name("BAL", p, other, "")) + [p, other, "", 10, 1, 5, 50, now] for p in noise])
+           [meta(contracts.position_name("BAL", p, other)) + [p, other, 10, 1, 5, 50, now] for p in noise])
 
 
 def add_variety(count_name, co):
@@ -147,16 +146,15 @@ def seed(a):
         day = start + timedelta(days=0 if first else rnd.randint(1, 300))
         rows.append([f"STM-P{tag}-{n:07d}", now, now, ADMIN, ADMIN, 0, str(day), "09:00:00",
                      "opening" if first else "adjust", product, warehouse, qty, "ชิ้น", 1, qty, 1, cost, round(qty * cost, 2),
-                     "PERFSEED", f"PS-{n:07d}", ""])
+                     "PERFSEED", f"PS-{n:07d}"])
         b = balance.setdefault(product, [0, 0.0])
         b[0] += qty
         b[1] += qty * cost
     insert("tabERP Stock Movement", head + ["posting_date", "posting_time", "movement_type", "product", "warehouse", "qty", "unit",
-                                            "factor", "qty_base", "cost_known", "unit_cost", "value_delta", "ref_type", "doc_no",
-                                            "location"], rows)
-    insert("tabERP Stock Balance", head + ["product", "warehouse", "location", "qty_on_hand", "cost_known", "unit_cost", "value",
+                                            "factor", "qty_base", "cost_known", "unit_cost", "value_delta", "ref_type", "doc_no"], rows)
+    insert("tabERP Stock Balance", head + ["product", "warehouse", "qty_on_hand", "cost_known", "unit_cost", "value",
                                            "last_movement_at"],
-           [meta(contracts.position_name("BAL", p, warehouse, "")) + [p, warehouse, "", q, 1, round(v / q, 2) if q else 0,
+           [meta(contracts.position_name("BAL", p, warehouse)) + [p, warehouse, q, 1, round(v / q, 2) if q else 0,
                                                                      round(v, 2), now] for p, (q, v) in balance.items()])
     add_noise(co, warehouse, a.noise)
     task = count.create_count(title="นับสต็อก ทดสอบประสิทธิภาพ", warehouse=warehouse)

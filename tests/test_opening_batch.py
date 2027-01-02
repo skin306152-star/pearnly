@@ -155,7 +155,8 @@ class OpeningBatch(unittest.TestCase):
         table = next(key for key, text in (("openings", "Opening"), ("movements", "Movement"), ("balances", "Balance")) if "tabERP Stock " + text in query)
         # 期初、流水、结存只按「物料 × 仓库」查（11-19 取消仓位）
         assert "location" not in query, query
-        return [row for row in state[table] if (row.product, row.warehouse) == tuple(parameters)]
+        found = [row for row in state[table] if row.product in parameters["products"] and row.warehouse in parameters["warehouses"]]
+        return found if as_dict else [(row.product, row.warehouse) for row in found]
 
     def lock_products(self, products):
         self.calls.append(("lock", sorted(set(products))))
@@ -198,6 +199,12 @@ class OpeningBatch(unittest.TestCase):
         self.assertEqual(self.state["movements"][0].unit_cost, Decimal("10.00"))
         for name in ("Product", "Stock Opening", "Stock Movement", "Stock Balance", "Warehouse"):
             self.assertTrue(any("tabERP " + name in query and "for update" in query for query in self.queries), name)
+
+    def test_a_long_sheet_looks_up_its_history_at_once(self):
+        self.products.extend(Row(self.products[0], name=f"L{i}", code=f"L-{i}") for i in range(60))
+        self.preview(rows=[{"product": f"L{i}", "qty": "1", "unit_cost": "1"} for i in range(60)])
+        self.assertLessEqual(len(self.queries), 5)   # 物料一次，期初 / 结存 / 流水各一次；原来每行三次
+        self.assertEqual(self.submit(rows=[{"product": f"L{i}", "qty": "1", "unit_cost": "1"} for i in range(60)])["created"], 60)
 
     def test_exact_replay_after_sale_keeps_existing_balance_and_note(self):
         review = self.preview()
