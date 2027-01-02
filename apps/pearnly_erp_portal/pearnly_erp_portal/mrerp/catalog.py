@@ -258,7 +258,7 @@ def pick(company, day, wanted=None) -> dict:
         if not wanted:
             return {"book": None, "reason": conversation.LEDGER_NEEDED, "options": [], "subject": ""}
         book = next((item for item in every if item["key"] == wanted), None)
-        return {"book": book, "reason": "" if book else express_contracts.NO_BOOK, "options": [], "subject": "", **({} if book else {"away": wanted})}
+        return {"book": book, "reason": "" if book else express_contracts.NO_BOOK, "options": [], "subject": "", **({} if book or wanted == conversation.NO_LEDGER else {"away": wanted})}
     found = _for_day(every, day)
     if not found:
         return {"book": None, "reason": express_contracts.NO_BOOK, "options": [], "subject": "",
