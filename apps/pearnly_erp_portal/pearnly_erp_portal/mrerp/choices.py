@@ -96,6 +96,31 @@ def request_read(company, *, manual):
     return {"company": company, "requested_at": str(now_datetime())}
 
 
+def read_soon(connection, account_set) -> None:
+    """这本账套还没读到过（收款方式、出卡前的题都要它）：排一次读取（同管理员「读取」那件，同一连接同一账套只排一件；后台读不算人点的，
+    账号带被踢标记时不登录）。直接入队、不挂在提交之后：判定只看不写，这一步会回滚。"""
+    from pearnly_core.transaction import queue
+
+    if connection and account_set:
+        queue.enqueue_once("pearnly_erp_portal.mrerp.choices.run_read", queue="short",
+                           job_id=f"erp-mrerp-menus::{connection}::{account_set}", timeout=JOB_TIMEOUT_SECONDS,
+                           connection=connection, account_set=account_set, manual=False)
+
+
+def unread(row, book=None) -> bool:
+    """这张单要写进的那本还没读到过导入菜单与主档（`needs.unread`）：排一次读取，回 True，由调用方等读完再出题。"""
+    from pearnly_core.mrerp import needs
+
+    menus, defaults = views(row, book)
+    if not needs.unread({**menus, "defaults": defaults}, now_datetime()):
+        return False
+    connection, account = place(row, book)
+    if not (connection and account):
+        return False
+    read_soon(connection, account)
+    return True
+
+
 def read_topic(connection, account_set) -> str:
     """这份账套导入页菜单与主档读取那件的主题（LINE 等「正在读取 MR.ERP」时叫醒，`pearnly_core.line_ui.receipt`）。"""
     return f"erp:mrerp-masters:{connection}:{account_set}"
@@ -110,14 +135,21 @@ def run_read(connection, account_set, manual=False):
     lease = connections.lease(connection)
     frappe.db.commit()
     if not lease:
+        observe(connection, account_set, None, None, error="ERR_NO_CREDS")  # 等着这次读取出题的（:func:`unread`）不再等
+        frappe.db.commit()
+        _wake(connection, account_set)
         return
     # 后台任务自己不算人点的：只有排任务的入口说了是才算（旧任务没带这个参数照不算）
     pages, fields, error, master_error = menu_read.read(lease, account_set, manual=bool(manual))
     observe(connection, account_set, pages, fields, error=error, master_error=master_error)
     frappe.db.commit()
+    _wake(connection, account_set)
+
+
+def _wake(connection, account_set):
     from pearnly_core.line_ui import receipt as line_receipt
 
-    line_receipt.wake_topic(read_topic(connection, account_set))  # LINE 上在等收款方式（用户 11-22）
+    line_receipt.wake_topic(read_topic(connection, account_set))  # LINE 上在等收款方式（用户 11-22）、等着出题（D-301）
 
 
 def observe(connection, account_set, pages, fields, error=None, master_error=None):
@@ -167,5 +199,5 @@ def choose(company, kind, subject, value, book=None):
     return picked
 
 
-__all__ = ["DEFAULT", "MENU", "observed", "chosen", "choose", "company_row", "menu_options_of", "observe", "place", "request_read",
+__all__ = ["DEFAULT", "MENU", "observed", "chosen", "choose", "company_row", "menu_options_of", "observe", "place", "read_soon", "request_read",
            "run_read", "views"]

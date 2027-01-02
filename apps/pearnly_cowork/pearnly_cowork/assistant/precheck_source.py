@@ -181,7 +181,12 @@ def document(history, posting_kind=None, hint=None, conversation=False, group=No
                 # 代录对话不问：代录是 CC 桌面版在 MR.ERP 网页里录，不走导入菜单
                 from pearnly_cowork.assistant.guided import push_setup
 
-                items.extend(push_setup.items(doc.push_connection, doc.push_account_set, fields.get("direction") or None)["items"])
+                setup = push_setup.items(doc.push_connection, doc.push_account_set, fields.get("direction") or None)
+                if setup.get("reading"):
+                    # 这份账套的导入菜单与主档还没读到过：读完再问（D-301），不当没有要选的
+                    return {**base, "state": card.WAITING, "reason": str(_("intake.mrerpMenu.reading")), "wait": card.WAIT_READING,
+                            "legacy": legacy}
+                items.extend(setup["items"])
                 # 抵不抵、没读到客户、定不出的付款（12-23），与随单新建的物料用哪个单位（12-23）：与推送同一判据
                 view = service.mrerp_choices_view(doc, loaded, doc.push_account_set)
                 if view.get("direction") == "" or (group and "direction" in view):

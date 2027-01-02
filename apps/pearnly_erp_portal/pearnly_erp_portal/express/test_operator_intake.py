@@ -593,16 +593,22 @@ class Precheck(Base):
         self.rows["LI-7"] = SimpleNamespace(**vars(row), line_choices=None, result=json.dumps({"doc_date": "2026-11-18"}))
         frappe.db.get_value.side_effect = lambda doctype, name, fields=None, **kw: (
             json.dumps({"doc_date": "2026-11-18"}) if (doctype, fields) == (intake.DOCTYPE, "result") else None)
-        picks, bodies = [], []
+        picks, bodies, reading = [], [], {}
         unit = {"kind": "unit", "subject": "sales|x|mug", "label": "Mug", "value": "", "source": "", "options": [{"code": "BOX", "name": ""}]}
         book = {"book": {"key": "B1"}, "reason": "", "options": [], "subject": ""}
         with patch.object(operator, "intake_own_view", return_value=own), \
                 patch("pearnly_erp_portal.mrerp.push.picked_for", side_effect=lambda company, day: picks.append(day) or book), \
                 patch.object(operator, "intake_mrerp_body", side_effect=lambda company, doc: (bodies.append(doc.name), "receipt")), \
                 patch.object(precheck, "assumed", return_value=[]), \
+                patch.object(precheck, "mrerp_reading", side_effect=lambda company, picked: dict(reading)), \
                 patch.object(frappe, "get_doc", side_effect=lambda doctype, name: self.rows[name]), \
                 patch.object(precheck, "mrerp_needed", side_effect=lambda company, doctype, picked, body, kind: [menu, unit]
                              if (doctype, picked, kind) == (precheck.push.SALES, book, "receipt") else None):
+            reading.update(state="waiting", reason="collection.mrerp_reading", wait="reading")  # 还没读到过：先读，不出题（D-301）
+            unread = operator.intake_mrerp_view("CO-1", "I:LI-7", row)
+            self.assertEqual((unread["state"], "items" in unread, picks, bodies), ("waiting", False, ["2026-11-18"], []))
+            reading.clear()
+            picks.clear()
             view = operator.intake_mrerp_view("CO-1", "I:LI-7", row)
             self.assertEqual(view["target"]["account_set"], "B1")   # 同已存单据：带上写进哪本（12-30）
             # 12-23：哪件 ERP 物料还没答时不问单位；卡上点了「新建」（还没交的暂答）当场出单位题，物料题标成源题

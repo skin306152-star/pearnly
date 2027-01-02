@@ -83,8 +83,10 @@ def _park(payload, ticket, facts, messages) -> bool:
     to = state.get("to") or ""
     if ticket.get("read_once") or not to:
         return False
+    from pearnly_cowork.connections import mrerp_warm
+
     connection = _connection(ticket["name"])
-    if not connection or not line_receipt.watch(_read_key(ticket["name"]), to, topics=[f"cowork:refresh:{connection}"],
+    if not connection or not line_receipt.watch(_read_key(ticket["name"]), to, topics=[f"cowork:refresh:{connection}", mrerp_warm.read_topic(connection)],
                                                  resume="pearnly_cowork.line.ask.read_done",
                                                  args={"line_user_id": to, "name": ticket["name"]}):
         return False

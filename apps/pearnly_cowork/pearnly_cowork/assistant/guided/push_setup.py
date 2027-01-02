@@ -15,6 +15,8 @@
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 import frappe
 from frappe import _
 
@@ -32,7 +34,8 @@ def _shown(code, name) -> str:
 
 
 def items(connection, account_set_key, direction) -> dict:
-    """这份 MR.ERP 账套此刻还要人选的设置题：``{"known": 读到过没有, "items": [卡片项]}``；不是 MR.ERP 账套的不问。"""
+    """这份 MR.ERP 账套此刻还要人选的设置题：``{"known": 读到过没有, "items": [卡片项]}``；不是 MR.ERP 账套的不问。从没读到过的先排一次读取、
+    另带 ``reading``（`needs.unread`，D-301）：调用方等读完再问，不当没有要选的。"""
     from pearnly_core.mrerp import needs
     from pearnly_cowork.connections import service as connections
 
@@ -46,7 +49,12 @@ def items(connection, account_set_key, direction) -> dict:
     out += [_item(DEFAULT, field, _(f"intake.mrerpDefault.{field}"),
                   [{"code": option["code"], "name": _shown(option["code"], option.get("name"))}
                    for option in view["defaults"]["fields"][field]["options"]]) for field in found["defaults"]]
-    return {"known": bool(found["known"]), "items": out}
+    reading = needs.unread(view, datetime.now(timezone.utc).replace(tzinfo=None))  # 存回时记的是 UTC（`connections.service._now`）
+    if reading:
+        from pearnly_cowork.connections import mrerp_warm
+
+        mrerp_warm.read_soon(connection, account_set_key, frappe.session.user)
+    return {"known": bool(found["known"]), "items": out, **({"reading": True} if reading else {})}
 
 
 def remember(connection, account_set_key, direction, answers) -> int:

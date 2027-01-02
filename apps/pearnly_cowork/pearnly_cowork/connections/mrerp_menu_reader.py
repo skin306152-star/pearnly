@@ -15,7 +15,7 @@ import logging
 import frappe
 from frappe.utils.password import get_decrypted_password
 from . import access, model, service, state
-from .mrerp_warm import JOB_TIMEOUT_SECONDS  # 一份定义：人点的读取与用时再核同一时限
+from .mrerp_warm import JOB_TIMEOUT_SECONDS, read_topic  # 一份定义：人点的读取与用时再核同一时限
 # 读取本身（纯网络）在共用层（2026-11-03 搬去，ERP 接 MR.ERP 同用一份）；本模块对外名 `read` 照旧。
 from pearnly_core.mrerp.menu_read import read  # noqa: F401
 
@@ -63,3 +63,6 @@ def run(connection, account_set_key, actor, manual=False, warm=False):
     if not (warm and master_error):  # 用时再核主档那页没读成：不把好的主档默认值记成出错（同上）
         service.observe_mrerp_masters(connection, account_set_key, fields, error=error or master_error)
     frappe.db.commit()
+    from pearnly_core.line_ui import receipt as line_receipt
+
+    line_receipt.wake_topic(read_topic(connection))  # LINE 上在等着出题（D-301）

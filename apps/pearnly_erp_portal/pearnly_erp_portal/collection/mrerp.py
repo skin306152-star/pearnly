@@ -121,22 +121,13 @@ def _views(company, book):
     return row, choices.views(row, book)
 
 
-def _queue_masters(book):
-    """这份账套的主档还没读到：排一次读取（同管理员「读取」那件，同一连接同一账套只排一件；后台读不算人点的）。"""
-    from pearnly_erp_portal.mrerp import choices
-
-    if book.get("connection") and book.get("key"):
-        frappe.enqueue("pearnly_erp_portal.mrerp.choices.run_read", queue="short",
-                       job_id=f"erp-mrerp-menus::{book['connection']}::{book['key']}", deduplicate=True,
-                       enqueue_after_commit=True, timeout=choices.JOB_TIMEOUT_SECONDS,
-                       connection=book["connection"], account_set=book["key"], manual=False)
-
-
 def catalog(company, book) -> dict:
     """这份账套给收款员的收款方式，形状同 `contracts.catalog`（``{cash, transfers, discount, excluded}``），每种转账 / 折扣的
     ``prefix`` 与 ``code`` 都是 MR.ERP 科目代码。收款导入菜单要人选（读到过、不止一个已关联）抛 :data:`MENU_NEEDED`；主档没读到
     排一次读取、抛 :data:`READING`。"""
     from pearnly_core.mrerp import masters as master_rules
+
+    from pearnly_erp_portal.mrerp import choices
 
     _row, (menu_view, master_view) = _views(company, book)
     receipt = ((menu_view or {}).get("kinds") or {}).get(SUBJECT) or {}
@@ -144,7 +135,7 @@ def catalog(company, book) -> dict:
         raise contracts.CollectionError(MENU_NEEDED, {"options": [
             {"code": str(o["idmenu"]), "name": o.get("label") or ""} for o in receipt.get("options") or ()]})
     if not (master_view or {}).get("known"):
-        _queue_masters(book)
+        choices.read_soon(book.get("connection"), book.get("key"))
         raise contracts.CollectionError(READING)
     fields = master_view.get("fields") or {}
     bank = fields.get("bank_account") or {}
