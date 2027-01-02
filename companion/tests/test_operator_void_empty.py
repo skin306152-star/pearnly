@@ -144,13 +144,14 @@ def test_when_it_cannot_be_reached_safely_it_stays_and_is_named(tmp_path, monkey
         assert ("lock", "ยกเลิกการทำงาน") in rig.sim.pressed
 
 
+@pytest.mark.parametrize("more", [{}, {"lock_reads_late": True}, {"lock_reads_late": True, "lock_busy": 3}], ids=["read in time", "read too late", "no answer to the first clicks"])
 @pytest.mark.parametrize("late", [1, 4, 12])
-def test_a_confirm_box_that_comes_after_the_lock_box_was_cancelled_is_cancelled_too(tmp_path, monkeypatch, late):
+def test_a_confirm_box_that_comes_after_the_lock_box_was_cancelled_is_cancelled_too(tmp_path, monkeypatch, late, more):
     """D-294（12-31 真机 I4）：别的电脑开着这张空单，等满后点掉锁框，Express 过一会儿又弹作废确认框。原来当成有人在编辑，留着框不退，
     之后再点【作废】一直原样退回。现在这个框照点「ยกเลิก」收掉，不动账；别人放开后再点一次就作废、接着录。"""
     rig = Rig(tmp_path, monkeypatch, kind="IV")
     host, _stopped = rig.left_empty()
-    rig.sim.inject.update(lock_on_void=10_000, asks_after_lock_cancel=late)
+    rig.sim.inject.update(lock_on_void=10_000, asks_after_lock_cancel=late, **more)
     out = host.handle("t3", rig.job(void_empty="IV0000001"), rig.st)
     assert (out["status"], out["reason"], out["meta"]["voided"]) == ("human", "partial_saved", []) and "held" not in out["meta"]
     assert rig.sim.dialogs == [] and ("void", "ยกเลิก") in rig.sim.pressed and ("void", "ตกลง") not in rig.sim.pressed

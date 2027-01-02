@@ -709,6 +709,7 @@ class FakeExpress:
         elif cmd == VOID and self.inject.get("lock_on_void"):
             self.lock_left, self.after_lock = int(self.inject.pop("lock_on_void")), lambda: self._command(VOID)   # 别人正在改这张（12-24 真机）：锁框一直重试，到不了确认框
             self.dialog("lock", "", "ไฟล์ APTRN กำลังพยายามล็อค... เรคคอร์ด 124 ข้อมูลมีผู้อื่นใช้งานอยู่", buttons=("ยกเลิกการทำงาน",))
+            self.reads_late = bool(self.inject.pop("lock_reads_late", False))   # 01-02 真机（D-310）：锁框弹着时读窗口超时，这一批的回复带 hung
         elif cmd == VOID and self.inject.get("slow_void"):
             self.asks_late = int(self.inject.pop("slow_void"))   # Express 慢：确认框过一会儿才弹（实测 6–35 秒）
         elif cmd == VOID and not self.editing and self.form and self.head.get(self.docnum_label(), "")[2:].isdigit():
@@ -858,6 +859,9 @@ class FakeExpress:
                 raise Hung("express not responding, screenshot skipped")
         if op == "front_form":
             return {"hwnd": self.do({"do": "editing_forms", "cmd": 0})["front"]}
+        if op == "dialog_button" and self.dialogs and self.dialogs[-1]["name"] == "lock" and self.inject.get("lock_busy", 0) > 0:
+            self.inject["lock_busy"] -= 1   # 重试锁的那一会儿 Express 不应答：这一下没点成（01-02 真机，无响应时有时无）
+            raise Hung("express not responding")
         if op in ("ours", "dialog_button"):
             self.ours()
             if op == "ours":
@@ -1049,7 +1053,8 @@ class FakeExpress:
         if windows:
             out["windows"] = self.windows()
             out["fg"] = {"title": self.title(), "exe": "ExpressI.exe"}
-        if self.hung():
+        if self.hung() or getattr(self, "reads_late", False):
+            self.reads_late = False
             out["hung"] = True
         return out
 

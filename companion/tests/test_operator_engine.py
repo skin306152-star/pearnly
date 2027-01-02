@@ -1084,7 +1084,8 @@ def test_the_book_is_confirmed_after_the_form_opens_and_before_anything_is_typed
 VOIDED_ON_LEAVING = Draft("V-1", "RR", "2026-10-20", "P001", [Line("501780", "1", "10.00"), Line("NOPE", "1", "1.00")], ref_no="INV-310")
 
 
-@pytest.mark.parametrize("inject", [{"slow_void": 3}, {"slow_void": 30}, {"lock_on_void": 5}], ids=["a little late", "half a minute late", "a lock that is let go"])
+@pytest.mark.parametrize("inject", [{"slow_void": 3}, {"slow_void": 30}, {"lock_on_void": 5}, {"lock_on_void": 5, "lock_reads_late": True}],
+                         ids=["a little late", "half a minute late", "a lock that is let go", "a lock that is let go, read too late"])
 def test_the_void_when_leaving_a_document_waits_for_the_confirm_box(inject):
     """D-310：放弃时有明细的单已经存了，要作废掉。原来发了作废命令只等 1 秒：框晚弹、先弹锁框的，没点到就往下走，单还有效、框留在 Express 上。"""
     recs, sim, _, _ = run_docs([VOIDED_ON_LEAVING], with_ai=False, inject=dict(inject))
@@ -1093,7 +1094,9 @@ def test_the_void_when_leaving_a_document_waits_for_the_confirm_box(inject):
     assert sim.dialogs == [] and [r["DOCSTAT"] for r in sim.book["APTRN"]] == ["C"] and not rec.get("held")
 
 
-@pytest.mark.parametrize("more", [{}, {"asks_after_lock_cancel": 4}], ids=["lock only", "asks after the lock box"])
+@pytest.mark.parametrize("more", [{}, {"asks_after_lock_cancel": 4}, {"lock_reads_late": True}, {"lock_reads_late": True, "asks_after_lock_cancel": 4},
+                                  {"lock_reads_late": True, "lock_busy": 3}],
+                         ids=["lock only", "asks after the lock box", "read too late", "read too late, asks after the lock box", "no answer to the first clicks"])
 def test_a_void_that_cannot_get_the_lock_leaves_the_document_named_and_no_box(more):
     recs, sim, _, _ = run_docs([VOIDED_ON_LEAVING], with_ai=False, inject={"lock_on_void": 10_000, **more})
     rec = recs[0]
