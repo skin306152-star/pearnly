@@ -587,6 +587,9 @@ class FakeExpress:
             self.head = {self.docnum_label(): f"{self.form}{last:07d}"} if last else {}
         elif d["name"] == "void" and button == "ตกลง":
             self._void()
+        elif d["name"] == "lock" and self.inject.get("asks_after_lock_cancel"):
+            # 12-31 真机 I4（销售单，等的是 ARMAS）：点掉锁框后作废没有停，过一会儿又弹出确认框；这期间「保存」亮着
+            self.asks_late, self.lock_left, self.after_lock = int(self.inject.pop("asks_after_lock_cancel")), 0, None
         elif d["name"] == "4653":
             self._save()
         elif d["name"] == "choice":
@@ -823,6 +826,11 @@ class FakeExpress:
                 self.save_delay -= 1
                 if not self.save_delay:
                     self._save()
+            if getattr(self, "asks_late", 0) > 0:
+                self.asks_late -= 1
+                if not self.asks_late:
+                    self.dialog("void", "ExpressI", "กรุณาเลือกตกลง เพื่อยืนยันให้ยกเลิกเอกสาร", buttons=("ตกลง", "ยกเลิก"))
+                    self.dialogs[-1]["late"] = True
             if getattr(self, "lock_left", 0) > 0:
                 self.lock_left -= 1
                 if not self.lock_left:  # 另一台存完：锁框自己消失，这边接着存（或接着处理挂起的那一下回车）
@@ -954,6 +962,7 @@ class FakeExpress:
             return {"cmd": a["cmd"]}
         if op == "toolbar":
             editing = self.under[-1]["editing"] if self.form is None and self.under else self.editing and not self.covered
+            editing = editing or bool(getattr(self, "asks_late", 0)) or any(d["name"] == "void" and d.get("late") for d in self.dialogs)
             on = {NEW, CANCEL} | ({SAVE} if editing else {VOID})
             return {"buttons": [{"cmd": int(c), "enabled": int(c) in on} for c in a.get("cmds", [])]}
         if op == "fields":

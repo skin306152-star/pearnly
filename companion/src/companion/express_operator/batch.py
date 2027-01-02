@@ -756,7 +756,7 @@ class Runner:
         return result
 
     def still_held(self) -> bool:
-        """Express 还留着等人答框吗（只读，不点）。认不出的框还开着 → 真（不读账套：框没答完，单不会存完）。框没了 / Express 没了
+        """Express 还留着等人答框吗（只读；只有 CC 自己弹的作废确认框会点「取消」收掉）。认不出的框还开着 → 真（不读账套：框没答完，单不会存完）。框没了 / Express 没了
         → 读一次账套：那张存完了记已写入（带原单号，等补报）；没存完放手，那张仍等人（再交来先读账套），不补报。"""
         s = self.state
         if not s.held:
@@ -766,6 +766,8 @@ class Runner:
             if self.answer(*pending).get("state") == "pressed":
                 return bool(self.state.held)  # 点上了：还留着就下一次检查再看存完没有（录入中途的框点完已按放弃收拾、放手）
         d = s.doc(s.held)
+        if hasattr(self.engine, "drop_void_box") and self.engine.drop_void_box():   # 留着的是 CC 自己弹的作废确认框：自己收掉（D-294）
+            log.info("operator held check · batch=%s · doc=%s · own void box cancelled", s.id, s.held)
         opened = self.engine.open_unknown() if hasattr(self.engine, "open_unknown") else None
         if opened and d is not None and d.status == K.WAITING:
             # 诊断（11-19 测试机2：Express 被强关后这本账套一直判占着，直到 CC 重启）：记下判占着时看到的是什么

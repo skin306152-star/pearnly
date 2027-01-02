@@ -144,6 +144,68 @@ def test_when_it_cannot_be_reached_safely_it_stays_and_is_named(tmp_path, monkey
         assert ("lock", "ยกเลิกการทำงาน") in rig.sim.pressed
 
 
+@pytest.mark.parametrize("late", [1, 4, 12])
+def test_a_confirm_box_that_comes_after_the_lock_box_was_cancelled_is_cancelled_too(tmp_path, monkeypatch, late):
+    """D-294（12-31 真机 I4）：别的电脑开着这张空单，等满后点掉锁框，Express 过一会儿又弹作废确认框。原来当成有人在编辑，留着框不退，
+    之后再点【作废】一直原样退回。现在这个框照点「ยกเลิก」收掉，不动账；别人放开后再点一次就作废、接着录。"""
+    rig = Rig(tmp_path, monkeypatch, kind="IV")
+    host, _stopped = rig.left_empty()
+    rig.sim.inject.update(lock_on_void=10_000, asks_after_lock_cancel=late)
+    out = host.handle("t3", rig.job(void_empty="IV0000001"), rig.st)
+    assert (out["status"], out["reason"], out["meta"]["voided"]) == ("human", "partial_saved", []) and "held" not in out["meta"]
+    assert rig.sim.dialogs == [] and ("void", "ยกเลิก") in rig.sim.pressed and ("void", "ตกลง") not in rig.sim.pressed
+    assert [row["DOCSTAT"] for row in rig.sim.book["ARTRN"]] == ["N"] and not host.runners["b1"].state.held
+    done = host.handle("t4", rig.job(void_empty="IV0000001"), rig.st)
+    assert (done["status"], done["docnum"], done["meta"]["voided"]) == ("saved", "IV0000002", ["IV0000001"])
+
+
+def _left_box(tmp_path, monkeypatch):
+    """确认框来得比收尾等的还晚：照旧留着交人。"""
+    rig = Rig(tmp_path, monkeypatch, kind="IV")
+    host, _stopped = rig.left_empty()
+    rig.sim.inject.update(lock_on_void=10_000, asks_after_lock_cancel=5_000)
+    out = host.handle("t3", rig.job(void_empty="IV0000001"), rig.st)
+    runner = host.runners["b1"]
+    assert out["meta"]["held"] and runner.state.held and rig.sim.dialogs == []
+    rig.sim.asks_late = 0
+    return rig, host, runner
+
+
+def test_its_own_confirm_box_left_behind_is_cancelled_at_the_next_look(tmp_path, monkeypatch):
+    """D-294：收尾以后才弹出来的作废确认框，下一次看（人再点【作废】、或空闲检查）自己收掉，接着照常作废、录入。"""
+    rig, host, runner = _left_box(tmp_path, monkeypatch)
+    rig.sim.dialog("void", "ExpressI", "กรุณาเลือกตกลง เพื่อยืนยันให้ยกเลิกเอกสาร", buttons=("ตกลง", "ยกเลิก"))
+    done = host.handle("t4", rig.job(void_empty="IV0000001"), rig.st)
+    assert (done["status"], done["docnum"], done["meta"]["voided"]) == ("saved", "IV0000002", ["IV0000001"]), done
+    assert ("void", "ยกเลิก") in rig.sim.pressed
+
+
+@pytest.mark.parametrize("busy", ["a person", "not responding"])
+def test_clearing_its_own_box_never_waits(tmp_path, monkeypatch, busy):
+    """空闲检查在取任务的线程里跑：有人在用也不等他停手，Express 无响应就不碰、也不等它恢复。"""
+    rig, _host, runner = _left_box(tmp_path, monkeypatch)
+    rig.sim.dialog("void", "ExpressI", "กรุณาเลือกตกลง เพื่อยืนยันให้ยกเลิกเอกสาร", buttons=("ตกลง", "ยกเลิก"))
+    monkeypatch.setattr(runner.engine, "presence", lambda: pytest.fail("waited for the person"))
+    monkeypatch.setattr(runner.engine, "_wait_blocked", lambda *_a, **_k: pytest.fail("waited for Express"))
+    if busy == "a person":
+        assert not runner.still_held() and rig.sim.dialogs == [] and rig.sim.pressed[-1] == ("void", "ยกเลิก")
+    else:
+        monkeypatch.setattr(runner.engine, "_probe", lambda: True)
+        assert runner.still_held() and len(rig.sim.dialogs) == 1
+
+
+@pytest.mark.parametrize("whose", ["another box", "another document"])
+def test_a_box_that_is_not_its_own_is_left_to_the_person(tmp_path, monkeypatch, whose):
+    rig, host, runner = _left_box(tmp_path, monkeypatch)
+    pressed = list(rig.sim.pressed)
+    if whose == "another box":
+        rig.sim.dialog("x", "ExpressI", "ข้อความอื่น", buttons=("ตกลง", "ยกเลิก"))
+    else:   # 人翻到了别的单、自己点了作废
+        rig.sim.head[rig.sim.docnum_label()] = "IV0000777"
+        rig.sim.dialog("void", "ExpressI", "กรุณาเลือกตกลง เพื่อยืนยันให้ยกเลิกเอกสาร", buttons=("ตกลง", "ยกเลิก"))
+    assert runner.still_held() and rig.sim.pressed == pressed and len(rig.sim.dialogs) == 1
+
+
 def _on_void(rig, change, *, lock=0):
     """作废命令发出去以后（等锁的那段时间里）另一台电脑动了这张单。"""
     real = rig.sim._command

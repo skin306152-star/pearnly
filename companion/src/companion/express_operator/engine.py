@@ -250,6 +250,7 @@ class Engine:
         self.evidence = evidence  # (doc_id, png_b64) → 存档截图（只存本机）
         self.log, self.sleep = log, sleep
         self.may_void = may_void  # 批次给的第二道闸：这个单号是不是本批次开录后新建、又不是本批次已存好的单
+        self._asked_void = ""   # 对这个单号发过作废命令、还没收干净（:meth:`drop_void_box`）
         self.form_open: Optional[str] = None
         self.baseline: set = set()
         self.windows: List[Dict] = []
@@ -2453,6 +2454,7 @@ class Engine:
                 raise Unexpected(f"the screen shows {self.docnum_text().strip()[:20]!r}")
             if not still_empty():
                 raise Unexpected("no longer an empty document")
+            self._asked_void = docnum
             self.command("void")
             waiting = True
 
@@ -2470,6 +2472,7 @@ class Engine:
             self._voids_checked(since)
             if docnum not in self.rec["voided"]:
                 raise Unexpected("the document is not cancelled in the account set")
+            self._asked_void = ""
             self._event("void_empty", ok=True, docnum=docnum)
             return "done", ""
         except Crash:
@@ -2480,6 +2483,8 @@ class Engine:
             clean = self._leave_find()
             clean = self.form_lost or not self._persons_document() and clean and not waiting
             self.rec["held"] = not clean   # 停止时没有回值，批次从这里知道 Express 要留给人
+            if clean:
+                self._asked_void = ""
             if isinstance(error, Stopped):
                 raise
             return ("kept" if clean else "held"), problem
@@ -2511,16 +2516,27 @@ class Engine:
         if self.form_lost:   # 单据窗口被人关了：框也不是自己的
             return True
         settling, self._settling = self._settling, True
+        seen: set = set()
+        late = 0.0   # 点掉过锁框：到这一刻之前再弹出来的作废确认框 / 锁框也是自己那条命令的
         try:
             for _ in range(6):
                 self.act([{"do": "wait", "ms": 300}])
                 boxes = self._dialogs()
+                while not boxes and self.clock() < late and self._persons_document():
+                    # 点掉锁框后作废没有停（12-31 真机，等的是客户主档的锁，D-294）：「保存」还亮着、确认框过一会儿才弹
+                    self.act([{"do": "wait", "ms": SLOW_STEP_MS}])
+                    boxes = self._dialogs()
                 if not boxes:
                     return True
                 asking = VOID_CONFIRM in " ".join(boxes[-1].get("texts", []))
+                seen = seen or {w["hwnd"] for w in boxes}
+                if late and not asking and not self._lock_box(boxes[-1]) and boxes[-1]["hwnd"] not in seen:
+                    return False   # 等的这会儿弹的是别的框：可能是人的，不点
+                locked = self._lock_box(boxes[-1])
                 for button in ("ยกเลิกการทำงาน", "ยกเลิก") + (() if asking else ("ตกลง",)):
                     try:   # 框里的话也会带「ยกเลิก」两个字，不凭字判有没有这个钮：点不到就试下一个
                         self.act([{"do": "dialog_button", "text": button}, {"do": "wait", "ms": 600}])
+                        late = late or (self.clock() + ANSWER_S if locked else 0.0)
                         break
                     except Unexpected as refused:
                         if not str(refused).startswith("refused"):
@@ -2534,6 +2550,27 @@ class Engine:
         finally:
             self._settling = settling
         return False
+
+    def drop_void_box(self) -> bool:
+        """上次作废没做成、留在 Express 上的是自己弹的作废确认框：点「ยกเลิก」收掉（不动账），回收掉了没有。收尾等满以后才弹出来的走这里
+        （批次的 ``still_held``，D-294）：不收的话一直判「有框挡着」，人再点【作废】也进不来。别的框、画面已经不是那张的，不点。
+        空闲检查也跑它，所以不等：Express 无响应就不动、有人在用也不等他停手（发消息点那个钮，不动鼠标键盘），只点一下，没收掉下次再看。"""
+        asked = self._asked_void
+        if not asked or self.form is None:
+            return False
+        try:
+            if self._probe():
+                return False
+            self.act([{"do": "wait", "ms": 0}])
+            boxes = self._dialogs()
+            if not boxes or any(VOID_CONFIRM not in " ".join(w.get("texts", [])) for w in boxes) or self.docnum_text().strip() != asked:
+                return False
+            self.desk.act([{"do": "dialog_button", "text": "ยกเลิก"}, {"do": "wait", "ms": 900}], False)
+            self.act([{"do": "wait", "ms": 0}])
+            return not self._dialogs()
+        except Exception as error:  # noqa: BLE001 — 看不了、收不了：照旧留着等人
+            log.info("operator void box kept · %s", type(error).__name__)
+            return False
 
     def _voids_checked(self, before) -> Dict:
         """读回这张开录后的行；作废过的单号在账套里真成了作废（DOCSTAT C）才算，没成的从「已作废」里拿掉，照没作废的半截单报给人
@@ -2695,6 +2732,7 @@ class Engine:
         self._no_wait = self._keep_reason = False
         self._hands_off = self.waits_user = False
         self.held_form, self.form_lost = 0, False
+        self._asked_void = ""
         self.blocker = 0
         self._waited_total = 0.0
         self._shot_s = None
