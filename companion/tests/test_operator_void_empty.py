@@ -180,6 +180,19 @@ def test_its_own_confirm_box_left_behind_is_cancelled_at_the_next_look(tmp_path,
     assert ("void", "ยกเลิก") in rig.sim.pressed
 
 
+def test_a_document_that_could_not_be_voided_is_named_once_in_the_answer(tmp_path, monkeypatch):
+    """D-310：录到一半放弃、别人一直锁着没作废成：回执带单号，只带一遍。"""
+    rig = Rig(tmp_path, monkeypatch)
+    rig.before_run = None
+    rig.sim.inject["lock_on_void"] = 10_000
+    job = rig.job()
+    job["items"][-1]["code"] = "NOPE"
+    job["items"].insert(0, {**job["items"][0], "code": "501780"})
+    out = rig.host().handle("t1", job, rig.st)
+    assert out["status"] != "saved" and out["meta"]["placeholders"] == ["RR0000001"] and out["meta"]["voided"] == [], out
+    assert rig.sim.dialogs == [] and [row["DOCSTAT"] for row in rig.sim.book["APTRN"]] == ["N"]
+
+
 @pytest.mark.parametrize("busy", ["a person", "not responding"])
 def test_clearing_its_own_box_never_waits(tmp_path, monkeypatch, busy):
     """空闲检查在取任务的线程里跑：有人在用也不等他停手，Express 无响应就不碰、也不等它恢复。"""
