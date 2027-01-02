@@ -80,6 +80,8 @@ for at, company in enumerate(made):
         "file_hash": hashlib.sha256(f"{{tag}}{{at}}".encode()).hexdigest(), "received_at": frappe.utils.now(),
         "line_choices": json.dumps({{"payment_decided": True, "lines": [{{"item_type": "service", "decided": True}}]}}),
         "result": json.dumps(result, ensure_ascii=False)}}).insert(ignore_permissions=True).name)
+from pearnly_erp_portal.integrations import line_items
+line_items.remember_express_items(frappe.get_doc(intake.DOCTYPE, names[0]), [0])   # 晚上在 LINE 里答过这一行记费用（D-289）
 frappe.db.commit()
 setattr(frappe.local, line_out.USER, uid)
 said = []
@@ -157,7 +159,9 @@ frappe.set_user({USER!r})
 docs, tag = {params['docs']!r}, {params['tag']!r}
 listed = [item.name for item in frappe.get_all(push.PURCHASE, filters={{"name": ["in", docs]}}, fields=["name", "ledger_state", "ledger_reason"])
           if pending.contracts.needs_person(item.ledger_state, item.ledger_reason)]
-out = {{"needs_person": sorted(listed) == sorted(docs)}}
+company = {params['companies'][0]!r}
+told = lambda: {{row.book or "": row.value for row in frappe.get_all(choices.CHOICE, filters={{"company": company, "kind": "item"}}, fields=["book", "value"], limit_page_length=9)}}
+out = {{"needs_person": sorted(listed) == sorted(docs), "told": told(), "key_at_night": book_match.answer_book(company)}}
 # 早上：电脑把真账报上来，名单一变就重看一遍（`companies.announce`）
 frappe.set_user("Administrator")
 book({params['device']!r}, {params['real']!r}, "S:/ACC/" + tag + "0", {params['taxes'][0]!r}, "x")
@@ -167,11 +171,14 @@ push.rejudge_no_book()
 frappe.db.commit()
 push.poll()
 frappe.db.commit()
+out["key_back"] = book_match.answer_book(company)
 print(json.dumps({{**out, "morning": [state(name) for name in docs]}}, ensure_ascii=False, default=str))
 """)
     back, never = got["morning"]
     return [
         {"case": "等的时候算要人处理的（在「待处理」里看得见）", "saved": got, "ok": got["needs_person"]},
+        {"case": "晚上答的题记在选过的那本名下，早上它回来就认得，不再问（D-289）", "saved": [got.get("told"), got.get("key_at_night"), got.get("key_back")],
+         "ok": got.get("told") == {params["real"]: "__expense__"} and got.get("key_at_night") == [params["real"], False] and got.get("key_back") == [params["real"], True]},
         {"case": "早上真账回来：自动写进真账，副本一件都没有", "saved": back,
          "ok": (back["ledger_state"], back["ledger_book"]) == ("queued", params["real"]) and set(back["jobs"]) <= {params["real"]}
          and (back["jobs"] == [params["real"]] or back["ledger_reason"] in ("", "express.no_writer"))},
