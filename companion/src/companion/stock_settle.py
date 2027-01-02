@@ -237,6 +237,7 @@ def _tell(rec, code: Optional[str]) -> None:
 def _settle(rec) -> Optional[Settled]:
     from . import shared_write, stock_sale
 
+    seen = shared_write.row_count(rec.account_dir, CARD)   # 先数行再读：这之后别人新追加的，下面算的时候没看到
     view = View(rec.account_dir, rec)
     calendar = fiscal_period.load(rec.account_dir)
     if calendar is None or not {"MLOTNUM", "MREMBAL", "MREMVAL"} <= set(view.fields(CARD)):
@@ -279,6 +280,11 @@ def _settle(rec) -> Optional[Settled]:
             continue
         for act, *what in writes:
             act(*what)
+        if seen is not None and masters[code][0] > 0:
+            # Express 存单先追加库存卡、后改结存：正好停在中间时，结存还是原样，比对后改看不出来，这件货的成本就少算对方那一张（D-278）。
+            # 落盘持锁时再核一次：读过以后有没有别人给这件货新追加了库存卡，有就一个字节不写、重新算。持着主档那一行的锁，之后来的都排在我们后面。
+            # 没整件算的货不核：只按增量加数量，别人先存也加得对
+            rec.unique(CARD, "STKCOD", code, seen, after=False)
         results[code, None] = done
         out.codes.add(code)
     if not results:
