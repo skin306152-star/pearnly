@@ -192,7 +192,10 @@ def _asking(job, state, until):
 
     def more(done=None) -> bool:
         if done is not None and total:
-            sheet_import.save(job, done=int(done), total=total)
+            try:
+                sheet_import.save(job, done=int(done), total=total)
+            except Exception:  # noqa: BLE001 — 只作展示：缓存一时写不进不该让整包做不成，下一批再报
+                frappe.logger("pearnly.exports").warning("export progress not kept", exc_info=True)
         return time.monotonic() < until
 
     return more

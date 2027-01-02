@@ -514,6 +514,7 @@ frappe.provide("frappe.pearnly");
 			} catch (error) { globalThis.pearnlyCaught?.(error, "product");
 				// 查不到（过期 / 没权限）：框架已弹过原因，这里收尾。
 				if (error?.exc_type || error?.status === 403) return finish({ status: "failed", shown: true });
+				counted = false;  // 网页服务重启时框架对每次 502 都弹一条：退回原来的间隔，问通了再勤问
 			}
 			schedule();
 		}

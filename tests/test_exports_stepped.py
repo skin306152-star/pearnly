@@ -121,6 +121,11 @@ class Stepped(shared.Harness):
         self.session.user = shared.USER
         self.drain(job)
         self.assertEqual(service.status(job), {"job": job, "status": "done", "error": ""})
+        # 进度写不进缓存：照样做完
+        job = self.order()
+        with patch.object(stepped.sheet_import, "put", side_effect=OSError("cache")):
+            self.drain(job)
+        self.assertEqual(self.db.rows[job]["status"], "done")
 
     def test_a_step_that_reports_nothing_still_works(self):
         job = self.order()
