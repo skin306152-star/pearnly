@@ -285,8 +285,26 @@ class Results(unittest.TestCase):
         self.assertEqual(report.WAITING, report.cell(done, "api:a", "大"))
 
     def test_a_pass_needs_seconds_and_a_commit_and_a_skip_needs_a_reason(self):
-        done, wrong = self.read("api:a\t小\t通过\t\t读代码一致\tabc\t", "api:a\t中\t通过\t2\t\t\t", "api:a\t大\t没跑到\t\t\t\t", "api:a\t巨大\t通过\t1\t\tabc\t")
+        done, wrong = self.read("api:a\t小\t通过\t\t读代码一致\tabc\t", "api:a\t中\t通过\t2\t\t\t", "api:a\t大\t没跑到\t\t没有样本\t\t", "api:a\t巨大\t通过\t1\t\tabc\t")
         self.assertEqual(({}, 4), (done, len(wrong)))
+
+
+    def test_a_skip_says_who_runs_it_when_or_that_it_never_will(self):
+        done, wrong = self.read("api:a\t小\t没跑到\t\t没有样本；去处：第 8 类，perf，随文件夹录入\t\t", "api:a\t大\t没跑到\t\t不用跑：上限 10 MB，超出当场拒\t\t")
+        self.assertEqual((2, []), (len(done), wrong))
+
+
+class Written(unittest.TestCase):
+    def test_what_people_wrote_for_a_class_stays_after_the_tables_are_made_again(self):
+        config = scale.rules()
+        with tempfile.TemporaryDirectory() as folder:
+            out = pathlib.Path(folder)
+            (out / "补充-01.md").write_text("## 指到这一类的缺陷\n\n- D-1\n", encoding="utf-8")
+            for _turn in range(2):
+                report.write(out, [], config, "abc")
+            text = next(out.glob("待跑表-01-*.md")).read_text(encoding="utf-8")
+            self.assertEqual((1, True), (text.count("D-1"), text.endswith("- D-1\n")))
+            self.assertNotIn("D-1", next(out.glob("待跑表-02-*.md")).read_text(encoding="utf-8"))
 
 
 class Budget(unittest.TestCase):

@@ -6,7 +6,10 @@
 
 跑的人只往 `结果.tsv` 末尾加行，不改生成的表。一格一行，制表符分开：
 入口、档（小 / 中 / 大）、结果（通过 / 不通过 / 没跑到）、秒数、原因或说明、提交号、日期。
-同一格以最后一行为准。结果写「没跑到」必须写原因；「通过 / 不通过」必须有秒数——读代码得出的不许写通过。
+同一格以最后一行为准。「通过 / 不通过」必须有秒数——读代码得出的不许写通过。「没跑到」必须写原因，而且要有着落：还要跑的写
+``去处：`` 哪一类、哪个窗口、什么时候；照设计不会有这一格的（超过产品上限当场拒）写 ``不用跑：`` 为什么。
+
+生成的表每次整份重写。要手写进某一类表里的话（指到这一类的缺陷等），写在同目录 ``补充-<两位类号>.md``，每次出表接在表后面。
 """
 from __future__ import annotations
 
@@ -23,6 +26,7 @@ TIERS = ("小", "中", "大")
 RESULTS = "结果.tsv"
 HEADER = "入口\t档\t结果\t秒数\t原因或说明\t提交号\t日期\n"
 WAITING = "没跑到（待跑）"
+SETTLED = ("去处：", "不用跑：")
 HINTS = (("loop-query", "循环查库"), ("unbounded", "没上限取数"), ("parse", "解析表格"), ("job", "排后台"), ("export-shared", "走共用导出"),
          ("job-no-id", "任务没名字"), ("job-no-timeout", "任务没写时限"), ("upload", "收上传"))
 
@@ -39,8 +43,8 @@ def read_results(path: Path) -> tuple[dict, list[str]]:
         entry, tier, result, seconds, note, commit, day = cells[:7]
         if tier not in TIERS or result not in ("通过", "不通过", "没跑到"):
             wrong.append(f"{path.name} 第 {number} 行：档只有小 / 中 / 大，结果只有 通过 / 不通过 / 没跑到")
-        elif result == "没跑到" and not note:
-            wrong.append(f"{path.name} 第 {number} 行：没跑到要写原因")
+        elif result == "没跑到" and not any(mark in note for mark in SETTLED):
+            wrong.append(f"{path.name} 第 {number} 行：没跑到要写原因，并写「去处：」（哪一类、哪个窗口、什么时候）或「不用跑：」")
         elif result != "没跑到" and not (_number(seconds) and commit):
             wrong.append(f"{path.name} 第 {number} 行：{result} 要有秒数和提交号")
         else:
@@ -96,7 +100,7 @@ def table(klass: dict, members: list, done: dict, commit: str) -> str:
              f"- 建议第 {klass['order']} 个做：{klass['order_why']}。",
              f"- 预计机器时间约 {hours(klass, len(members)):.0f} 小时（估的：备数据 {klass['prepare_hours']} 小时，每个入口三档约 {klass['minutes']} 分钟，一条线跑）。",
              f"- 预算{'草案' if budget['state'] == 'draft' else ''}：{budget['case']}，{budget['size']:,} {klass['unit'].split(' /')[0]}不超过 {budget['seconds']} 秒。",
-             "- 「线索」是读代码得出的，只用来排先后（越可能慢的越靠前），不是结论。结果写进 `结果.tsv` 再重新生成，不手改本表。", "",
+             f"- 「线索」是读代码得出的，只用来排先后（越可能慢的越靠前），不是结论。结果写进 `结果.tsv`、手写的话写进 `补充-{klass['id']:02d}.md` 再重新生成，不手改本表。", "",
              "| # | 入口 | 产品 | 谁在用 | 是什么 | 线索 | 小 | 中 | 大 |", "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for number, entry in enumerate(sorted(members, key=weight), 1):
         place = entry.file + (f":{entry.line}" if entry.line else "")
@@ -138,8 +142,11 @@ def write(out: Path, found: list, config: dict, commit: str) -> tuple[int, list[
     (out / "总览.md").write_text(overview(found, config, done, commit), encoding="utf-8")
     for klass in config["class"]:
         short = klass["name"].split("（")[0].replace(" ", "")
-        (out / f"待跑表-{klass['id']:02d}-{short}.md").write_text(
-            table(klass, [e for e in found if e.klass == klass["id"]], done, commit), encoding="utf-8")
+        extra = out / f"补充-{klass['id']:02d}.md"
+        text = table(klass, [e for e in found if e.klass == klass["id"]], done, commit)
+        if extra.exists():
+            text += "\n" + extra.read_text(encoding="utf-8").strip() + "\n"
+        (out / f"待跑表-{klass['id']:02d}-{short}.md").write_text(text, encoding="utf-8")
     alone = ["# 单列：不属于十类的入口", "", "| 入口 | 为什么单列 | 是什么 |", "| --- | --- | --- |"]
     alone += [f"| `{e.id}` | {e.rule or '**没归类**'} | {escape(e.where)} |" for e in found if not e.klass]
     (out / "单列.md").write_text("\n".join(alone) + "\n", encoding="utf-8")
