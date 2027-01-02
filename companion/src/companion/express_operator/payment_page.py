@@ -38,7 +38,7 @@ def finish(engine) -> str:
                 raise
             engine._event("payment_page", ok=False, docnum=docnum, error=str(error)[:200])
             clean = _cancel(engine, docnum)
-            if last or not clean or engine._no_wait or isinstance(error, (Interrupted, Stopped)):   # 等满过的（锁框、无响应）不再试：引擎这一张里不会再等
+            if last or not clean or engine._no_wait or engine.form_lost or isinstance(error, (Interrupted, Stopped)):   # 等满过的（锁框、无响应）不再试：引擎这一张里不会再等
                 return _hand_over(engine, f"{type(error).__name__}: {error}", clean=clean)
             continue
         engine._event("payment_page", ok=True, docnum=docnum)
