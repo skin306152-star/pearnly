@@ -12,6 +12,9 @@ from urllib.parse import quote, urlencode
 
 UPLOAD_SECONDS = 15 * 60
 DOWNLOAD_SECONDS = 5 * 60
+# 小图（列表、网格的格子）最长 12 小时有效；到期时刻按固定时段对齐，同一时段里同一张图的地址不变，浏览器才不重复下载
+THUMB_SECONDS = 12 * 3600
+THUMB_STEP = 6 * 3600
 # 对象名与谷歌存储时一样：``<站点>/originals/<原件 id><扩展名>``；原件 id = 产品前缀（Cowork ``CWS-``、ERP ``ERO-``）
 # + 48 位十六进制，由产品按工作空间 / 公司 + 上传人 + 幂等键算出（ADR-024）。
 OBJECT = re.compile(r"(?P<site>[a-z0-9.-]+)/originals/(?P<source>(?:CWS|ERO)-[0-9a-f]{48})(?P<suffix>\.[a-z0-9]{2,5})")
@@ -65,10 +68,11 @@ def _link(base, path, name, query):
     return f"{base.rstrip('/')}/{path}/{quote(name, safe='/')}?{urlencode(query)}"
 
 
-def upload_url(base, key, name, byte_size, *, seconds=UPLOAD_SECONDS, now=None):
+def upload_url(base, key, name, byte_size, *, photo=False, seconds=UPLOAD_SECONDS, now=None):
+    """``photo``：库存卡、物料图片——那台快满时先停收它们、票据照收（`server.PHOTO_FULL`）。只是分类，不是凭据，不签进去。"""
     expires = int(now or time.time()) + seconds
     return _link(base, "o", name, {"e": expires, "n": int(byte_size),
-                                   "s": signature(key, "PUT", name, expires, int(byte_size))})
+                                   "s": signature(key, "PUT", name, expires, int(byte_size)), **({"c": "photo"} if photo else {})})
 
 
 def download_url(base, key, name, sha256, filename, *, seconds=DOWNLOAD_SECONDS, now=None):
@@ -83,5 +87,10 @@ def preview_url(base, key, name, sha256, kind, page, *, seconds=DOWNLOAD_SECONDS
                                    "s": signature(key, "PREVIEW", name, expires, sha256, kind, int(page))})
 
 
-__all__ = ["DOWNLOAD_SECONDS", "OBJECT", "SCHEME", "UPLOAD_SECONDS", "download_url", "object_name", "parse_url",
-           "preview_prefix", "preview_url", "signature", "upload_url", "url_of", "valid_object", "verify"]
+def thumb_url(base, key, name, sha256, *, now=None):
+    expires = (int(now or time.time()) // THUMB_STEP) * THUMB_STEP + THUMB_SECONDS
+    return _link(base, "t", name, {"e": expires, "h": sha256, "s": signature(key, "THUMB", name, expires, sha256)})
+
+
+__all__ = ["DOWNLOAD_SECONDS", "OBJECT", "SCHEME", "THUMB_SECONDS", "THUMB_STEP", "UPLOAD_SECONDS", "download_url", "object_name",
+           "parse_url", "preview_prefix", "preview_url", "signature", "thumb_url", "upload_url", "url_of", "valid_object", "verify"]

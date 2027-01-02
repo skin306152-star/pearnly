@@ -84,6 +84,91 @@ class Server(unittest.TestCase):
         url = edge_links.upload_url("http://x", KEY, name, len(content) if size is None else size)
         return self.request("PUT", url, content, {"Content-Type": "application/octet-stream"})
 
+    def disk(self, percent):
+        """存放处那块盘装作用了百分之几。"""
+        usage = types.SimpleNamespace(total=100, used=percent, free=100 - percent)
+        return patch.object(self.edge.shutil, "disk_usage", return_value=usage)
+
+    def test_a_small_picture_is_drawn_once_and_goes_with_the_original(self):
+        from PIL import Image
+        buffer = io.BytesIO()
+        Image.effect_noise((1024, 768), 60).convert("RGB").save(buffer, "JPEG", quality=80)
+        content = buffer.getvalue()
+        self.put(content)
+        sha = hashlib.sha256(content).hexdigest()
+        url = edge_links.thumb_url("http://x", KEY, NAME, sha)
+        status, picture, headers = self.request("GET", url)
+        self.assertEqual((status, headers["Content-Type"]), (200, "image/webp"))
+        self.assertEqual(max(Image.open(io.BytesIO(picture)).size), 480)
+        self.assertLess(len(picture), len(content) / 2)
+        age = int(headers["Cache-Control"].split("max-age=")[1].split(",")[0])
+        self.assertTrue(6 * 3600 - 60 <= age <= 12 * 3600, age)
+        folder = Path(self.dir, edge_links.preview_prefix(NAME))
+        self.assertEqual(len(list(folder.iterdir())), 1)
+        self.assertEqual(self.request("GET", url)[1], picture)
+        self.assertEqual(self.request("GET", url.replace("/t/", "/p/") + "&k=image&n=1")[0], 403)  # 小图的地址换不来大图
+        self.edge.delete({"objects": [NAME]})
+        self.assertFalse(folder.exists())
+        self.assertEqual(self.request("GET", url)[0], 404)
+
+    def test_a_small_picture_address_stays_the_same_for_hours(self):
+        start = 1_800_000_000 // edge_links.THUMB_STEP * edge_links.THUMB_STEP
+        sha = "f" * 64
+        first = edge_links.thumb_url("http://x", KEY, NAME, sha, now=start)
+        self.assertEqual(first, edge_links.thumb_url("http://x", KEY, NAME, sha, now=start + edge_links.THUMB_STEP - 1))
+        self.assertNotEqual(first, edge_links.thumb_url("http://x", KEY, NAME, sha, now=start + edge_links.THUMB_STEP))
+        query = dict(part.split("=", 1) for part in urlsplit(first).query.split("&"))
+        self.assertEqual(int(query["e"]) - start, edge_links.THUMB_SECONDS)
+        self.assertFalse(edge_links.verify(KEY, "THUMB", NAME, query["e"], query["s"], sha, now=start + 12 * 3600 + 1))
+
+    def test_a_document_has_no_small_picture(self):
+        name = NAME.replace(".jpg", ".pdf")
+        content = b"%PDF-1.4 nothing"
+        self.put(content, name=name)
+        url = edge_links.thumb_url("http://x", KEY, name, hashlib.sha256(content).hexdigest())
+        self.assertEqual(self.request("GET", url)[0], 422)
+
+    def test_a_filling_disk_stops_pictures_first_then_everything(self):
+        content = jpeg()
+        photo = edge_links.upload_url("http://x", KEY, NAME, len(content), photo=True)
+        body = {"object": NAME, "filename": "a.jpg", "data": base64.b64encode(content).decode()}
+        with self.disk(85):
+            self.assertEqual(self.request("PUT", photo, content)[:2], (507, b"storage_photo_full"))
+            self.assertEqual(self.edge.put({**body, "photo": 1}), (200, {"status": "rejected", "code": "storage_photo_full"}))
+            self.assertEqual(self.edge.space({})[1]["used_percent"], 85)
+        with self.disk(95):
+            self.assertEqual(self.put(content)[:2], (507, b"storage_full"))
+            self.assertEqual(self.edge.put(body)[0], 507)
+        self.assertEqual([path for path in Path(self.dir).rglob("*") if path.is_file()], [])  # 一个字节也没留下
+        with self.disk(94):
+            self.assertEqual(self.put(content)[0], 200)  # 票据照收
+
+    def test_a_failed_write_leaves_nothing_behind(self):
+        with patch.object(self.edge.os, "link", side_effect=OSError(28, "No space left on device")), self.assertRaises(OSError):
+            self.edge._create(self.edge.path_of(NAME), b"x")
+        self.assertEqual([path for path in Path(self.dir).rglob("*") if path.is_file()], [])
+
+    def test_a_full_disk_still_shows_pictures(self):
+        content = jpeg()
+        self.put(content)
+        with self.disk(99):
+            status, _picture, _headers = self.request("GET", edge_links.thumb_url("http://x", KEY, NAME, hashlib.sha256(content).hexdigest()))
+        self.assertEqual(status, 200)
+        self.assertFalse(Path(self.dir, edge_links.preview_prefix(NAME)).exists())
+
+    def test_originals_of_one_site_are_listed_page_by_page(self):
+        names = [edge_links.object_name(SITE, "ERO-" + letter * 48, ".jpg") for letter in "abc"]
+        for name in names:
+            self.put(b"1234", name=name)
+        self.put(b"1", name=edge_links.object_name("other.pearnly.com", "ERO-" + "d" * 48, ".jpg"))
+        with patch.object(self.edge, "LIST_PAGE", 2):
+            _code, first = self.edge.listing({"site": SITE})
+            _code, rest = self.edge.listing({"site": SITE, "after": first["next"]})
+        self.assertEqual([row[:2] for row in first["objects"] + rest["objects"]], [[name, 4] for name in names])
+        self.assertEqual(rest["next"], "")
+        self.assertEqual(self.edge.listing({"site": "nobody.pearnly.com"})[1]["objects"], [])
+        self.assertEqual(self.edge.listing({"site": "../etc"})[0], 400)
+
     def test_upload_once_then_inspect_download_preview(self):
         content = jpeg()
         status, _body, headers = self.put(content)

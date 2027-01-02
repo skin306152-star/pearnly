@@ -26,10 +26,10 @@ def enabled():
     return _settings() is not None
 
 
-def upload_target(name, byte_size):
-    """浏览器直传：签名 PUT 地址（大小锁定为声明的字节数；同一对象只写一次，写过回 412）。"""
+def upload_target(name, byte_size, photo=False):
+    """浏览器直传：签名 PUT 地址（大小锁定为声明的字节数；同一对象只写一次，写过回 412；那台盘快满回 507）。"""
     base, key = _settings()
-    return {"url": links.upload_url(base, key, name, byte_size),
+    return {"url": links.upload_url(base, key, name, byte_size, photo=photo),
             "headers": {"Content-Type": "application/octet-stream"}}
 
 
@@ -41,12 +41,12 @@ def inspect(name, filename):
     return client.internal("/v1/originals/inspect", {"object": name, "filename": filename})
 
 
-def put(name, filename, content):
+def put(name, filename, content, photo=False):
     """生产手上已有字节的原件（LINE、CC 对话交来的文件，ADR-024）：经内部通道交给甲骨文存，存完同一份检查核对。
     回 ``inspect`` 同样的结果；连不上抛 ``Deferred``。请求体边读边编码（`JsonUpload`），网页进程不另存整份 base64。"""
     from pearnly_core.claude_ocr import client
 
-    return client.internal("/v1/originals/put", JsonUpload({"object": name, "filename": filename}, content),
+    return client.internal("/v1/originals/put", JsonUpload({"object": name, "filename": filename, **({"photo": 1} if photo else {})}, content),
                            timeout=(5, 180))
 
 
@@ -114,6 +114,31 @@ def preview_url(stored, kind, page):
     return links.preview_url(base, key, name, sha256, kind, page)
 
 
+def thumb_url(stored):
+    base, key = _settings()
+    return links.thumb_url(base, key, *stored)
+
+
+def listing(site):
+    """一个站存在甲骨文上的原件，逐页取全：``{对象名: (字节数, 存入时刻)}``（每月核对用）。"""
+    from pearnly_core.claude_ocr import client
+
+    found, after = {}, ""
+    while True:
+        page = client.internal("/v1/originals/list", {"site": site, "after": after})
+        found.update({name: (size, at) for name, size, at in page["objects"]})
+        after = page.get("next")
+        if not after:
+            return found
+
+
+def space():
+    """甲骨文那块盘用了多少：``{"used_percent", "free_bytes", "photo_full", "full"}``。"""
+    from pearnly_core.claude_ocr import client
+
+    return client.internal("/v1/originals/space", {})
+
+
 def read(stored):
     """取回整份原件字节（导出打包等少数地方）：经内部通道、核对 sha256。"""
     from pearnly_core.claude_ocr import client
@@ -133,4 +158,4 @@ def delete(names):
     return client.internal("/v1/originals/delete", {"objects": list(names)})
 
 
-__all__ = ["delete", "download_url", "enabled", "inspect", "preview_url", "read", "upload_target"]
+__all__ = ["delete", "download_url", "enabled", "inspect", "listing", "preview_url", "read", "space", "thumb_url", "upload_target"]

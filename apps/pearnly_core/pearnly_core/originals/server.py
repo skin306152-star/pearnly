@@ -4,9 +4,13 @@
 
 - **对浏览器**（:class:`PublicHandler`，只听本机端口，经 Cloudflare 隧道接 ``originals.pearnly.com``，这台不对外开端口）：
   签名地址上传（PUT，同一对象只写一次，写过回 412）、下载（GET ``/o/``）、预览（GET ``/p/``，按需渲染并存下，下次直接给）。
+  列表与网格的小图（GET ``/t/``，长边 480，第一次有人看时画好、存在预览目录里，随原件一起删）。
   签名由生产签（``links``），这里只验；生产不经手原件字节。
 - **对生产**（:func:`route`，挂在 claude-ocr 服务的 8443 上：只放行生产 IP、钉死证书、带令牌）：上传后核对（同一份
-  ``originals.checks.inspect``，不通过就删掉）、交字节来存（LINE、CC）、删除、取回字节（表格解析、导出打包）。
+  ``originals.checks.inspect``，不通过就删掉）、交字节来存（LINE、CC）、删除、取回字节（表格解析、导出打包）、列一个站的原件名
+  （每月核对登记与原件）、盘用了多少。
+
+盘快满时（:data:`PHOTO_FULL`、:data:`FULL`）先停收库存卡与物料图片、再停收全部；先看空间再写，不留半截文件。
 
 渲染与核对同一时刻最多 ``WORK_SLOTS`` 份，多的稍等；这台 4 核 24G，压测前按这个保守值。
 """
@@ -17,6 +21,7 @@ import os
 import shutil
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
@@ -27,6 +32,10 @@ from pearnly_core.originals.rules import MAX_FILE_BYTES
 PREVIEW_VERSION = "1"  # 画法变了就加一，旧图自然不再用
 WORK_SLOTS = threading.BoundedSemaphore(int(os.environ.get("ORIGINALS_WORK_SLOTS", "3")))
 CHUNK = 1024 * 1024
+THUMB_VERSION = "1"  # 同上，小图的画法
+# 盘用到百分之几：到 PHOTO_FULL 停收库存卡、物料图片（票据照收），到 FULL 全部停收。70% 由发版预检与每月核对报出来
+PHOTO_FULL, FULL = 85, 95
+LIST_PAGE = 5000
 
 
 def root():
@@ -48,6 +57,35 @@ def _read(name):
             return handle.read()
     except FileNotFoundError:
         return None
+
+
+def used_percent():
+    usage = shutil.disk_usage(root())
+    return usage.used * 100 / (usage.used + usage.free)
+
+
+def room(photo=False):
+    """还收不收：收回 ``None``；不收回原因（``storage_photo_full`` 只停图片、``storage_full`` 全停）。"""
+    used = used_percent()
+    if used >= FULL:
+        return "storage_full"
+    return "storage_photo_full" if photo and used >= PHOTO_FULL else None
+
+
+def _create(target, content):
+    """写一份新原件：先写临时文件再改名到位，已经有了回 ``False``；写不下（盘满）抛错，临时文件一定删掉。"""
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    temporary = target + f".{os.getpid()}.{threading.get_ident()}.tmp"
+    try:
+        with open(temporary, "wb") as handle:
+            handle.write(content)
+        os.link(temporary, target)  # 已经有了就失败：两个请求同时写同一对象，只有一个成功
+        return True
+    except FileExistsError:
+        return False
+    finally:
+        if os.path.exists(temporary):
+            os.remove(temporary)
 
 
 # ── 对生产（内部接口）─────────────────────────────────────────────────────────────────────────────────────
@@ -118,21 +156,43 @@ def put(body):
     if existing is not None and existing != content:
         return 409, {"status": "error", "code": "original_conflict"}
     if existing is None:
-        os.makedirs(os.path.dirname(target), exist_ok=True)
-        temporary = target + f".{os.getpid()}.{threading.get_ident()}.tmp"
-        with open(temporary, "wb") as handle:
-            handle.write(content)
-        try:
-            os.link(temporary, target)
-        except FileExistsError:
-            pass
-        finally:
-            os.remove(temporary)
+        full = room(body.get("photo"))
+        if full == "storage_photo_full":
+            return 200, {"status": "rejected", "code": full}
+        if full:
+            return 507, {"error": full}  # 生产按「一时存不了」处理：页面稍后再试、队列重试
+        _create(target, content)
     return inspect({"object": name, "filename": filename})
 
 
+def listing(body):
+    """一个站的原件名与大小，按名字一页 :data:`LIST_PAGE` 个：``{"objects": [[对象名, 字节数, 存入时刻]], "next": 下一页从哪里起}``。
+    只回原件，不回预览。"""
+    site, after = str(body.get("site") or ""), str(body.get("after") or "")
+    if not links.valid_object(f"{site}/originals/ERO-{'0' * 48}.bin"):
+        return 400, {"error": "invalid_request"}
+    try:
+        names = sorted(name for name in os.listdir(os.path.join(root(), site, "originals"))
+                       if name > after and links.valid_object(f"{site}/originals/{name}"))
+    except FileNotFoundError:
+        names = []
+    found = []
+    for name in names[:LIST_PAGE]:
+        try:
+            stat = os.stat(os.path.join(root(), site, "originals", name))
+        except FileNotFoundError:
+            continue  # 列的时候正好被删掉
+        found.append([f"{site}/originals/{name}", stat.st_size, int(stat.st_mtime)])
+    return 200, {"objects": found, "next": names[LIST_PAGE - 1] if len(names) > LIST_PAGE else ""}
+
+
+def space(_body):
+    usage = shutil.disk_usage(root())
+    return 200, {"used_percent": round(used_percent(), 1), "free_bytes": usage.free, "photo_full": PHOTO_FULL, "full": FULL}
+
+
 ROUTES = {"/v1/originals/inspect": inspect, "/v1/originals/put": put, "/v1/originals/delete": delete,
-          "/v1/originals/fetch": fetch}
+          "/v1/originals/fetch": fetch, "/v1/originals/list": listing, "/v1/originals/space": space}
 
 
 def route(path, body):
@@ -145,8 +205,18 @@ def route(path, body):
 
 def preview(name, sha256, kind, page):
     """一页预览图：存过就直接给，没有就画（与服务器、Cloud Run 同一份 ``render_page``）并存下。"""
+    return _drawn(name, sha256, f"v{PREVIEW_VERSION}-{sha256[:16]}-p{int(page)}",
+                  lambda content: checks.render_page(kind, content, int(page)))
+
+
+def thumb(name, sha256):
+    """列表、网格的小图：第一次有人看时画好存下，之后直接给。"""
+    return _drawn(name, sha256, f"t{THUMB_VERSION}-{sha256[:16]}", checks.render_thumb)
+
+
+def _drawn(name, sha256, filename, draw):
     folder = os.path.join(root(), links.preview_prefix(name))
-    cached = os.path.join(folder, f"v{PREVIEW_VERSION}-{sha256[:16]}-p{int(page)}")
+    cached = os.path.join(folder, filename)
     try:
         with open(cached, "rb") as handle:
             return handle.read()
@@ -156,12 +226,16 @@ def preview(name, sha256, kind, page):
         content = _read(name)
         if content is None or hashlib.sha256(content).hexdigest() != sha256:
             return None
-        picture = checks.render_page(kind, content, int(page))
+        picture = draw(content)
+    if room():
+        return picture  # 盘满：照样给看，只是不存
     os.makedirs(folder, exist_ok=True)
     temporary = cached + f".{os.getpid()}.{threading.get_ident()}.tmp"
     with open(temporary, "wb") as handle:
         handle.write(picture)
     os.replace(temporary, cached)
+    if not os.path.exists(path_of(name)):  # 画的时候原件正好被删了：刚存下的这张也删，不留没主的图
+        shutil.rmtree(folder, ignore_errors=True)
     return picture
 
 
@@ -222,6 +296,16 @@ class PublicHandler(BaseHTTPRequestHandler):
                 return self._reply(404, b"not found")
             return self._reply(200, picture, checks.preview_type(picture),
                                [("Cache-Control", "private, max-age=300"), ("Content-Disposition", "inline")])
+        if kind == "t" and links.verify(self.signing_key, "THUMB", name, q.get("e"), q.get("s"), q.get("h", "")):
+            try:
+                picture = thumb(name, q.get("h", ""))
+            except checks.Rejected as error:
+                return self._reply(422, error.code.encode())
+            if picture is None:
+                return self._reply(404, b"not found")
+            left = max(0, int(q["e"]) - int(time.time()))
+            return self._reply(200, picture, checks.preview_type(picture),
+                               [("Cache-Control", f"private, max-age={left}, immutable"), ("Content-Disposition", "inline")])
         return self._reply(403, b"forbidden")
 
     def _body(self, limit):
@@ -252,16 +336,11 @@ class PublicHandler(BaseHTTPRequestHandler):
         content = self._body(min(int(size), MAX_FILE_BYTES))
         if content is None or len(content) != int(size):
             return self._reply(400, b"size mismatch")
-        os.makedirs(os.path.dirname(target), exist_ok=True)
-        temporary = target + f".{os.getpid()}.{threading.get_ident()}.tmp"
-        with open(temporary, "wb") as handle:
-            handle.write(content)
-        try:
-            os.link(temporary, target)  # 已经有了就失败：两个请求同时写同一对象，只有一个成功
-        except FileExistsError:
+        full = room(q.get("c") == "photo")  # 正文收完才回：没收完就断开，浏览器只看到连接断了、看不到 507
+        if full:
+            return self._reply(507, full.encode())
+        if not _create(target, content):
             return self._reply(412, b"exists")
-        finally:
-            os.remove(temporary)
         self._reply(200, json.dumps({"ok": True}).encode(), "application/json")
 
 
@@ -270,4 +349,4 @@ def public_server(port, signing_key, host="127.0.0.1"):
     return ThreadingHTTPServer((host, int(port)), PublicHandler)
 
 
-__all__ = ["PublicHandler", "ROUTES", "delete", "fetch", "inspect", "preview", "public_server", "route"]
+__all__ = ["PublicHandler", "ROUTES", "delete", "fetch", "inspect", "listing", "preview", "public_server", "room", "route", "space", "thumb"]
