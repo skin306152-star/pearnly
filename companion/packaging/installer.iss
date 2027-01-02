@@ -215,7 +215,8 @@ begin
   Log('Not installing, a file is still in use: ' + Busy);
   if WasRunning then
     ExecAsOriginalUser(ExpandConstant('{app}\companion.exe'), '--background', '', SW_SHOWNORMAL, ewNoWait, ResultCode);
-  Result := SetupMessage(msgCannotContinue);
+  { 官方的「替换现有文件时出错」加文件名;「无法继续,请点取消退出」由安装程序自己接在后面 }
+  Result := SetupMessage(msgErrorReplacingExistingFile) + #13#10 + ExtractFileName(Busy);
 end;
 
 { 2026-10-20 前的按用户安装目录 %LOCALAPPDATA%\Programs\Pearnly Companion。
