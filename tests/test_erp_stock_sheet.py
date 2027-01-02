@@ -113,7 +113,7 @@ class Sheet(unittest.TestCase):
         sheet = load_workbook(self.path).active
         where = sorted((image.anchor._from.row + 1, image.anchor._from.col + 1) for image in sheet._images)
         self.assertEqual(where, [(2, 1), (2, 2), (3, 1), (3, 2), (4, 2)])  # P2 的物料图片填的是别处的文件：拿不到
-        self.assertEqual([sheet.row_dimensions[at].height for at in range(2, 6)], [90, 90, 90, None])
+        self.assertEqual([sheet.row_dimensions[at].height for at in range(2, 6)], [90] * 4)  # 没图的那行也一样高：排序后图不落进矮行
         links = pack.read("xl/drawings/_rels/drawing1.xml.rels").decode()
         self.assertIn('Target="https://x/desk/pearnly-inventory?photo=/private/files/a.bin" TargetMode="External"', links)
         for image in sheet._images:

@@ -134,7 +134,7 @@ def _finish(pack, state):
     links = {number: frappe.utils.get_url(LINK + quote(url, safe="/")) for number, (_name, url, _product, _field) in enumerate(state["files"])}
     book = _book([values for values, _pictures in state["lines"]], pictures=True)
     sheet = book.active
-    for row in {row for row, _column, _number in placed}:
+    for row in range(2, len(state["lines"]) + 2 if placed else 2):  # 每行一样高，没图的也是：Excel 排序不搬行高，图落进矮行会被压扁
         sheet.row_dimensions[row].height = picture_sheet.ROW_POINTS
     for row, column, _number in unread:
         sheet.cell(row, column, _(UNREAD)).alignment = Alignment(vertical="center", wrap_text=True)
