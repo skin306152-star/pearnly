@@ -1,6 +1,6 @@
 """流程用例：盘点扫到的条码只被别家公司从账本同步来的物料占着，能当场新建（D-299，01-02；原来扫不到也建不了）。
 
-造一家别的公司和它从账本同步来的一件物料，条码是这次编的。用户当前切在盘点那家公司，真站点真库：
+造两家公司：一家没接账本、有一个仓（盘点的就是它），另一家有从账本同步来的一件物料，条码是这次编的。真站点真库：
 1. 盘点那家扫这个码：认不到；「新建物料」建成，条码带上，再扫就是这一件；记数 2；
 2. 别家扫这个码：两件都列出来，不替人选；
 3. 盘点那家自己再建一件同码的：照旧拦，报出是哪件。
@@ -21,22 +21,25 @@ def _ean() -> str:
 
 def prepare(lab, manifest):
     code, tag = _ean(), f"{random.randint(0, 0xFFFFFF):06x}"
-    company = manifest.get("company") or manifest["companies"][0]
-    return {"code": code, "tag": tag, "company": company, "cases": [], **lab.python(manifest["site"], f"""
-from pearnly_erp_portal.inventory import count
+    return {"code": code, "tag": tag, "cases": [], **lab.python(manifest["site"], f"""
+from pearnly_erp_portal.inventory import count, warehouses
 from pearnly_erp_portal.masters import company as companies
 from pearnly_erp_portal.products import service
 frappe.set_user("Administrator")
-other = frappe.get_doc({{"doctype": "ERP Company", "company_name": "Flow shared barcode {tag}", "is_active": 1}}).insert(ignore_permissions=True).name
+company, other = (frappe.get_doc({{"doctype": "ERP Company", "company_name": f"Flow shared barcode {{at}} {tag}", "is_active": 1}}).insert(ignore_permissions=True).name
+                  for at in (1, 2))
 theirs = frappe.get_doc({{"doctype": "ERP Product", "product_name": "Flow theirs {tag}", "code": "FX{tag}", "express_code": "FX{tag}", "barcode": {code!r},
                           "express_company": other, "unit": "Piece", "base_unit": "Piece", "is_active": 1}}).insert(ignore_permissions=True).name
 frappe.db.commit()
 frappe.set_user({USER!r})
-companies.set_active_company({company!r})
-warehouse = frappe.get_all("ERP Warehouse", filters={{"company": {company!r}, "is_active": 1}}, pluck="name", order_by="creation asc", limit=1)[0]
+before = companies.active_company()
+companies.set_active_company(company)
+have = frappe.get_all("ERP Warehouse", filters={{"company": company, "is_active": 1}}, pluck="name", limit=1)
+warehouse = have[0] if have else warehouses.create_warehouse(warehouse_name="Flow shared {tag}", company=company)["name"]
 task = count.create_count(title="Flow shared barcode {tag}", warehouse=warehouse)["name"]
+companies.set_active_company(before)   # 本人切在别家时也按盘点的公司核
 frappe.db.commit()
-print(json.dumps({{"other": other, "theirs": theirs, "count": task}}))
+print(json.dumps({{"company": company, "warehouse": warehouse, "other": other, "theirs": theirs, "count": task}}))
 """)}
 
 
@@ -87,7 +90,7 @@ ours = frappe.get_all("ERP Product", filters={{"product_name": "Flow ours {param
 for doctype in ("ERP Stock Count Entry", "ERP Stock Count Item"):
     frappe.db.delete(doctype, {{"count": {params['count']!r}}})
 frappe.db.delete("ERP Stock Count", {params['count']!r})   # 盘点单只许在盘点工作台里删，测试造的直接清
-for doctype, name in [*(("ERP Product", name) for name in [*ours, {params['theirs']!r}]), ("ERP Company", {params['other']!r})]:
+for doctype, name in [*(("ERP Product", name) for name in [*ours, {params['theirs']!r}]), ("ERP Warehouse", {params['warehouse']!r}), ("ERP Company", {params['company']!r}), ("ERP Company", {params['other']!r})]:
     if frappe.db.exists(doctype, name):
         frappe.delete_doc(doctype, name, ignore_permissions=True, force=True)
 frappe.db.commit()
