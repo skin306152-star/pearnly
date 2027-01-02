@@ -294,7 +294,6 @@
 		$("<label class='control-label'>").text(__("stock.card.title")).appendTo(host);
 		const body = $("<div>").appendTo(host);
 		if (!url) { body.addClass("text-muted").text(__("stock.card.none")); return; }
-		$("<a class='pearnly-count-photo' target='_blank' rel='noopener'>").attr("href", url).append(p.photo(url, "", thumb)).appendTo(body)
-			.on("click", event => { event.preventDefault(); void p.photo_view(url); });
+		p.photo_link(url, "", thumb).addClass("pearnly-count-photo").appendTo(body);
 	};
 })();

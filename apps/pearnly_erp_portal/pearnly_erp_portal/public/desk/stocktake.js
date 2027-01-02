@@ -492,7 +492,7 @@
 				}), table_options());
 				await render_photos();
 			};
-			// 该商品在本任务里的照片：点开看原图（私有文件，按当前登陆身份取）。
+			// 该商品在本任务里的照片：点开在本页看大图（私有文件，按当前登陆身份取）。
 			async function render_photos() {
 				const host = d.fields_dict.photos?.$wrapper;
 				if (!host) return;
@@ -504,9 +504,7 @@
 				const strip = $("<div class='pearnly-count-photos'>").appendTo(host);
 				for (const photo of photos) {
 					const cell = $("<div class='pearnly-count-photo'>").appendTo(strip);
-					$("<a>").attr({ href: photo.file_url, target: "_blank", rel: "noopener" })
-						.append(p.photo(photo.file_url, photo.file_name || ""))
-						.appendTo(cell);
+					p.photo_link(photo.file_url, photo.file_name || "").appendTo(cell);
 					$("<span class='text-muted'>").text([
 						`${photo.warehouse_name || ""} / ${photo.location || t("stock.count.blank")}`,
 						// 说明行只留"哪里、多少"，时间不放了（用户 2026-09-22：底部那排字太占位置、

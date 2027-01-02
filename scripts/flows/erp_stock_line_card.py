@@ -126,7 +126,10 @@ const rows=(await call('pearnly_erp_portal.inventory.api.api_list_stock_entries'
 if(!rows.length) return {{error:'entry not listed'}}; await frappe.pearnly.stock_entry_view(rows[0].name);
 const d=await until(()=>window.cur_dialog&&vis(cur_dialog.$wrapper[0])&&cur_dialog.fields_dict.line_photos&&cur_dialog,15000); if(!d) return {{error:'no photos'}};
 const shown=()=>d.fields_dict.line_photos.$wrapper.find('img').toArray(); await until(()=>shown().length===2&&shown().every(i=>i.naturalWidth),20000);
-return {{photos: shown().map(i=>i.naturalWidth), names: d.fields_dict.line_photos.$wrapper.find('span').toArray().map(e=>e.textContent)}};"""},
+const sizes=shown().map(i=>i.naturalWidth), here=location.href, opened=[], real=window.open; window.open=(...a)=>{{opened.push(a[0]);return null;}};
+d.fields_dict.line_photos.$wrapper.find('img')[0].click(); const big=!!await until(()=>{{const i=document.querySelector('.pswp--open .pswp__img');return i&&i.naturalWidth===1024;}},15000); await sleep(600);
+window.dispatchEvent(new KeyboardEvent('keydown',{{key:'Escape',bubbles:true}})); const shut=!!await until(()=>!document.querySelector('.pswp--open'),5000); window.open=real;
+return {{big, shut, stays: vis(d.$wrapper[0])&&location.href===here&&!opened.length, blank:d.fields_dict.line_photos.$wrapper.find('a[target]').length, photos: sizes, names: d.fields_dict.line_photos.$wrapper.find('span').toArray().map(e=>e.textContent)}};"""},
         {"name": "点开清掉图的单", "shot": True, "js": JS + f"""
 const rows=(await call('pearnly_erp_portal.inventory.api.api_list_stock_entries',{{direction:'in',limit:20}},'GET')).filter(r=>r.reason==='{tag} in');
 if(!rows.length) return {{error:'entry not listed'}}; const cleared=async()=>(await call('pearnly_erp_portal.inventory.api.api_get_stock_entry',{{name:rows[0].name}},'GET')).lines[0].photo_cleared;
@@ -169,8 +172,8 @@ def judge(params, results, camera_code=None):
         {"case": "调拨：一行带图提交成功", "seen": move, "ok": move.get("photo") == "1024x768" and move.get("submitted") is True},
         {"case": "物料调整：增加、减少两行各带一张，提交成功", "seen": adjust,
          "ok": (adjust.get("photo"), adjust.get("photo_b")) == ("1024x768", "1024x768") and adjust.get("submitted") is True},
-        {"case": "已提交的单点开看得到各行的图和是哪件", "seen": seen,
-         "ok": seen.get("photos") in ([1024, 1024], [480, 480]) and seen.get("names") == [params["names"][params["a"]["product"]], params["names"][params["b"]["product"]]]},
+        {"case": "已提交的单点开看得到各行的图和是哪件；点图在本页看大图，不另开页面，关掉后单据还开着（D-303）", "seen": seen,
+         "ok": seen.get("big") and seen.get("shut") and seen.get("stays") and seen.get("blank") == 0 and seen.get("photos") in ([1024, 1024], [480, 480]) and seen.get("names") == [params["names"][params["a"]["product"]], params["names"][params["b"]["product"]]]},
         {"case": "同一件第四张提交后，第一张单的那一格写「已清理」，没有破图；没附图的那行不出格", "seen": gone,
          "ok": bool(gone.get("says")) and gone.get("says") == gone.get("want") and gone.get("images") == 0 and gone.get("cells") == 1},
         {"case": "库存页网格右格是库存卡，点开看大图，格上没有按钮；回列表默认没有图片列", "seen": grid,
