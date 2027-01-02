@@ -837,8 +837,12 @@
 				t("product.action.submit"),
 				async (values, d) => {
 					const payload = normalize({ ...values, ...code_changes(state, values) });
-					// 没换过的不交：打开以后库存单那边可能已经换了新的，别拿旧的盖回去
-					if (payload.stock_card === (existing.stock_card || "")) delete payload.stock_card;
+					// 没换过的不交：打开以后库存单那边可能已经换了新的，别拿旧的盖回去。清掉的要交空的（取值时空格子会被丢掉）
+					for (const key of ["image_url", "stock_card"]) {
+						const now = dialog.fields_dict[key]?.get_value() || "", before = existing[key] || "";
+						if (!dialog.fields_dict[key] || values.track_serial && key === "stock_card" || now === before) delete payload[key];
+						else payload[key] = now;
+					}
 					await p.call(api + "api_update_product", { name: existing.name, ...payload }, "POST");
 					if (p.unit_tracking() && !await toggle_serial(existing.name, existing.track_serial, values.track_serial, values.serial_kind)) return;
 					d.hide();

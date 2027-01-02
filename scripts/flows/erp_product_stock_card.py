@@ -1,9 +1,10 @@
 """流程用例：ERP 物料页直接添加 / 更换库存卡（用户 2027-01-02）：与四种库存单明细行上附的合成五个来源，最新的一张是当前，物料弹窗与库存页一起变。
 
 页面（管理员，真后台任务）：新建弹窗带一张建物料 → 库存入 1 件 → 物料弹窗换成第二张 → 库存页网格右格是它 → 入库单这一行附第三张、提交 →
-物料弹窗与库存页都变成第三张；整页一次建多件的表格也能传。
+物料弹窗与库存页都变成第三张；整页一次建多件的表格也能传；另一件加上物料图片，再把图片与库存卡都清除、保存，重新打开两格都空。
 库里与服务端：两种来源合着数只留最近 3 张、物料名下当前只有一条；晚到的旧单不盖后来在物料页换的；打开弹窗以后别人换过，把旧地址带回来不算换；
-别人的文件、单据上的文件不算换；按台管理的物料跳过；只有收银等没有物料权限的人改不了；物料图片不跟着变；每天那趟没有要清的。
+别人的文件、单据上的文件不算换；清掉的真删、旧单据重跑不带回来、单据自己那一行的还在，再加一张又是当前；两件并成一件：库存卡取两件里最新的，物料图片留下的那件
+没有才用另一件的，重跑不变，后来清掉的不带回来；按台管理的物料跳过；只有收银等没有物料权限的人改不了；物料图片不跟着变；每天那趟没有要清的。
 """
 from __future__ import annotations
 
@@ -71,12 +72,16 @@ const grid=fg.fields_dict.products.grid; if(!grid.df.data.length) grid.add_new_r
 const row=grid.grid_rows[0]; row.toggle_view(true); const f=await until(()=>row.grid_form&&row.grid_form.fields_dict.stock_card,10000); if(!f) return {{error:'no card cell'}}; await sleep(400);
 const out=await upload(button(f),'#8e44ad'); out.value=!!grid.df.data[0].stock_card; row.toggle_view(false); await sleep(300);
 all('.page-head .primary-action, .page-head .btn-primary',pageOf('pearnly-products'))[0].click(); out.saved=!!await until(()=>frappe.get_route().join('/')!=='pearnly-products/new',25000); await idle(); return out;"""},
+        {"name": "加图片", "js": _help(two) + "const d=await openItem(); if(!d) return {error:'no dialog'}; const f=d.fields_dict.image_url; const out=await upload(button(f),'#806020'); out.width=await shown(f); out.reload=vis(f.$wrapper.find('[data-action=\"reload_attachment\"]')[0]); out.saved=await save(d); return out;"},
+        {"name": "两格清除", "js": _help(two) + "const d=await openItem(); const out={}; for(const k of ['image_url','stock_card']){const f=d.fields_dict[k]; out[k]=await shown(f); await clear(f);} out.saved=await save(d); return out;"},
+        {"name": "清除后打开", "shot": True, "js": _help(two) + "const d=await openItem(); const out={}; for(const k of ['image_url','stock_card']){const f=d.fields_dict[k]; out[k]=[f.get_value()||'',vis(button(f))];} d.hide(); return out;"},
     ]
 
 
 def judge(params, results, camera_code=None):
     by = {row.get("step"): row.get("value") or {} for row in results}
     new, stock, change, one, entry, dialog, two, page = (by.get(name) or {} for name in ("新建带一张", "入一件", "弹窗更换", "库存页一", "入库单附第三张", "弹窗跟着变", "库存页二", "整页表格"))
+    image, clear, gone = (by.get(name) or {} for name in ("加图片", "两格清除", "清除后打开"))
     return [
         {"case": "新建弹窗能带一张库存卡，出缩略图、保存", "seen": new, "ok": new.get("width") == 1024 and new.get("saved") is True},
         {"case": "物料弹窗打开是那一张，清除后换成第二张、保存", "seen": [stock, change],
@@ -86,6 +91,9 @@ def judge(params, results, camera_code=None):
          "ok": entry.get("ok") is True and dialog.get("now") == "red" and all(dialog.get(key) is True for key in ("big", "shut", "stays", "saved"))},
         {"case": "库存页也变成第三张", "seen": two, "ok": two.get("cards") == ["red"]},
         {"case": "整页一次建多件的表格也能传", "seen": page, "ok": page.get("value") is True and page.get("saved") is True},
+        {"case": "物料图片与库存卡都清除、保存，重新打开两格都空、都能再添加（用户 01-02：删就真删）；图片格没有点了没反应的按钮", "seen": [image, clear, gone],
+         "ok": image.get("saved") is True and image.get("reload") is False and clear.get("image_url") and clear.get("stock_card") and clear.get("saved") is True
+         and gone.get("image_url") == gone.get("stock_card") == ["", True]},
     ]
 
 
@@ -117,7 +125,7 @@ def refused(**changes):
     try: service.update_product(ONE, **changes); return ""
     except frappe.PermissionError: frappe.db.rollback(); return "refused"
 frappe.set_user(ADMIN); companies.set_active_company(CO); frappe.db.commit()
-out = {{"sources": [files("stock_card_item"), files("stock_card")], "two": bool(frappe.db.get_value("ERP Product", TWO, "stock_card")), "picture": now()[1] or ""}}
+out = {{"sources": [files("stock_card_item"), files("stock_card")], "two": [frappe.db.get_value("ERP Product", TWO, ["stock_card", "image_url"]) == (None, None), 0], "picture": now()[1] or ""}}
 entry = api.api_create_stock_entry(direction="in", posting_date=frappe.utils.today(), submit=1, lines=json.dumps([{{"product": ONE, "qty": 1, "unit_cost": 1, "warehouse": WH, "photo": photo().name}}]))["name"]
 time.sleep(2); frappe.db.commit()
 stale = now()[0]
@@ -137,13 +145,43 @@ frappe.db.set_value("ERP Company", CO, "company_type", "vehicle", update_modifie
 p6 = photo(); service.update_product(ONE, stock_card=p6.file_url); out["tracked_skipped"] = hash_now() == p5.content_hash
 frappe.db.set_value("ERP Company", CO, "company_type", "general", update_modified=False); frappe.db.set_value("ERP Product", ONE, "track_serial", 0, update_modified=False); frappe.clear_cache(); frappe.db.commit()
 out["picture_same"] = (now()[1] or "") == out["picture"]
+def files_of(product): return frappe.db.count("File", {{"attached_to_doctype": "ERP Product", "attached_to_name": product}})
+def wait(check):
+    end = time.time() + 20
+    while time.time() < end:
+        frappe.db.commit()
+        if check(): return True
+        time.sleep(0.3)
+    return False
+def card_of(product): return frappe.db.get_value("File", {{"attached_to_name": product, "attached_to_field": "stock_card", "file_url": frappe.db.get_value("ERP Product", product, "stock_card") or "-"}}, "content_hash")
+wait(lambda: files_of(TWO) == 0); out["two"][1] = files_of(TWO)
+# 清掉：物料名下真删，单据行上的还在，旧单据重跑不带回来；再加一张又是当前
+line_file = frappe.db.get_value("ERP Stock Entry Line", {{"parent": entry}}, "stock_card")
+service.update_product(ONE, stock_card=""); out["cleared"] = [now()[0] or "", wait(lambda: files_of(ONE) == 0), bool(frappe.db.exists("File", line_file))]
+cards.update_from_entry(entry); frappe.db.commit(); out["old_entry_after_clear"] = now()[0] or ""
+p7 = photo(); service.update_product(ONE, stock_card=p7.file_url); out["again"] = hash_now() == p7.content_hash
+# 两件并成一件
+def item(end): return service.create_product(product_name=TAG + end, unit="ชิ้น")["name"]
+G, S, C = item(" gone"), item(" stays"), item(" cleared")
+s1 = photo(); service.update_product(S, stock_card=s1.file_url); g1, pic = photo(), photo(); service.update_product(G, stock_card=g1.file_url, image_url=pic.file_url)
+c1 = photo(); service.update_product(C, stock_card=c1.file_url); service.update_product(C, stock_card="")
+cards.merged(G, S); cards.merged(G, S); frappe.db.commit()
+out["merged"] = [card_of(S) == g1.content_hash, bool(frappe.db.get_value("ERP Product", S, "image_url")), len(retention._cards(S)), files_of(S)]
+s2, own = photo(), photo(); service.update_product(S, stock_card=s2.file_url, image_url=own.file_url); kept = frappe.db.get_value("ERP Product", S, "image_url")
+cards.merged(G, S); frappe.db.commit(); out["newer_stays"] = [card_of(S) == s2.content_hash, frappe.db.get_value("ERP Product", S, "image_url") == kept]
+cards.merged(G, C); frappe.db.commit(); out["cleared_later_stays"] = frappe.db.get_value("ERP Product", C, "stock_card") or ""
+out["over"] = [name for name in (ONE, TWO, G, S, C) if not wait(lambda: name not in retention.over_limit())]
 for file in (theirs, mine, p6): frappe.delete_doc("File", file.name, ignore_permissions=True, force=True)
 frappe.db.commit()
 print(json.dumps(out))
 """)
     ok = got.get
     return [
-        {"case": "页面上三张：两张从物料页、一张从单据，物料名下当前只有一条；整页建的那件有库存卡", "seen": got, "ok": ok("sources") == [2, 1] and ok("two")},
+        {"case": "页面上三张：两张从物料页、一张从单据，物料名下当前只有一条；清除了的那件两格都空、文件真删", "seen": got, "ok": ok("sources") == [2, 1] and ok("two") == [True, 0]},
+        {"case": "清掉：物料名下真删、单据行上的还在、旧单据重跑不带回来；再加一张又是当前", "seen": got,
+         "ok": ok("cleared") == ["", True, True] and ok("old_entry_after_clear") == "" and ok("again")},
+        {"case": "并成一件：取两件里最新的库存卡、没有图片才用另一件的，重跑不变；更新的、后来清掉的不被盖；没有多留的", "seen": got,
+         "ok": ok("merged") == [True, True, 2, 4] and ok("newer_stays") == [True, True] and ok("cleared_later_stays") == "" and ok("over") == []},
         {"case": "物料页换的是当前；晚到的旧单、带回来的旧地址都不盖它", "seen": got, "ok": ok("direct") and ok("late_entry_keeps") and ok("stale_ignored")},
         {"case": "两种来源合着只留最近 3 张，更早的真删，当前是最后那张", "seen": got,
          "ok": ok("settled") and ok("sources_after") == 3 and ok("current_copies") == 1 and ok("newest") and ok("first_gone")},

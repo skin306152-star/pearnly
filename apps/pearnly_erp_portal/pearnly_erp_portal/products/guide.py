@@ -41,7 +41,7 @@ YES, NO = "1", "0"
 DRAFT_SEP = "@"
 CATEGORY = "ERP Product Category"
 
-# 物料页弹窗的各格（`products.js` 的 `product_fields`，同一先后；编码系统发、图片 / 按台 / 期初不在本卡）：
+# 物料页弹窗的各格（`products.js` 的 `product_fields`，同一先后；编码系统发、按台 / 期初不在本卡；两格图片见 :data:`PHOTOS`）：
 # 子题 key → (输入方式, 物料页同一个词条, Express 同步来的是否只读)
 FIELDS = (
     ("code_value", "text", "product.field.codeValue", True),
@@ -55,6 +55,8 @@ FIELDS = (
     ("min_stock", "number", "product.field.minStock", False),
     ("vat_applicable", "choice", "product.field.vat", False),
 )
+# 两格图片（用户 2027-01-02）：同物料页弹窗，可不答；修改时交了就换成新的（清掉在物料页做）
+PHOTOS = (("image_url", "product.field.image"), ("stock_card", "stock.card.title"))
 TEXT_FIELDS = {key for key, kind, _label, _locked in FIELDS if kind == "text"}
 # 条码 / 二维码在页面上是一格、库里两列：条码形状（短 ASCII）落条码，其余落二维码内容（同 `products.js` 的 BARCODE_SHAPE）
 BARCODE_SHAPE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9\-$/+.% ]{0,99}$")
@@ -222,7 +224,40 @@ def fields_options(ctx, txt="", start=0, page_length=20, codes=None):
             if value not in (None, ""):
                 sub["facts"] = [_shown_value(key, value)]
         out.append(sub)
+    out += [{"key": key, "input": "photo", "title": _(label), "required": False} for key, label in _photo_fields(ctx, product)]
     return {"questions": out}
+
+
+def _photo_fields(ctx, product) -> tuple:
+    """按台管理的物料没有库存卡那一格（同物料页）。"""
+    from pearnly_erp_portal.masters import company as companies
+
+    tracked = bool(int(product.get("track_serial") or 0)) and companies.unit_tracking(str(ctx.get("company") or ""))
+    return PHOTOS[:1] if tracked else PHOTOS
+
+
+def photos_check(ctx, value) -> str:
+    """两格图片只收图片（同库存单卡）。"""
+    given = _photos(value)
+    if not given:
+        return ""
+    from pearnly_erp_portal.inventory import stock_guide
+
+    return stock_guide.photos_check(ctx, given)
+
+
+def _photos(given) -> dict:
+    """这次交的图 ``{格: 对话文件编号}``。"""
+    return {key: given[key] for key, _label in PHOTOS if (given or {}).get(key)}
+
+
+def _stored_photos(ctx, values) -> dict:
+    given = _photos(values.get("fields") or values.get("changes"))
+    if not given:
+        return {}
+    from pearnly_erp_portal.inventory import stock_guide
+
+    return stock_guide.item_photos(ctx, given)
 
 
 def category_options(ctx, txt="", start=0, page_length=20, codes=None):
@@ -323,6 +358,8 @@ def _payload(values, product=None) -> dict:
     """答了的各格 → 网页函数的入参（同物料页弹窗交的那几格；条码 / 二维码拆两列；分类给了才交）。"""
     given, out = _given(values), {}
     for key, value in given.items():
+        if key in dict(PHOTOS):
+            continue  # 确定时存好再交（:func:`_stored_photos`）
         if key == "code_value":
             original_column = None
             if product:
@@ -363,6 +400,11 @@ def review(ctx, draft) -> dict:
             if key in given:
                 lines.append(_line(key, label, _shown_value(key, YES if given[key] == YES else NO)
                                    if key == "vat_applicable" else str(given[key]), _fields_step(action)))
+        if _photos(given):
+            from pearnly_erp_portal.inventory import stock_guide
+
+            names = stock_guide.photo_names(ctx)
+            lines += [_line(key, label, names.get(given[key], ""), _fields_step(action)) for key, label in PHOTOS if key in given]
         if values.get("category"):
             lines.append(_line("category", "guide.step.products.category",
                                (_group(values["category"]) or {}).get("category_name") or values["category"], "category"))
@@ -430,13 +472,13 @@ def confirm(ctx, values, draft, consent) -> dict:
 def _confirm_product(ctx, values) -> dict:
     service = _service()
     if values["action"] == NEW:
-        payload = _payload(values)
+        payload = {**_payload(values), **_stored_photos(ctx, values)}
         done = writes.write(service.create_product, **payload)
         return {"status": "entered", "product": done["name"], "label": payload.get("product_name", "")[:80]}
     product = _current(ctx, values.get("product"))
     if not product:
         return {"returned": {"product": {"reason": "not offered"}}}
-    changes = _payload(values, product)
+    changes = {**_payload(values, product), **_stored_photos(ctx, values)}
     status = values.get("status")
     switched = {"is_active": 1 if status == ACTIVE else 0} \
         if status in (ACTIVE, INACTIVE) and (status == ACTIVE) != bool(product.get("is_active")) else {}

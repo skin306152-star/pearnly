@@ -28,6 +28,10 @@ class Holders(switch.Switch):
         self.balances, self.waiting = table("ERP Stock Balance"), []
         self.sync.stock.MOVEMENT, self.sync.stock.BALANCE, self.sync.stock_contracts.ADJUST = "ERP Stock Movement", "ERP Stock Balance", "adjust"
         self.sync.stock.apply_movement = self.move
+        self.queued = []   # 并走以后把图带过去的后台任务（01-02）
+        patched = mock.patch.object(frappe, "enqueue", lambda method, **given: self.queued.append((method.rsplit(".", 1)[1], given.get("gone"), given.get("stays"))), create=True)
+        patched.start()
+        self.addCleanup(patched.stop)
         self.sync.stock.resolve_factor = self.factor
 
     def real_push(self):
@@ -198,6 +202,20 @@ class Holders(switch.Switch):
                     self.receipt("PN1", self.old, name="STE-1", doctype=doctype)
                 receipt.merge.assert_called_once()
                 self.assertEqual([(row.name, [line.stock_card for line in row.lines]) for row in again], [(name, ["FILE-1"]) for name in queued])
+
+    def test_the_pictures_follow_to_the_item_that_stays(self):
+        """两条并成一条以后，排一次把库存卡与物料图片带过去（用户 01-02）：停用的那条 → 留下的那条；没有并的不排。"""
+        self.switched()
+        rows = [("PN00090", WRENCH, 3), ("PN1", NEW, 6)]
+        made = self.ticket()
+        self.sync_once(self.new, rows)   # 同步先到，照新编码另建了一条
+        before = {row["name"] for row in self.used()}
+        self.assertEqual((len(before), self.queued), (2, []))
+        self.receipt("PN1", self.new)
+        stays = [row["name"] for row in self.used()]
+        self.assertEqual(len(stays), 1)
+        self.assertEqual(self.queued, [("merged", (before - set(stays)).pop(), stays[0])])
+        self.assertIn(made, before)
 
     def test_the_copy_the_sync_made_is_already_on_another_document(self):
         """回执晚到，同步建的那条已被别的单用上：单据改指它，随单建的停用；随单建的那条也在别的单上时留随单建的。"""
