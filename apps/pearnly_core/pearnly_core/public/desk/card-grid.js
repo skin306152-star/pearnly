@@ -141,6 +141,15 @@
 		image.onerror = () => resolve(null);
 		image.src = url;
 	});
+	/** 一张缩略图，点开看大图（就在本页，`p.photo_view`）。图片一律用它，不另开页面：存放处对原件回的是下载，LINE 内置浏览器开出来是
+	 *  空白页（D-303，01-02 三星实测）。参数同 `p.photo`。 */
+	p.photo_link = (url, name = "", thumb = "") => $("<a role='button' tabindex='0'>").attr("aria-label", name || null).append(p.photo(url, name, thumb))
+		.on("click keydown", event => {
+			if (event.type === "keydown" && event.key !== "Enter") return;
+			event.preventDefault();
+			void p.photo_view(url);
+		});
+
 	let opening = false;
 	/** 图取不到时照样打开，写明「无法加载预览」。 */
 	p.photo_view = async url => {

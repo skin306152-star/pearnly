@@ -41,6 +41,16 @@ test('默认不显示的列：勾过才显示；以前存的选择不带它也�
   assert.deepEqual(plain(load().p.table_columns.load(args)), { hidden: [], frozen: [], header: false });
 });
 
+test('缩略图一律在本页看大图，不另开页面（D-303：LINE 内置浏览器另开是空白页）', () => {
+  const app = path.join(__dirname, '../apps');
+  for (const name of ['pearnly_core', 'pearnly_erp_portal', 'pearnly_cowork', 'pearnly_dms']) {
+    const folder = path.join(app, name, name, 'public/desk');
+    for (const file of fs.readdirSync(folder).filter(f => f.endsWith('.js'))) {
+      assert.doesNotMatch(fs.readFileSync(path.join(folder, file), 'utf8'), /_blank[^;]*?\.append\(p\.photo\(/s, `${name}/${file}`);
+    }
+  }
+});
+
 test('样式：卡片不吸顶，网格里不留空表头条', () => {
   const css = fs.readFileSync(path.join(desk, 'product.css'), 'utf8');
   const card = css.slice(css.indexOf('.pearnly-card-grid > .pearnly-card {'));

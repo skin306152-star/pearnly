@@ -177,7 +177,8 @@
 				if (!rows.length) { host.empty(); return; }
 				file_list = p.list({ page, container: host, compact_columns: true, selectable: false, doctype: "File",
 					load: async () => ({ items: rows, total: rows.length }),
-					on_open: row => window.open(row.file_url, "_blank", "noopener,noreferrer"),
+					// 图片就在本页看大图（另开页面在 LINE 里是空白，D-303）；PDF 照旧下载
+					on_open: row => (/\.pdf$/i.test(row.file_name || "") ? window.open(row.file_url, "_blank", "noopener,noreferrer") : void p.photo_view(row.file_url)),
 					columns: [{ fieldname: "file_name", label: __("File Name"), width: 260, min_width: 120 }],
 					row_actions: row => (!can_attach || (row.kept && live)) ? [] : [{ id: "delete", label: __("Delete"),
 						action: () => frappe.confirm(__("Are you sure you want to delete the attachment?"), async () => {
@@ -335,8 +336,7 @@
 			for (const row of rows.filter(line => line.photo_url || line.photo_cleared)) {
 				const cell = $("<div class='pearnly-count-photo'>").appendTo(strip);
 				if (row.photo_cleared) $("<span class='pearnly-photo-file text-muted'>").text(__("stock.card.cleared")).appendTo(cell);
-				else $("<a>").attr({ href: row.photo_url, target: "_blank", rel: "noopener" })
-					.append(p.photo(row.photo_url, row.product_name || "", row.photo_thumb)).appendTo(cell);
+				else p.photo_link(row.photo_url, row.product_name || "", row.photo_thumb).appendTo(cell);
 				$("<span class='text-muted'>").text(row.product_name || row.product).appendTo(cell);
 			}
 		}
