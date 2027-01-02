@@ -709,6 +709,8 @@ class FakeExpress:
         elif cmd == VOID and self.inject.get("lock_on_void"):
             self.lock_left, self.after_lock = int(self.inject.pop("lock_on_void")), lambda: self._command(VOID)   # 别人正在改这张（12-24 真机）：锁框一直重试，到不了确认框
             self.dialog("lock", "", "ไฟล์ APTRN กำลังพยายามล็อค... เรคคอร์ด 124 ข้อมูลมีผู้อื่นใช้งานอยู่", buttons=("ยกเลิกการทำงาน",))
+        elif cmd == VOID and self.inject.get("slow_void"):
+            self.asks_late = int(self.inject.pop("slow_void"))   # Express 慢：确认框过一会儿才弹（实测 6–35 秒）
         elif cmd == VOID and not self.editing and self.form and self.head.get(self.docnum_label(), "")[2:].isdigit():
             self.dialog("void", "ExpressI", "กรุณาเลือกตกลง เพื่อยืนยันให้ยกเลิกเอกสาร", buttons=("ตกลง", "ยกเลิก"))
 
