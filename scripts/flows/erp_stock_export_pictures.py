@@ -97,7 +97,7 @@ def judge(params, results, camera_code=None):
         {"case": "弹窗有「包含图片」、每次打开都勾着", "seen": [ticked.get("names"), ticked.get("first"), plain.get("first")],
          "ok": "包含图片" in (ticked.get("names") or []) and ticked["first"].get("pictures") == 1 and plain["first"].get("pictures") == 1 and ticked.get("wide") is True},
         {"case": "勾着的在后台做好再下载，前两列是物料图片、库存卡", "seen": [said(ticked), one["rows"][0]],
-         "ok": ticked.get("background") is True and one["rows"][0][:3] == ["物料图片", "库存卡", "名称"] and one["broken"] is None},
+         "ok": ticked.get("background") is True and one["rows"][0][:3] == ["物料图片", "库存卡", "物料名称"] and one["broken"] is None},
         {"case": "图落在自己那一行那一列；没有图的、填了别处地址的空着", "seen": {"rows": rows, "at": mine},
          "ok": set(rows) == {"both", "card", "none", "foreign"} and mine == [("both", 1), ("both", 2), ("card", 2)]},
         {"case": "每张图都点得开「库存」页", "seen": one["links"][:3],
