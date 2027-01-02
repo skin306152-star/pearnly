@@ -501,6 +501,7 @@ class Engine:
         if how != "gone":
             raise FormLeft(how, where, stage)
         self.held_form, self.form_lost, self.mine, self.form_open = 0, True, False, None
+        self.act([{"do": "wait", "ms": 0}])   # 整个 Express 都没了的照原来断线那条路（Crash）
         self.rec["recheck"] = True   # 关的时候 Express 可能已占号留下空单头、把录完一行的直接存成单：再交来先读账套
         try:
             self._person()

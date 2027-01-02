@@ -912,8 +912,14 @@ class Runner:
             self.session.leave_unopened()
             return
         if stage == "work_date":  # 刚进公司、还在工作日期框：按确定（同开公司那一步），下面按主窗口收
-            self.session.desk.act([{"do": "dialog_button", "text": "ตกลง"}], windows=False)
-            self.sleep(2)
+            for _ in range(5):
+                self.session.desk.act([{"do": "dialog_button", "text": "ตกลง"}], windows=False)
+                self.sleep(2)
+                if self.session.stage() != "work_date":
+                    break
+            else:   # 一直进不去（日期不在期间、Express 慢）：还没开过单，直接退出，不当成人在换公司留着（D-291）
+                self.session.leave_unopened()
+                return
         d = next((d for d in s.docs if d.status == K.ENTERING), None)
         self.session.attached = True   # 上次留下的：开着别的公司时说不准是人换的还是 CC 开错的，当人在用
         if self._given_up():
