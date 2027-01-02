@@ -258,6 +258,8 @@
 			this.set_upload_options();
 			const options = this.upload_options, done = options.on_success;
 			options.restrictions.max_file_size = frappe.boot.pearnly_upload_max_bytes;
+			// 一律私有、一律压缩（服务端定），这两个开关不起作用，不摆出来（同库存单明细行的上传框）
+			Object.assign(options, { allow_toggle_private: false, allow_toggle_optimize: false, make_attachments_public: false });
 			// 不记进 `this.file_uploader`：记了图片格会出「重新加载文件」，那颗直接调上传组件自己的上传，绕过原件层
 			const uploader = new frappe.ui.FileUploader(options);
 			p.erp_upload_with(uploader, "product", file => {
