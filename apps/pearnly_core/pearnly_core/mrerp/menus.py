@@ -192,7 +192,7 @@ def view(raw: Any, observed: Any, account: str, kinds_wanted: Optional[List[str]
         options = (known or {}).get("pages", {}).get(page) if known else None
         usable = linked(options)
         hit, reason = resolve(options, picked.get(kind)) if options is not None else (None, None)
-        kinds[kind] = {"page": page, "options": [{"idmenu": o["idmenu"], "label": o["label"]} for o in usable],
+        kinds[kind] = {"page": page, "read": page in ((known or {}).get("pages") or {}), "options": [{"idmenu": o["idmenu"], "label": o["label"]} for o in usable],
                        "chosen": hit["idmenu"] if hit else None,
                        "reason": reason,
                        # 多个已关联选项且没选过，或选过的已失效还有别的可选：请人选一次。

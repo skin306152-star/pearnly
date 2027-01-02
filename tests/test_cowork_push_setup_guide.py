@@ -99,10 +99,23 @@ class Mrerp(Base):
         STATE["menu_view"] = failed(1)
         self.assertEqual(push_setup.items("M", "MR1", "purchase"), {"known": False, "items": []})
         self.assertEqual(len(STATE["read"]), 1)
-        STATE["menu_view"] = {"known": True, "kinds": {}, "defaults": {"known": False, "observed_at": failed(1)["defaults"]["error_at"]}}   # 刚读过、读回来是空的
-        self.assertNotIn("reading", push_setup.items("M", "MR1", "purchase"))
         STATE["menu_view"] = failed(11)
         self.assertTrue(push_setup.items("M", "MR1", "purchase")["reading"])
+
+    def test_a_book_read_only_for_receipts_is_not_read_for_documents(self):
+        """01-02 真租户（D-301）：这本账套收过款、主档只存着「允许负库存」，「读到过」是真，单据的菜单却没读过：照样先读。整读过（读不出的记空）就不再读。"""
+        from pearnly_core.mrerp import masters, menus
+
+        at = datetime.now(timezone.utc).replace(tzinfo=None)
+        pages = menus.observe(None, "6:1", {"impfarev": [{"idmenu": "9", "label": "R", "linked": True}]}, at=at.isoformat())
+        fields = masters.observe(None, "6:1", {"stock_negative": "1"}, at=at.isoformat())
+        view = lambda: {**menus.view(None, pages, "6:1"), "defaults": masters.view(None, fields, "6:1")}
+        self.assertTrue(view()["known"] and view()["defaults"]["known"])
+        self.assertTrue(needs.unread(view(), at, "purchase"))
+        pages = menus.observe(pages, "6:1", {"impaptran": None}, at=at.isoformat())
+        self.assertTrue(needs.unread(view(), at, "purchase"))   # 主档还没读
+        fields = masters.observe(fields, "6:1", {"chart": [], "supplier_type": []}, at=at.isoformat())
+        self.assertEqual((needs.unread(view(), at, "purchase"), needs.unread(view(), at, "sales")), (False, True))
 
     def test_answers_are_saved_through_the_connection_and_the_company_page_refreshes(self):
         kinds, _fields = needs.used("purchase")

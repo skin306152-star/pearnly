@@ -12,25 +12,27 @@ from typing import Any, Dict, Optional, Tuple
 from pearnly_core.mrerp import masters as master_rules, menus as menu_rules
 
 
-RETRY_SECONDS = 600  # 读过一次没读到，这么久（秒）不再为出题去读：照没读到过处理，推送那一步现读再核
+RETRY_SECONDS = 600  # 读失败以后这么久（秒）不再为出题去读：照没读到过处理，推送那一步现读再核
 
 
-def unread(view: Any, now: datetime) -> bool:
-    """这份账套的导入菜单或主档还没从 MR.ERP 读到过、也不是刚读过（失败，或读回来是空的）：出题之前先读一次，读完再问（D-301：原来当「没有要选的」，出卡前
-    一题不问，保存以后才一项一项停）。``now``：与存回时（``error_at``）同一个钟、不带时区。"""
+def unread(view: Any, now: datetime, direction: Optional[str] = None) -> bool:
+    """推这个方向的票要用的导入菜单页、或主档，还没从 MR.ERP 读到过，也不是刚读失败：出题之前先读一次，读完再问（D-301：原来当「没有要选的」，
+    出卡前一题不问，保存以后才一项一项停）。按页看，不看「读过没有」：收过款、整读过主档的账套只有收款那一页和几项设置，单据的菜单照样没读过
+    （01-02 真租户）。整读一次三页都记下（读不出的记空），不会反复读。``now``：与存回时（``error_at``）同一个钟、不带时区。"""
     view = view if isinstance(view, dict) else {}
     defaults = view.get("defaults") if isinstance(view.get("defaults"), dict) else {}
-    if view.get("known") and defaults.get("known"):
+    kinds = view.get("kinds") if isinstance(view.get("kinds"), dict) else {}
+    menus = view.get("known") and all((kinds.get(kind) or {}).get("read", True) for kind in used(direction)[0])
+    if menus and defaults.get("read", defaults.get("known")):
         return False
-    return not any(_tried_lately(part, now) for part in (view, defaults))
+    return not any(_failed_lately(part, now) for part in (view, defaults))
 
 
-def _tried_lately(part: Dict[str, Any], now: datetime) -> bool:
-    """这一半没读到过、却在 :data:`RETRY_SECONDS` 内读过一次。"""
-    if part.get("known"):
+def _failed_lately(part: Dict[str, Any], now: datetime) -> bool:
+    if not part.get("error"):
         return False
     try:
-        at = datetime.fromisoformat(str(part.get("error_at") or part.get("observed_at") or "")).replace(tzinfo=None)
+        at = datetime.fromisoformat(str(part.get("error_at") or "")).replace(tzinfo=None)
     except ValueError:
         return False
     return (now - at).total_seconds() < RETRY_SECONDS

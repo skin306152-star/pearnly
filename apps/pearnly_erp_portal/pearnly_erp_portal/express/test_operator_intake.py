@@ -600,7 +600,7 @@ class Precheck(Base):
                 patch("pearnly_erp_portal.mrerp.push.picked_for", side_effect=lambda company, day: picks.append(day) or book), \
                 patch.object(operator, "intake_mrerp_body", side_effect=lambda company, doc: (bodies.append(doc.name), "receipt")), \
                 patch.object(precheck, "assumed", return_value=[]), \
-                patch.object(precheck, "mrerp_reading", side_effect=lambda company, picked: dict(reading)), \
+                patch.object(precheck, "mrerp_reading", side_effect=lambda company, doctype, picked: dict(reading)), \
                 patch.object(frappe, "get_doc", side_effect=lambda doctype, name: self.rows[name]), \
                 patch.object(precheck, "mrerp_needed", side_effect=lambda company, doctype, picked, body, kind: [menu, unit]
                              if (doctype, picked, kind) == (precheck.push.SALES, book, "receipt") else None):

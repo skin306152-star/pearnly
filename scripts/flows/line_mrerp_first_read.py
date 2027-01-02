@@ -1,7 +1,7 @@
 """流程用例：LINE 上第一张写进某本 MR.ERP 账套的票，那本的导入菜单与主档还没读到过（D-301，01-02）：先读、读完再问，出卡前问完；原来出卡前
 一题不问，保存以后才一项一项停。ERP 与 Cowork 共用这一个模块（登记表里各一行）。
 
-造数据沿用 `line_mrerp_setting`，再把读到过的导入菜单与主档清空（同刚接上的账套）。
+造数据沿用 `line_mrerp_setting`，再把读到过的清空，只留收款那一页菜单与「允许负库存」（同测试租户真实那本：收过款、没录过单据）。
 1. 照识别完的调法进来：回「正在读取 MR.ERP」+【继续】，不出卡；读取只排了一次（在脚本里截下，不连 MR.ERP）；
 2. 模拟读取任务做完（存回、按主题叫醒要接着跑的那一步），点【继续】：问应付科目；
 3. 另一张同样的情形、读取失败：不再等，点【继续】照出卡或照问别的，不会一直说在读。
@@ -22,6 +22,7 @@ TITLE = "LINE 上第一张写进某本 MR.ERP 账套的票：先读导入菜单�
 prepare, steps, judge, cleanup = setting.prepare, setting.steps, setting.judge, setting.cleanup
 
 QUEUE = """
+RECEIPTS = {"impfarev": [{"idmenu": "9", "label": "รับชำระหนี้", "linked": True}]}
 queued = []
 def catch():
     import pearnly_core.transaction.queue as queue
@@ -41,6 +42,8 @@ frappe.set_user({mr.USER!r})
 CONN, KEY = {connection!r}, {mr.SET!r}
 def unread():
     frappe.db.set_value("Cowork ERP Connection", CONN, {{"mrerp_menu_options": None, "mrerp_master_options": None}}, update_modified=False)
+    connections.observe_mrerp_menus(CONN, KEY, RECEIPTS)
+    connections.observe_mrerp_masters(CONN, KEY, {{"stock_negative": "1"}})
     frappe.db.commit()
 def read(error=None):
     connections.observe_mrerp_menus(CONN, KEY, None if error else MR_PAGES, error=error)
@@ -61,6 +64,7 @@ setattr(frappe.local, line_out.USER, {uid!r})
 CONN, KEY = {connection!r}, {base.SET!r}
 def unread():
     frappe.db.set_value(mr_choices.connections.CONNECTION, CONN, {{"menu_options": None, "master_options": None}}, update_modified=False)
+    mr_choices.observe(CONN, KEY, RECEIPTS, {{"stock_negative": "1"}})
     frappe.db.commit()
 def read(error=None):
     mr_choices.observe(CONN, KEY, None if error else MR_PAGES, None if error else MR_FIELDS, error=error)
