@@ -568,7 +568,7 @@ class Host:
         state, store = self._state_of(batch_id)
         doc = state.doc(doc_id) if state is not None else None
         if doc is not None and task == task_id and (doc.status, doc.reason) == (K.WAITING, "cc_restarted") and not doc.held:
-            other = self._finished_by_hand(state, doc)
+            other = self._finished_by_hand(store, state, doc)
             if other:   # 不自己再录一张：带那张的单号交人核对，人看过再点继续才录
                 log.warning("operator resume · batch=%s · doc=%s · %s was saved in Express meanwhile, left for a person", batch_id, doc_id, other)
                 doc.reason, doc.docnum, doc.recheck = "readback_mismatch", other, True
@@ -578,12 +578,14 @@ class Host:
             store.save(state)
 
     @staticmethod
-    def _finished_by_hand(state, doc) -> str:
+    def _finished_by_hand(store, state, doc) -> str:
         """CC 中断到自动派回之间，人可能在留下的那个 Express 里把这张的票号、对方改了再存好（D-284）：按草稿认不出它，会再录一张。回开录之后
-        这本账套里新出现的同种有效单的单号：同一个 Express 账号录的、不是这一批别的单。按草稿认得出的回空（照常认）；读不了也回空，
+        这本账套里新出现的同种有效单的单号：同一个 Express 账号录的、不是 CC 直写的（录入人记的也是这个账号，
+        看凭证头的机器标记）、也不是这一批和别的批次代录的。按草稿认得出的回空（照常认）；读不了也回空，
         录之前那一步会再读。"""
         from . import book as B
         from . import credentials
+        from .. import writer_id
         from .draft import Draft
 
         if not doc.counts_before:
@@ -598,10 +600,32 @@ class Host:
             log.warning("operator resume · the account set was not read: %s: %s", type(error).__name__, str(error)[:200])
             return ""
         user = str(credentials.user_name(credentials.target("default")) or "").strip().upper()
-        known = {number for one in state.docs for number in (one.docnum, *one.voided, *one.placeholders) if number}
-        return next((number for head in heads for number in [str(head.get("DOCNUM") or "").strip()]
-                     if number not in known and str(head.get("DOCSTAT") or "").strip().upper() != "C"
-                     and (not user or str(head.get("USERID") or "").strip().upper() == user)), "")
+        mine = [number for head in heads for number in [str(head.get("DOCNUM") or "").strip()]
+                if str(head.get("DOCSTAT") or "").strip().upper() != "C"
+                and (not user or str(head.get("USERID") or "").strip().upper() == user)]
+        if not mine:   # 平常到这里就完：下面要翻别的批次、读凭证
+            return ""
+        known = Host._entered_numbers(store, state) | writer_id.cc_written(state.account_dir, mine)
+        return next((number for number in mine if number not in known), "")
+
+    @staticmethod
+    def _entered_numbers(store, state) -> set:
+        """这本账套里 CC 代录过的单号（这一批的和别的批次的，作废的、留下空单头的也算）。别的批次有一份读不出就跳过它：多问人一次，
+        不自己再录一张。"""
+        from .session import same_book
+
+        states = [state]
+        for batch_id in store.ids():
+            if batch_id == state.id:
+                continue
+            try:
+                other = store.load(batch_id)
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                log.warning("operator resume · batch=%s was not read: %s", batch_id, type(error).__name__)
+                continue
+            if same_book(other.account_dir, state.account_dir):
+                states.append(other)
+        return {number for one in states for doc in one.docs for number in (doc.docnum, *doc.voided, *doc.placeholders) if number}
 
     def _switch_book(self, store, state, target: str, settings, info: Dict) -> None:
         """原来那本的记录挪到一边，正在用的换成这本的：以前录过就换回它的，没录过就先存一份空的。正在用的那份从不空着——空着时再换回
