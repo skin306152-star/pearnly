@@ -429,6 +429,15 @@ class Dates(Base):
             after = run.answer(name, {"day": "2026-10-30"})  # 12-16 起不许晚于今天（2026-11-11）：原来用的 12-30 改成以前的日子
             self.assertEqual(list(self.questions(after)), ["customer"])
 
+    def test_an_account_set_not_decided_yet_is_asked_in_its_own_step_not_held_at_the_day(self):
+        """01-02 真页面：收款日期那一格只写「选择账套」、没有可选的，提交原地不动。日期照收，下一步列出可选的账套。"""
+        needed = T.service.contracts.CollectionError(T.service.LEDGER_NEEDED, {"options": [{"code": "K1", "name": "LGA"}, {"code": "K2", "name": "LGB"}]})
+        with mock.patch.object(T.service, "day_options", side_effect=needed), mock.patch.object(T.service, "book_for", side_effect=needed):
+            found = run.start(SESSION, "collection")
+            self.assertNotIn("day", self.questions(found))
+            book = self.questions(found)["book"]
+            self.assertEqual([row["code"] for row in book["options"]], ["K1", "K2"])
+
     def test_a_day_after_today_is_refused_and_an_earlier_day_is_kept(self):
         # 12-16：收款日期可以选以前的、不许晚于今天（今天 = 2026-11-11）；「已定」里改日期同一条
         found = run.start(SESSION, "collection")

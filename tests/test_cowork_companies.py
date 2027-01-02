@@ -3302,6 +3302,14 @@ class ProviderLedgerTests(unittest.TestCase):
         self.assertEqual(found["default"], self.ids["T.9"])
         self.assertNotIn(self.ids["T.8"], [item["id"] for item in found["options"]])  # 选项只给可写的（覆盖的除外）
 
+    def test_a_company_that_chose_its_book_of_the_newest_year_keeps_it_when_no_book_covers_the_month(self):
+        """选过哪本就摆哪本，不因为对话停在还没有账套的月份多问一次（D-315，同 ERP）。"""
+        current_book = importlib.import_module("pearnly_cowork.companies.current_book")
+        for label in ("T.8", "T.9"):
+            with mock.patch.object(current_book, "remembered",
+                                   lambda workspace, company_identity, day, books: [b for b in books if b["label"] == label]):
+                self.assertEqual(self._ledgers("2030-01")["default"], self.ids[label])
+
     def test_books_without_a_reported_period_are_not_guessed_between(self):
         """几本都没报会计期间：分不出哪本最新，空着请人选（D-315，同 ERP）；只有一本照旧摆上。"""
         for row in self.rows:

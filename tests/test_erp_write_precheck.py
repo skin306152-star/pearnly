@@ -1148,6 +1148,10 @@ class DroppedTicket(Precheck):
             self.assertEqual([item["kind"] for item in view["items"]], ["payment"])
             asked[:] = [{**pay, "source": card.REMEMBERED}]
             self.assertEqual(self.operator.intake_view("CO-1", "I:LI-1")["state"], "ready")
+            asked[:] = [pay]   # 账套是系统摆上的、这张的日期该用的不是它（D-315）：先只问账套，别的题等账套定了再出
+            with mock.patch.object(self.operator, "_book_unsure", lambda company, result: True):
+                view = self.operator.intake_view("CO-1", "I:LI-1")
+            self.assertEqual((view["state"], view["reason"], view.get("items")), ("not_writable", "ledger_needed", None))
 
     def judge_with(self, answers, implied=(), names=("WH-1", "WH-2")):
         """收单记录 LI-1（一行 Paper、付款预选现金、两个仓的仓库题）按卡上的暂答判一次（`intake_view`，CC 引导卡）：回

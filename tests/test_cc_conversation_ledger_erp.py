@@ -151,6 +151,12 @@ class LedgersTests(_Books):
         self.assertTrue(all(not item["covers"] for item in found["options"]))
         self.assertEqual(len(found["options"]), 3)
 
+    def test_a_company_that_chose_its_book_of_the_newest_year_keeps_it_when_no_book_covers_the_month(self):
+        """01-02 真写：2026 年度选过其中一本，对话停在还没有账套的 1 月，传 12 月的票又问一次。选过哪本就摆哪本，不多问。"""
+        for key in (self.t8, self.t9):
+            choices.remember(COMPANY["name"], choices.ACCOUNT_SET, "year:2025-01-01", key, "")
+            self.assertEqual(self.ledgers("2031-01")["default"], key)
+
     def test_books_without_a_reported_period_are_not_guessed_between(self):
         """几本都没报会计期间：分不出哪本最新，空着请人选（D-315）；只有一本照旧摆上。"""
         def book(key):

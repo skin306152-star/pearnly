@@ -133,10 +133,11 @@ def ledgers(ref, period, work_scope, user, mode="") -> dict:
         chosen = (usable or [None])[0]  # 一本都不覆盖：最新一本可写的
         if len(usable) > 1 and not chosen.get("period_end"):
             chosen = None   # 几本都没报会计期间：分不出哪本最新，也不随便摆一本（同 ERP）
-        # 它自己那几个月说不出用的是它（一直写的那本不见了、同期几本没选过）：也不拿它当默认（D-315）
+        # 最新那一年该用哪本就是哪本（选过的、一直写的）；说不出（一直写的那本不见了、同期几本没选过）就空着请人选，不随便摆一本（D-315）
         own = str((chosen or {}).get("period_end") or "")[:7]
-        if own and own != month and ledgers(ref, own, work_scope, user, mode)["default"] != chosen["identity"]:
-            chosen = None
+        if own and own != month:
+            used = ledgers(ref, own, work_scope, user, mode)["default"]
+            chosen = next((item for item in usable if item["identity"] == used), None)
     marked = {id(item) for item in covering}
     ordered = covering + [item for item in sets if id(item) not in marked and item.get("writable") is not False]
     shown = ordered[:LEDGER_OPTIONS_MAX]

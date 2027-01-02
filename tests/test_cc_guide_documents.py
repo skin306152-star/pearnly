@@ -1151,6 +1151,9 @@ class LedgerEntry(Base):
         LEDGER["view"] = {"current": "B1", "options": options, "status": "set", "placed": True}
         self.assertIsNone(documents.ledger_question("S1", ["I:1", "I:2"]))
         self.assertIsNotNone(documents.ledger_question("S1", ["I:1", "I:2"], ["I:1"]))
+        refs = {f"I:{n}": f"IV-{n}" for n in range(1, 7)}
+        for unsure, detail in ((["I:1"], "IV-1"), (["I:1", "I:2", "I:3", "I:4", "I:5"], "IV-1 · IV-2 · IV-3 · +2"), (list(refs), None)):
+            self.assertEqual(documents.ledger_question("S1", list(refs), unsure, refs).get("detail"), detail)   # 全都要问的不用逐张写
         LEDGER["view"] = {"current": "B1", "options": options, "status": "set"}
         self.assertIsNone(documents.ledger_question("S1", ["I:1", "I:2"], ["I:1"]))
         LEDGER["view"] = {"current": "B1", "options": options, "status": "set", "placed": True}

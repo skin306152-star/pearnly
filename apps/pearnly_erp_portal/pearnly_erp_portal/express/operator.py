@@ -529,6 +529,12 @@ def _intake_precheck(company, doc_id, twins=True, judged=False, mates=()) -> dic
     party = result.get("supplier_name") if row.direction == "purchase" else result.get("buyer_name")
     view = {"doc_id": doc_id, "ref": result.get("doc_no") or row.name, "direction": row.direction,
             **({"party": party} if party else {})}
+    if judged and _book_unsure(company, result):
+        # 账套要人选的先只问账套：物料、仓库、付款都按账套出题，先答了换一本就白答（D-315）
+        from pearnly_erp_portal.express import conversation
+
+        return {"doc_id": doc_id, "state": "blocked", "reason": conversation.LEDGER_NEEDED,
+                "precheck": {**view, "state": card.NOT_WRITABLE, "reason": conversation.LEDGER_NEEDED}}
     # 没人定过的行按这张票写进的那本账套现算（主档后到也认上）；账套主档还不能当准、又有认不出的行：等读回，不当「没有」提新建
     waiting = line_items.refresh(doc)
     slip = _slip_item(company, doc, result)
@@ -803,6 +809,17 @@ def early_found(company, name, asked, rest=()) -> dict:
     found = found or {}
     return {"items": [item for item in found.get("items") or () if _whatever_is_answered(item)], "data": found.get("data"),
             "result": {"book": (found.get("result") or {}).get("book") or {}}}
+
+
+def _book_unsure(company, result) -> bool:
+    """本对话账套是系统自动摆上的、按这张票的日期该用的不是它（`target.pick` 同一个结论，D-315）；票面没读出日期按今天。"""
+    from pearnly_erp_portal.express import conversation, target
+
+    wanted = conversation.wanted({"name": company})
+    if not isinstance(wanted, conversation.Placed):
+        return False
+    day = str(result.get("doc_date") or "")[:10] or site_time.today().isoformat()
+    return target.pick(push._company(company), day, wanted)["reason"] == conversation.LEDGER_NEEDED
 
 
 def intake_view(company, doc_id) -> dict | None:

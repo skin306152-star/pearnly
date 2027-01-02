@@ -131,6 +131,8 @@ def _day_options(ctx, day=None):
         try:
             return service.day_options(_company(ctx), day), None
         except contracts.CollectionError as error:
+            if error.code == service.LEDGER_NEEDED:
+                return None, None   # 日期没问题，只是账套还没定：下一步就问账套，不拦在日期这一格（01-02 真页面：选了日期提交原地不动）
             return None, error
 
 

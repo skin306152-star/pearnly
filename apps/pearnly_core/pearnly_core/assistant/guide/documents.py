@@ -157,10 +157,14 @@ def reason_text(code: str) -> str:
 # ── 卡前两题 ─────────────────────────────────────────────────────────────────
 
 
-def ledger_question(session: str, doc_ids: List[str], unsure: List[str] = ()) -> Dict[str, Any] | None:
+LEDGER_REFS = 3   # 账套题下面最多写几张票号，其余写「+N」
+
+
+def ledger_question(session: str, doc_ids: List[str], unsure: List[str] = (), refs: Mapping[str, str] | None = None) -> Dict[str, Any] | None:
     """本对话账套还没定：卡最前面一道「做不做」题（A 线接缝约定，docs/work/2026-11-12-cc-book-identity.md「账套题改由引导卡承担」）。
     候选就是共用层 ``ledger.view`` 那一份（同右栏、同 pearnly_conversation_ledger），不预选；已定、或产品没有本对话账套的不出。
-    ``unsure``：产品判成「未定」的那几张——账套是系统自动摆上的、按这几张的日期该用的不是它（`ledger.fits`，D-315）：照样出，答了就是人选的。"""
+    ``unsure``：产品判成「未定」的那几张——账套是系统自动摆上的、按这几张的日期该用的不是它（`ledger.fits`，D-315）：照样出，答了就是人选的；
+    只有其中几张的，题下写出是哪几张（``refs``：单据 → 票号）。"""
     if not session:
         return None
     from pearnly_core.assistant import ledger
@@ -171,13 +175,18 @@ def ledger_question(session: str, doc_ids: List[str], unsure: List[str] = ()) ->
         return None
     if found.get("current") and not (unsure and found.get("placed")) or not found.get("options"):
         return None
-    doc_ids = list(unsure) if found.get("current") else doc_ids
+    named = []
+    if found.get("current"):
+        named = [str((refs or {}).get(doc_id) or "") for doc_id in unsure] if set(unsure) != set(doc_ids) else []
+        doc_ids = list(unsure)
+    named = [ref for ref in named if ref]
+    detail = " · ".join([*named[:LEDGER_REFS], *([f"+{len(named) - LEDGER_REFS}"] if len(named) > LEDGER_REFS else [])])
     options = [{"code": item["id"], "name": item.get("label") or item["id"],
                 **({"note": _text("guide.why.covers", {})} if item.get("covers") and _text("guide.why.covers", {}) else {})}
                for item in found["options"]]
     return {"key": LEDGER_PREFIX + session, "kind": "account_set", "group": "book", "tier": "whether",
             "title_key": "guide.q.account_set", "title_params": {"count": len(doc_ids)}, "docs": list(doc_ids),
-            "count": len(doc_ids), "options": options, "preselected": "", "remember": False, "free": False}
+            "count": len(doc_ids), "options": options, "preselected": "", "remember": False, "free": False, **({"detail": detail} if detail else {})}
 
 
 def _side(direction: str) -> str:
@@ -216,7 +225,9 @@ def card_for(company: str, doc_ids: List[str], session: str, business: str, hint
     if mismatch:
         built["questions"].insert(0, mismatch)
         built["counts"]["questions"] += 1
-    book = ledger_question(session, doc_ids, [str(fact.get("doc_id")) for fact in found.get(card_contracts.NOT_WRITABLE) or () if _ledger_needed(fact)])
+    unsure = [fact for fact in found.get(card_contracts.NOT_WRITABLE) or () if _ledger_needed(fact)]
+    book = ledger_question(session, doc_ids, [str(fact.get("doc_id")) for fact in unsure],
+                           {str(fact.get("doc_id")): str(fact.get("ref") or "") for fact in unsure})
     if book:
         built["questions"].insert(0, book)
         built["counts"]["questions"] += 1
