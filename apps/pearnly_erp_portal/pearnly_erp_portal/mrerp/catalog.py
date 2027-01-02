@@ -258,14 +258,16 @@ def pick(company, day, wanted=None) -> dict:
         if not wanted:
             return {"book": None, "reason": conversation.LEDGER_NEEDED, "options": [], "subject": ""}
         book = next((item for item in every if item["key"] == wanted), None)
-        return {"book": book, "reason": "" if book else express_contracts.NO_BOOK, "options": [], "subject": ""}
+        return {"book": book, "reason": "" if book else express_contracts.NO_BOOK, "options": [], "subject": "", **({} if book else {"away": wanted})}
     found = _for_day(every, day)
     if not found:
-        return {"book": None, "reason": express_contracts.NO_BOOK, "options": [], "subject": ""}
+        return {"book": None, "reason": express_contracts.NO_BOOK, "options": [], "subject": "",
+                "away": target.away_key(name, day, found, account_match.listed_keys(every))}
     subject, book, asks = target.remembered(name, day, found, account_match.listed_keys(every))
     if book is not None or not asks:
         return {"book": book or found[0], "reason": "", "options": [], "subject": subject if len(found) > 1 else "", "recalled": book is not None}
     return {"book": None, "reason": express_contracts.SEVERAL_BOOKS, "asks": asks, "subject": subject,
+            "away": target.away_key(name, day, found, account_match.listed_keys(every)) if asks == express_contracts.BOOK_GONE else "",
             "options": [{"code": item["key"], "name": item["label"]} for item in found]}
 
 

@@ -199,7 +199,7 @@ class ErpPickedAndRequeued(unittest.TestCase):
         return [mock.patch.object(erp_push.frappe, "db", types.SimpleNamespace(get_value=mock.Mock(side_effect=get_value))),
                 mock.patch.object(erp_push, "enabled", return_value=True),
                 mock.patch.object(erp_push, "document", return_value=doc),
-                mock.patch.object(erp_push.book_match, "answer_key", return_value="K1"),   # 这张单写进的那本（12-30）
+                mock.patch.object(erp_push.book_match, "answer_book", return_value=("K1", True)),   # 这张单写进的那本（12-30）
                 mock.patch("pearnly_erp_portal.masters.selection.several_by_tax", return_value=several)]
 
     def test_purchase_side_remembers_the_picked_supplier_and_requeues_a_job_of_several_suppliers(self):

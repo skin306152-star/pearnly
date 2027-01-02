@@ -72,6 +72,15 @@ def remembered(company, day, found, listed) -> tuple:
     return subject, book, UNCHOSEN if book is None and len(found) > 1 else ""
 
 
+def away_key(company, day, found, listed) -> str:
+    """选过、此刻不在名单里的那本的键（:func:`remembered` 要问 :data:`AWAY` 的那本；``found`` 空着——这一天一本都选不出——时同样认）；没有回空串。
+    Express 与 MR.ERP 同一条。"""
+    day = str(day)[:10]
+    following = not found or not str(found[0].get("period_start") or "")[:10] <= day <= (str(found[0].get("period_end") or "")[:10] or "9999")
+    _year, key, away = account_match.chosen_for(choices.years_chosen(company), day, {item["key"] for item in found}, listed, following)
+    return key if away else ""
+
+
 AWAY, UNCHOSEN = contracts.BOOK_GONE, "unchosen"
 
 
@@ -82,7 +91,7 @@ def hold_of(picked) -> str:
 
 def pick(company_row, day, wanted=None) -> dict:
     """``{book, reason, options}``：选出的账套（`books.for_company` 那一项），或停下的原因与可选的几份。``wanted``：本对话账套
-    （见文件头；None = 按日期选）。"""
+    （见文件头；None = 按日期选）。定下的那本此刻不在名单里的另带 ``away``（它的键）：单在等它回来。"""
     if not contracts.tax13(company_row.get("tax_id")):
         return {"book": None, "reason": contracts.NO_TAX, "options": []}
     if wanted is not None:
@@ -93,17 +102,19 @@ def pick(company_row, day, wanted=None) -> dict:
         book = named(company_row, wanted)
         if book is None:
             # 本对话账套不在名单里（没连接）：停下不另挑；``missing`` 让写账判定照实说那本没连接（`recorded_missing_text`）
-            return {"book": None, "reason": contracts.NO_BOOK, "options": [], "missing": True}
+            return {"book": None, "reason": contracts.NO_BOOK, "options": [], "missing": True, "away": wanted}
         if account_match.conflict("express", {"attributes": book}, fields={"date": day}):
             return {"book": book, "reason": contracts.PERIOD_OUTSIDE, "options": []}
         return {"book": book, "reason": "" if book["writers"] else contracts.NO_WRITER, "options": []}
     found = candidates(company_row, day)
+    listed = _listed(company_row)
     if not found:
-        return {"book": None, "reason": contracts.NO_BOOK, "options": []}
-    subject, book, asks = remembered(company_row["name"], day, found, _listed(company_row))
+        return {"book": None, "reason": contracts.NO_BOOK, "options": [], "away": away_key(company_row["name"], day, found, listed)}
+    subject, book, asks = remembered(company_row["name"], day, found, listed)
     if book is None:
         if asks:
             return {"book": None, "reason": contracts.SEVERAL_BOOKS, "asks": asks, "subject": subject,
+                    "away": away_key(company_row["name"], day, found, listed) if asks == AWAY else "",
                     "options": [{"code": item["key"], "name": option_name(item)} for item in found]}
         before = account_match.years_around(choices.years_chosen(company_row["name"]), str(day)[:10])[1]
         return {"book": found[0], "reason": "" if found[0]["writers"] else contracts.NO_WRITER, "options": [],

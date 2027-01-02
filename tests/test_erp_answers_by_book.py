@@ -292,6 +292,38 @@ class WhichBookAnAnswerBelongsTo(Books, base.PushModule):
                 mock.patch("pearnly_erp_portal.mrerp.push.picked_for", lambda company, day, recorded: {"book": {"key": f"12:{day[:4]}:{recorded}"}}, create=True):
             self.assertEqual(book_match.answer_key(CO, "2026-10-20"), "12:2026:None")
 
+    def test_it_is_still_the_chosen_one_while_that_book_is_away(self):
+        """D-289：选过的那本此刻不在名单里（单停着等它回来写进它）：答案记在它名下，回来不再问；人改选了别的，就是别的那本。一本都不剩、本对话账套
+        没连接的同样。"""
+        from pearnly_erp_portal.express import book_match
+
+        self.two_books()
+        choices.remember(CO, choices.ACCOUNT_SET, "year:2026-01-01", self.here, "")
+        self.assertEqual(book_match.answer_book(CO, "2026-10-20"), (self.here, True))
+        self.computer([book(path=OTHER, uid="vsn:9/9")])
+        self.assertEqual(book_match.answer_book(CO, "2026-10-20"), (self.here, False))
+        self.assertEqual(book_match.answer_book(CO, "2026-10-20", recorded=self.there), (self.there, True))
+        choices.remember(CO, "item", "s", choices.choice_rules.NEW, book=book_match.answer_key(CO, "2026-10-20"))
+        choices.remember(CO, choices.ACCOUNT_SET, "year:2026-01-01", self.there, "")
+        self.assertEqual(book_match.answer_book(CO, "2026-10-20"), (self.there, True))
+        choices.remember(CO, choices.ACCOUNT_SET, "year:2026-01-01", self.here, "")
+        self.computer([])
+        self.assertEqual(book_match.answer_book(CO, "2026-10-20"), (self.here, False))
+        self.assertEqual(book_match.answer_book(CO, "2026-10-20", recorded=self.there), (self.there, False))
+        self.two_books()
+        self.assertEqual(choices.chosen(CO, "item", "s", book_match.answer_key(CO, "2026-10-20")), choices.choice_rules.NEW)
+
+    def test_a_picked_party_is_not_kept_for_a_book_that_is_away(self):
+        """档上的编码是不是那本里的核不了（D-257）：不记，等它回来再问。"""
+        self.two_books()
+        choices.remember(CO, choices.ACCOUNT_SET, "year:2026-01-01", self.here, "")
+        fields = {"party_code": "S01", "seller_tax": "", "seller_name": "x", "ticket_key": "PUR-9"}
+        asked = []
+        with mock.patch.object(self.push, "_face_in", lambda *a: (CO, "purchase", fields, self.here, False)), \
+                mock.patch("pearnly_erp_portal.masters.selection.several_by_tax", lambda *a, **k: asked.append(a) or True):
+            self.assertFalse(self.push.remember_picked_party(self.push.PURCHASE, "PUR-9"))
+        self.assertEqual(asked, [])
+
 
 class TheBookOfTheOriginal(Books, base.PushModule):
     """改对话里建的采购单出的新单沿用原单的账套：提交那一刻还没排上，答案也要记在那一本（12-30 审查：记到了按日期挑的另一本）。"""

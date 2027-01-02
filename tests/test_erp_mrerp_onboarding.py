@@ -385,6 +385,7 @@ class CompanyIdentityTests(unittest.TestCase):
             return subject, book, book is None and len(found) > 1
 
         target.remembered = remembered
+        target.away_key = lambda company, day, found, listed: ""
         express_pkg.contracts, express_pkg.choices, express_pkg.conversation, express_pkg.target = (
             contracts, choices, conversation, target)
         connection = types.ModuleType("pearnly_erp_portal.mrerp.connection")

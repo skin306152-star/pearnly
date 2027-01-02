@@ -36,7 +36,7 @@ ROWS = {
 
 class Base(unittest.TestCase):
     def setUp(self):
-        self.enterContext(patch("pearnly_erp_portal.express.book_match.answer_key", return_value="BK"))   # 答案记在哪一本名下（12-29）
+        self.enterContext(patch("pearnly_erp_portal.express.book_match.answer_book", return_value=("BK", True)))   # 答案记在哪一本名下（12-29）
         self.enterContext(patch.object(frappe, "_", _same, create=True))
         self.enterContext(patch.object(operator, "_", _same))
         # 写账判定给写不了的单补单据页同一句（`precheck._said` → `pending.known_label`）：替身里没有翻译缓存
