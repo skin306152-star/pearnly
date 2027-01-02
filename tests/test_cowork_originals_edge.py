@@ -142,6 +142,10 @@ class Server(unittest.TestCase):
         with self.disk(94):
             self.assertEqual(self.put(content)[0], 200)  # 票据照收
 
+    def test_the_first_original_creates_the_folder(self):
+        with patch.dict(os.environ, {"ORIGINALS_ROOT": os.path.join(self.dir, "new")}):
+            self.assertEqual(self.put(jpeg())[0], 200)
+
     def test_a_failed_write_leaves_nothing_behind(self):
         with patch.object(self.edge.os, "link", side_effect=OSError(28, "No space left on device")), self.assertRaises(OSError):
             self.edge._create(self.edge.path_of(NAME), b"x")

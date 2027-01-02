@@ -833,7 +833,7 @@ body.pearnly-product-desk .frappe-list .result-container .result .pearnly-card-g
 	cursor: pointer;
 	/* 一页 2500 张卡：屏幕外的不排版不画，滚到才画；没画过的先按大约的高度占位 */
 	content-visibility: auto;
-	contain-intrinsic-size: auto 340px;
+	contain-intrinsic-size: auto 330px;
 }
 body.pearnly-product-desk .frappe-list .result-container .result .pearnly-card-grid > .pearnly-card:hover {
 	background: var(--card-bg);

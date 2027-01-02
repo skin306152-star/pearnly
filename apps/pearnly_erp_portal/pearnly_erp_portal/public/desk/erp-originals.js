@@ -67,10 +67,7 @@
 
 	/** 把官方上传框的「上传」换成按原件层传：每份传完照原生上传成功一样交给 `on_success`，全部成功后关框。 */
 	p.erp_upload_with = (uploader, direction, on_success, before, photo = false) => {
-		const native = uploader.upload_files;
 		uploader.upload_files = async () => {
-			// 没有选本地文件：从文件库挑的、填链接的（只有物料图片开着这两样）照原生
-			if (!uploader.uploader.files.length) return native.call(uploader);
 			if (before) await before();
 			const files = uploader.uploader.files;
 			await Promise.all(files.map(async item => {
@@ -252,7 +249,7 @@
 			item.shrunk = true;
 		}
 	};
-	/** 物料图片（物料弹窗、整页新建的表格，字段带 `item_photo`）：原生图片格不变，选的文件按原件层传；从文件库挑、填链接照原生。 */
+	/** 物料图片（物料弹窗、整页新建的表格，字段带 `item_photo`）：原生图片格不变，选的文件先缩小、再按原件层传。 */
 	const Native = frappe.ui?.form?.ControlAttachImage?.prototype;
 	if (Native) {
 		const click = Native.on_attach_click;
