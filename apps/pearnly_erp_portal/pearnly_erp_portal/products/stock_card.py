@@ -138,9 +138,22 @@ def queue_merged(gone, stays) -> None:
 
 def merged(gone, stays) -> None:
     """``gone`` 并进了 ``stays``（用户 2027-01-02）：库存卡显示两件里最新的那张；物料图片 ``stays`` 自己有就用自己的，没有用 ``gone`` 的。
-    重跑不变：带过去之后 ``stays`` 那张就是最新的。"""
+    重跑不变：带过去之后 ``stays`` 那张就是最新的。没带成的（存放处连不上）整个任务重试；带成了、只是旧图没清掉的，也留给重试和每天那趟。"""
+    from pearnly_erp_portal.products import photo_retention
+
+    try:
+        _carry(gone, stays)
+        frappe.db.commit()
+        photo_retention.trim(stays)
+        frappe.db.commit()
+    except Exception as error:  # noqa: BLE001 — 交给框架重试（最多 5 次）
+        frappe.db.rollback()
+        raise frappe.RetryBackgroundJobError("\n".join((gone, stays, frappe.get_traceback()))) from error
+
+
+def _carry(gone, stays) -> None:
     from pearnly_core.originals import registered
-    from pearnly_erp_portal.products import photo_retention, photos
+    from pearnly_erp_portal.products import photos
 
     rows = {}
     for name in sorted({gone, stays}):  # 照名字先后上锁，两件互相并也不会互等
@@ -165,8 +178,6 @@ def merged(gone, stays) -> None:
     if changes:
         # overwrite-ok: 两件物料都锁着
         frappe.db.set_value(DOCTYPE, stays, changes)
-    photo_retention.trim(stays)
-    frappe.db.commit()
 
 
 def _since(row):

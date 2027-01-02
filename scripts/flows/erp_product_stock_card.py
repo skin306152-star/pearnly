@@ -167,6 +167,19 @@ s1 = photo(); service.update_product(S, stock_card=s1.file_url); g1, pic = photo
 c1 = photo(); service.update_product(C, stock_card=c1.file_url); service.update_product(C, stock_card="")
 cards.merged(G, S); cards.merged(G, S); frappe.db.commit()
 out["merged"] = [card_of(S) == g1.content_hash, bool(frappe.db.get_value("ERP Product", S, "image_url")), len(retention._cards(S)), files_of(S)]
+# 存放处连不上：图照样带过去、要求重试，恢复后再跑清掉多的
+from pearnly_core.execution.errors import Deferred
+from pearnly_core.originals import registered
+D, E = item(" gone two"), item(" stays two")
+for _round in range(3): d = photo(); service.update_product(D, stock_card=d.file_url)
+e1 = photo(); service.update_product(E, stock_card=e1.file_url); d = photo(); service.update_product(D, stock_card=d.file_url); wait(lambda: D not in retention.over_limit())
+def down(*args, **kwargs): raise Deferred("oracle_unreachable", 10)
+real, registered.discard = registered.discard, down
+try: cards.merged(D, E); told = ""
+except frappe.RetryBackgroundJobError: told = "retry"
+registered.discard = real
+out["store_down"] = [told, card_of(E) == d.content_hash]
+cards.merged(D, E); out["store_back"] = [card_of(E) == d.content_hash, len(retention._cards(E)), files_of(E)]
 s2, own = photo(), photo(); service.update_product(S, stock_card=s2.file_url, image_url=own.file_url); kept = frappe.db.get_value("ERP Product", S, "image_url")
 cards.merged(G, S); frappe.db.commit(); out["newer_stays"] = [card_of(S) == s2.content_hash, frappe.db.get_value("ERP Product", S, "image_url") == kept]
 cards.merged(G, C); frappe.db.commit(); out["cleared_later_stays"] = frappe.db.get_value("ERP Product", C, "stock_card") or ""
@@ -180,6 +193,8 @@ print(json.dumps(out))
         {"case": "页面上三张：两张从物料页、一张从单据，物料名下当前只有一条；清除了的那件两格都空、文件真删", "seen": got, "ok": ok("sources") == [2, 1] and ok("two") == [True, 0]},
         {"case": "清掉：物料名下真删、单据行上的还在、旧单据重跑不带回来；再加一张又是当前", "seen": got,
          "ok": ok("cleared") == ["", True, True] and ok("old_entry_after_clear") == "" and ok("again")},
+        {"case": "并成一件时存放处连不上：图照样带过去、要求重试；恢复后只剩最近 3 张", "seen": got,
+         "ok": ok("store_down") == ["retry", True] and ok("store_back") == [True, 3, 4]},
         {"case": "并成一件：取两件里最新的库存卡、没有图片才用另一件的，重跑不变；更新的、后来清掉的不被盖；没有多留的", "seen": got,
          "ok": ok("merged") == [True, True, 2, 4] and ok("newer_stays") == [True, True] and ok("cleared_later_stays") == "" and ok("over") == []},
         {"case": "物料页换的是当前；晚到的旧单、带回来的旧地址都不盖它", "seen": got, "ok": ok("direct") and ok("late_entry_keeps") and ok("stale_ignored")},
