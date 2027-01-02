@@ -25,6 +25,10 @@ GUARDS = ("snapshot.fresh", "snapshot.require_clean")
 
 # (文件, 函数) → (条数, 理由)。逐处审过的结论（11-19 回滚审计）。
 REGISTERED = {
+    # 同一张单的另一个请求同一刻先存好了（transaction.keyed.taken，01-02 D-295）：自己那次插入已退回，但写计数还留着，snapshot.fresh 会误报，
+    # 所以直接回滚换新事务去读先存好的那张。插入之前两处都只读过（收银：验班次、收银台、客户、仓；开通：验单与 LINE 凭据，LIFF 是外部接口）
+    ("pearnly_erp_portal/pearnly_erp_portal/cashier/sales.py", "_insert"): (1, "撞了同一笔结账 / 退货，回先落好的那张"),
+    ("pearnly_control/pearnly_control/provisioning.py", "build_plan"): (1, "撞了同一张发号单的开通请求，回它的进度"),
     ("pearnly_erp_portal/pearnly_erp_portal/inventory/count_import.py", "discard"): (1, "只在盘点表导入出错的两处 except 里调：撤掉没提交的那半段，再删掉已提交的半截盘点（12-31）"),
     ("pearnly_control/pearnly_control/account/member_api.py", "execute"): (1, "失败分支撤销这次执行；要留的意图行服务里已先提交"),
     ("pearnly_core/pearnly_core/assistant/titles.py", "_finish"): (1, "后台取标题：领取已提交，失败日志随即提交"),
