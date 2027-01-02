@@ -2064,12 +2064,15 @@ class LineItems(LineItemsBase):
         self.judge.facts["I:LI-1"] = {"state": "waiting", "reason": "express.masters_reading", "wait": "reading"}
         watched = []
         self.enterContext(patch.object(line_questions, "_read_topic", return_value="cc-request:erp_masters:BK-1"))
+        on_mrerp = self.enterContext(patch.object(line_questions, "_on_mrerp", return_value=False))
         self.enterContext(patch.object(line_receipt, "watch", side_effect=lambda key, to, **kw: watched.append((key, to, kw))
                                        or True))
         sent = []
         self.enterContext(patch.object(line_questions, "send", side_effect=lambda to, messages, token="": sent.append(messages)))
         note, = self.begin("LI-1")
         self.assertIn("express.reason.reading", note["text"])
+        on_mrerp.return_value = True  # 接 MR.ERP 的说在读 MR.ERP（D-301）
+        self.assertIn("Reading from MR.ERP", line_questions._reading(self.docs["LI-1"])["text"])
         self.assertEqual(self.labels(note), ["Continue"])  # 12-18：读完不推，点【继续】接着问
         (key, _to, kw), = watched
         self.assertEqual(kw["topics"], ["cc-request:erp_masters:BK-1"])

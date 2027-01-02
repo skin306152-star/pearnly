@@ -12,6 +12,7 @@
 import sys
 import types
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,6 +29,7 @@ def _throw(message, exc=ValueError):
 
 
 frappe.throw = _throw
+frappe.session = types.SimpleNamespace(user="clerk@x")
 sys.modules["frappe"] = frappe
 
 STATE = {}
@@ -49,6 +51,7 @@ _module("pearnly_cowork.connections.service", adapter_of=lambda connection: STAT
         mrerp_menu=_menu_view,
         choose_mrerp_menu=lambda c, k, kind, value: STATE["saved"].append(("menu", kind, value)),
         choose_mrerp_default=lambda c, k, field, value: STATE["saved"].append(("default", field, value)))
+_module("pearnly_cowork.connections.mrerp_warm", read_soon=lambda c, k, actor: STATE["read"].append((c, k, actor)))
 _module("pearnly_cowork.assistant.tools", announce_mrerp_choices=lambda c, k: STATE["announced"].append((c, k)))
 
 from pearnly_core.mrerp import needs  # noqa: E402
@@ -69,7 +72,7 @@ def _view():
 class Base(unittest.TestCase):
     def setUp(self):
         STATE.clear()
-        STATE.update(adapters={"M": "mrerp", "E": "express"}, menu_view=_view(), saved=[], announced=[])
+        STATE.update(adapters={"M": "mrerp", "E": "express"}, menu_view=_view(), saved=[], announced=[], read=[])
 
 
 class Mrerp(Base):
@@ -87,8 +90,17 @@ class Mrerp(Base):
             self.assertEqual(found["items"][len(kinds)]["options"][0], {"code": "D1", "name": "D1 · Dept"})
 
     def test_menus_not_read_yet_are_not_known(self):
+        """D-301：从没读到过的先排一次读取、标 ``reading``（调用方等读完再问）；刚读失败的不再等，照没有题处理；隔久了再读一次。"""
         STATE["menu_view"] = {"known": False, "kinds": {}, "defaults": {}}
+        self.assertEqual(push_setup.items("M", "MR1", "purchase"), {"known": False, "items": [], "reading": True})
+        self.assertEqual(STATE["read"], [("M", "MR1", "clerk@x")])
+        failed = lambda minutes: {"known": False, "kinds": {}, "defaults": {
+            "error": "ERR_LOGIN", "error_at": (datetime.now(timezone.utc) - timedelta(minutes=minutes)).replace(tzinfo=None).isoformat()}}
+        STATE["menu_view"] = failed(1)
         self.assertEqual(push_setup.items("M", "MR1", "purchase"), {"known": False, "items": []})
+        self.assertEqual(len(STATE["read"]), 1)
+        STATE["menu_view"] = failed(11)
+        self.assertTrue(push_setup.items("M", "MR1", "purchase")["reading"])
 
     def test_answers_are_saved_through_the_connection_and_the_company_page_refreshes(self):
         kinds, _fields = needs.used("purchase")

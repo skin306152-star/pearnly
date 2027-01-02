@@ -6,9 +6,33 @@
 """
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Dict, Optional, Tuple
 
 from pearnly_core.mrerp import masters as master_rules, menus as menu_rules
+
+
+RETRY_SECONDS = 600  # 读失败以后这么久（秒）不再为出题去读：照没读到过处理，推送那一步现读再核
+
+
+def unread(view: Any, now: datetime) -> bool:
+    """这份账套的导入菜单或主档还没从 MR.ERP 读到过、也不是刚读失败：出题之前先读一次，读完再问（D-301：原来当「没有要选的」，出卡前
+    一题不问，保存以后才一项一项停）。``now``：与存回时（``error_at``）同一个钟、不带时区。"""
+    view = view if isinstance(view, dict) else {}
+    defaults = view.get("defaults") if isinstance(view.get("defaults"), dict) else {}
+    if view.get("known") and defaults.get("known"):
+        return False
+    return not any(_failed_lately(part, now) for part in (view, defaults))
+
+
+def _failed_lately(part: Dict[str, Any], now: datetime) -> bool:
+    if not part.get("error"):
+        return False
+    try:
+        at = datetime.fromisoformat(str(part.get("error_at") or "")).replace(tzinfo=None)
+    except ValueError:
+        return False
+    return (now - at).total_seconds() < RETRY_SECONDS
 
 
 def used(direction: Optional[str] = None, kinds: Optional[Tuple[str, ...]] = None
@@ -33,4 +57,4 @@ def needed(view: Any, direction: Optional[str] = None, kinds: Optional[Tuple[str
             "defaults": [field for field in fields if ((defaults.get("fields") or {}).get(field) or {}).get("needed")]}
 
 
-__all__ = ["needed", "used"]
+__all__ = ["RETRY_SECONDS", "needed", "unread", "used"]

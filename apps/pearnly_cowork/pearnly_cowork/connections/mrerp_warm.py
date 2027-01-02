@@ -25,4 +25,21 @@ def warm_soon(connection, account_set_key, actor):
     except Exception:  # noqa: BLE001 — 只是顺手核一次
         frappe.log_error(title="Cowork MR.ERP check-at-use not queued")
 
-__all__ = ["WARM_GAP", "warm_soon"]
+
+
+def read_topic(connection) -> str:
+    """这条 MR.ERP 连接的导入菜单与主档读完一次的主题（LINE 等着出题时叫醒）。"""
+    return f"cowork:mrerp-masters:{connection}"
+
+
+def read_soon(connection, account_set_key, actor):
+    """这份账套还没读到过、出题要它（D-301）：排一次读取，与人点的「读取」同一件（同一连接同一账套只排一件）；不算人点的，账号带被踢标记时
+    不登录。直接入队、不挂在提交之后：判定只看不写，这一步会回滚。"""
+    from pearnly_core.transaction import queue
+
+    queue.enqueue_once("pearnly_cowork.connections.mrerp_menu_reader.run", queue="short",
+                       job_id=f"cowork-mrerp-menus::{connection}::{account_set_key}", timeout=JOB_TIMEOUT_SECONDS,
+                       connection=connection, account_set_key=account_set_key, actor=actor, manual=False)
+
+
+__all__ = ["WARM_GAP", "read_soon", "read_topic", "warm_soon"]

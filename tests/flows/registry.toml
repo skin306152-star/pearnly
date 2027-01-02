@@ -5200,6 +5200,40 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.line.mrerp-first-read"
+title = "ERP LINE 第一张写进某本 MR.ERP 账套的票：先读导入菜单与主档，读完再问，出卡前问完（01-02 D-301；不连 LINE、不连 MR.ERP）"
+module = "scripts/flows/line_mrerp_first_read.py"
+product = "erp"
+start = "/desk/pearnly-purchase"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+camera = false
+covers = [
+  "apps/pearnly_core/pearnly_core/mrerp/needs.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/precheck.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_questions.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/mrerp/choices.py",
+]
+
+[[flow]]
+id = "cowork.line.mrerp-first-read"
+title = "Cowork LINE 第一张写进某本 MR.ERP 账套的票：先读导入菜单与主档，读完再问，出卡前问完（01-02 D-301；不连 LINE、不连 MR.ERP）"
+module = "scripts/flows/line_mrerp_first_read.py"
+product = "cowork"
+start = "/desk/pearnly-intake"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+camera = false
+covers = [
+  "apps/pearnly_core/pearnly_core/mrerp/needs.py",
+  "apps/pearnly_cowork/pearnly_cowork/assistant/guided/push_setup.py",
+  "apps/pearnly_cowork/pearnly_cowork/connections/mrerp_warm.py",
+  "apps/pearnly_cowork/pearnly_cowork/line/ask.py",
+]
+
+[[flow]]
 id = "erp.line.mrerp-setting"
 title = "ERP LINE 问 MR.ERP 应付科目：题问出去以后后台读回主档、不用问了，人点的照记、票接着出卡，不再反复回「已失效」（12-27 D-136；不连 LINE、不连 MR.ERP）"
 module = "scripts/flows/line_mrerp_setting.py"

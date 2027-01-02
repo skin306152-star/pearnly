@@ -1769,6 +1769,26 @@ class MrErp(Precheck):
         self.assertEqual(self.precheck.resume("CO-1", ["P:PI-1"]), [])
         self.assertEqual(self.sent, [])
 
+    def test_a_book_never_read_is_read_before_anything_is_asked(self):
+        """D-301：这本账套还没从 MR.ERP 读到过导入菜单与主档：排一次读取、判「在读」，不当没有题；读到后照常问；刚读失败的不再等。"""
+        from datetime import datetime, timedelta
+
+        self.switch(True)
+        now, queued = datetime(2027, 1, 2, 12), []
+        view = {"menus": {"known": False, "kinds": {}}, "masters": {"known": False, "fields": {}}}
+        with mock.patch.object(self.precheck.mrerp_choices, "views", lambda row, book=None: (view["menus"], view["masters"])), \
+                mock.patch.object(self.precheck.mrerp_choices, "now_datetime", lambda: now), \
+                mock.patch.object(self.precheck.mrerp_choices, "read_soon", lambda *book: queued.append(book)):
+            found, = self.precheck.check("CO-1", ["P:PI-1"])["documents"]
+            self.assertEqual((found["state"], found["reason"], found["wait"]), (card.WAITING, "collection.mrerp_reading", card.WAIT_READING))
+            self.assertEqual(queued, [("MR1", "12:3")])
+            view["masters"].update(error="ERR_LOGIN", error_at=(now - timedelta(minutes=1)).isoformat())
+            self.assertEqual(self.precheck.check("CO-1", ["P:PI-1"])["documents"][0]["state"], card.CHECK)
+            self.assertEqual(len(queued), 1)
+            view["menus"], view["masters"] = mrerp_views()
+            self.assertEqual(len(self.precheck.check("CO-1", ["P:PI-1"])["documents"][0]["items"]), 2)
+            self.assertEqual(len(queued), 1)
+
     def test_imported_queued_unknown_and_unsupported_documents(self):
         self.switch(True)
         docs = fake.STATE.db.table(self.push.PURCHASE)

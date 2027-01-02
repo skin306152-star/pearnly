@@ -289,13 +289,26 @@ def _read_key(name) -> str:
 
 
 def _read_topic(doc) -> str:
-    """这张写进的那本账套主档请求读完时叫醒的主题（`cc_desktop.requests._wake`）；接 MR.ERP、定不出账套的回空（不等）。"""
+    """这张写进的那本账套主档请求读完时叫醒的主题（`cc_desktop.requests._wake`）；接 MR.ERP 的是那本导入菜单与主档读完
+    （`mrerp.choices.read_topic`，D-301）；主档还在整读、定不出账套的回空（不等）。"""
     from pearnly_erp_portal.express import book_match, contracts as express_contracts
 
     if book_match.mrerp_waiting(doc.company):
         return ""
+    if _on_mrerp(doc):
+        from pearnly_erp_portal.express import operator
+        from pearnly_erp_portal.mrerp import choices
+
+        book = operator._intake_picked(doc.company, doc).get("book") or {}
+        return choices.read_topic(book["connection"], book["key"]) if book.get("connection") and book.get("key") else ""
     book = line_items._book(doc, json.loads(doc.result or "{}"))
     return f"cc-request:{express_contracts.MASTERS_REQUEST}{book['key']}" if book and book.get("key") else ""
+
+
+def _on_mrerp(doc) -> bool:
+    from pearnly_erp_portal.mrerp import push as mrerp_push
+
+    return mrerp_push.handles(doc.company)
 
 
 def _park(payload, doc) -> bool:
@@ -335,10 +348,10 @@ def _release(payload, names=None) -> list:
 
 
 def _reading(doc) -> dict:
-    """「对方 · 单号 / 正在读取 Express 账套」+【继续】（12-18：读完不推送，点了接着问 / 出卡；还没读完再说一次这句）。"""
+    """「对方 · 单号 / 正在读取 Express 账套（接 MR.ERP 的写 MR.ERP）」+【继续】（12-18：读完不推送，点了接着问 / 出卡；还没读完再说一次这句）。"""
     from pearnly_core.line_ui import more as line_more
 
-    return {**_text("\n".join(part for part in (line_items.heading(doc), _("express.reason.reading")) if part)),
+    return {**_text("\n".join(part for part in (line_items.heading(doc), _("Reading from MR.ERP") if _on_mrerp(doc) else _("express.reason.reading")) if part)),
             "quickReply": line_more.quick_reply(_more_data("r"))}
 
 
