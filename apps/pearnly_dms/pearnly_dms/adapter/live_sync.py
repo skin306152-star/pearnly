@@ -22,6 +22,8 @@
   由凌晨全量完成；车辆、公司这类小组照常立即整组重读（`change_sync._request_refresh`）。
 * 某个模块的使用记录读不懂（对方改版）：只跳过它，其余模块照常；车辆、公司组读不懂满 10 分钟，
   这一轮后台任务改走整组重读兜底，每组每小时至多一次（`change_sync._fallback_refresh`，2026-10-13）。
+* 一轮没读成（登录失败、连不上）记一行错误码；连着 `STALL_SECONDS` 都没读成，任务报失败、Error Log 记一条，
+  之后每 `ALERT_SECONDS` 至多再记一条（2027-01-02：以前只把错误码当返回值，同步停了任务仍显示成功）。让路、排队不算失败。
 * 读档账号的会话刚被人顶掉（有人拿它登录了网页）时，接下来一段时间不再为了同步去登录，
   免得每分钟把那个人踢下线一次。
 """
@@ -29,6 +31,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from typing import Optional, Tuple
 
 import frappe
@@ -41,6 +44,19 @@ DEFAULT_HOURS = "6-22"
 HEAVY_DATASETS = frozenset({"customers", "geo"})
 _THROTTLE_KEY = "pearnly:dms:live-sync:last"
 JOB_TIMEOUT = 300
+#: 连着这么久一轮都没读成，就当同步停了。
+STALL_SECONDS = 1800
+#: 同步一直停着时，隔这么久才再记一条 Error Log。
+ALERT_SECONDS = 6 * 3600
+#: 两次失败隔得比这久就不算连着（夜里不跑）。要比被顶掉之后的停手时间（`session_cache.KICK_BACKOFF_SECONDS`，15 分钟）宽：
+#: 账号一直有人占着时每 15 分钟才试一次，也要算连着。
+FAILURE_GAP_SECONDS = 2400
+_FAILING_KEY = "pearnly:dms:live-sync:failing:"
+_ALERTED_KEY = "pearnly:dms:live-sync:alerted:"
+
+
+class LiveSyncStalled(Exception):
+    """白天同步连着 `STALL_SECONDS` 没读成。只带错误码；后台任务框架据此记 Error Log、任务显示失败。"""
 
 
 def interval_seconds() -> int:
@@ -102,7 +118,7 @@ def tick() -> None:
 
 
 def pull(endpoint: str) -> dict:
-    """一轮增量：复用会话读使用记录，补读被点名的记录。从不抛异常。"""
+    """一轮增量：复用会话读使用记录，补读被点名的记录。只在同步停了太久时抛 `LiveSyncStalled`（见文件头）。"""
     from pearnly_dms.adapter import change_sync, session_cache
     from pearnly_dms.adapter.operations import run_logged_in
     from pearnly_dms.snapshots import store
@@ -115,7 +131,8 @@ def pull(endpoint: str) -> dict:
 
     def work(client, adapter):
         # 后台这一轮才做"读不懂太久就整组重读车辆/公司"的兜底（操作员顺手同步不做）。
-        change_sync.catch_up(endpoint, client=client, background=True)
+        if change_sync.catch_up(endpoint, client=client, background=True) is False:
+            return {"ok": False, "error_code": "ERR_DMS_CHANGES_UNREAD"}
         return {"ok": True}
 
     try:
@@ -123,8 +140,37 @@ def pull(endpoint: str) -> dict:
                                read_only_batch=True)
     except Exception:
         logger.warning("[dms live sync] round did not finish", exc_info=True)
-        return {"ok": False}
-    return result if isinstance(result, dict) else {"ok": False}
+        result = None
+    result = result if isinstance(result, dict) else {"ok": False}
+    _note_round(endpoint, result)
+    return result
+
+
+def _note_round(endpoint: str, result: dict) -> None:
+    """记这一轮成没成；连着失败太久就抛 `LiveSyncStalled`。"""
+    if result.get("busy"):
+        return
+    try:
+        cache = frappe.cache()
+        failing = cache.make_key(_FAILING_KEY + endpoint)
+        alerted = cache.make_key(_ALERTED_KEY + endpoint)
+        if result.get("ok"):
+            cache.delete(failing, alerted)
+            return
+        now = int(time.time())
+        cache.set(failing, now, nx=True)
+        cache.expire(failing, FAILURE_GAP_SECONDS)
+        seconds = now - int(cache.get(failing) or now)
+        stalled = seconds >= STALL_SECONDS and bool(cache.set(alerted, "1", nx=True, ex=ALERT_SECONDS))
+    except Exception:
+        logger.warning("[dms live sync] could not keep the failure count", exc_info=True)
+        seconds, stalled = 0, False
+    if result.get("ok"):
+        return
+    code = str(result.get("error_code") or "ERR_UNEXPECTED")
+    logger.warning("[dms live sync] round failed: %s (failing for %s s)", code, seconds)
+    if stalled:
+        raise LiveSyncStalled(f"DMS live sync has not read for {seconds // 60} minutes: {code}")
 
 
 def _admin_account_in_use(endpoint: str) -> bool:

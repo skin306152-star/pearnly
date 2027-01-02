@@ -189,8 +189,9 @@ class FakeCache:
             return True
         return False
 
-    def delete(self, key):
-        self.values.pop(key, None)
+    def delete(self, *keys):
+        for key in keys:
+            self.values.pop(key, None)
 
 
 class ChangeSyncTests(unittest.TestCase):
@@ -855,6 +856,114 @@ class ChangeSyncTests(unittest.TestCase):
         self.assertTrue(entry["dirty_since"])
         self.assertEqual([item["dataset"] for item in self.manual.requests], ["customers"])
         self.assertEqual(self.store.verified[0][0], "59")
+
+
+class TimedCache(FakeCache):
+    """带过期的假 Redis（时钟由测试拨）。"""
+
+    def __init__(self):
+        super().__init__()
+        self.now, self.until = 1_000_000.0, {}
+
+    def _sweep(self):
+        for key in [key for key, at in self.until.items() if at <= self.now]:
+            self.values.pop(key, None)
+            self.until.pop(key)
+
+    def set(self, key, value, nx=False, ex=None):
+        self._sweep()
+        done = super().set(key, value, nx=nx)
+        if done and ex:
+            self.until[key] = self.now + ex
+        return done
+
+    def get(self, key):
+        self._sweep()
+        return super().get(key)
+
+    def expire(self, key, seconds):
+        self.until[key] = self.now + seconds
+
+    def delete(self, *keys):
+        for key in keys:
+            self.values.pop(key, None)
+            self.until.pop(key, None)
+
+
+class LiveSyncStallTests(unittest.TestCase):
+    """白天同步停了要看得出来（2027-01-02）：以前登录失败、连不上只当返回值，任务仍显示成功。"""
+
+    baseline = ChangeSyncTests.baseline
+
+    def setUp(self):
+        ChangeSyncTests.setUp(self)
+        from pearnly_dms.adapter import live_sync
+        self.live = live_sync
+        self.timed = TimedCache()
+        self.outcome = {"ok": False, "error_code": "ERR_DMS_UNREACHABLE", "raw_error": "secret body"}
+        operations = types.ModuleType("pearnly_dms.adapter.operations")
+        operations.run_logged_in = lambda endpoint, fn, **_kwargs: (
+            fn(self.log, None) if self.outcome is None else self.outcome)
+        self.store.state = self.baseline()
+        for item in (patch.dict(sys.modules, {"pearnly_dms.adapter.operations": operations}),
+                     patch.object(live_sync, "_admin_account_in_use", return_value=False),
+                     patch.object(live_sync.frappe, "cache", Mock(return_value=self.timed), create=True),
+                     patch.object(live_sync.time, "time", side_effect=lambda: self.timed.now)):
+            self.enterContext(item)
+
+    def rounds(self, minutes):
+        """每分钟一轮；回抛出 `LiveSyncStalled` 的那几分钟。"""
+        raised = []
+        for minute in range(minutes):
+            try:
+                self.live.pull("PRIMARY")
+            except self.live.LiveSyncStalled as error:
+                raised.append(minute)
+                self.assertNotIn("secret", str(error))
+                self.assertIn(self.outcome["error_code"], str(error))
+            self.timed.now += 60
+        return raised
+
+    def test_a_failed_round_says_its_code_and_a_long_stall_fails_the_job_once(self):
+        with self.assertLogs(self.live.logger, "WARNING") as logs:
+            self.assertEqual(self.rounds(30), [])
+        self.assertEqual(len(logs.output), 30)
+        self.assertIn("ERR_DMS_UNREACHABLE", logs.output[0])
+        self.assertEqual(self.rounds(300), [0])      # 满半小时那一轮，之后 6 小时内不再报
+        self.assertEqual(self.rounds(100), [60])     # 还停着：6 小时后再报一次
+
+    def test_a_good_round_or_a_long_pause_starts_over(self):
+        self.rounds(29)
+        good, bad = {"ok": True}, self.outcome
+        self.outcome = good
+        self.assertEqual(self.rounds(1), [])
+        self.outcome = bad
+        self.assertEqual(self.rounds(30), [])
+        self.timed.now += 8 * 3600                   # 夜里不跑：第二天早上的第一次失败不算连着
+        self.assertEqual(self.rounds(30), [])
+
+    def test_an_account_taken_over_all_day_is_a_stall_too(self):
+        """被顶掉后停 15 分钟才再试：隔着停手时间的几次失败也算连着。"""
+        from pearnly_dms.adapter import session_cache
+        self.outcome = {"ok": False, "error_code": "ERR_DMS_CONCURRENT_LOGIN"}
+        raised = 0
+        for _try in range(4):
+            raised += len(self.rounds(1))
+            self.timed.now += session_cache.KICK_BACKOFF_SECONDS
+        self.assertEqual(raised, 1)
+
+    def test_giving_way_is_not_a_failure(self):
+        self.outcome = {"ok": False, "error_code": "ERR_DMS_SNAPSHOT_BUSY", "busy": True}
+        with self.assertNoLogs(self.live.logger, "WARNING"):
+            self.assertEqual(self.rounds(60), [])
+
+    def test_a_log_that_cannot_be_reached_counts_as_a_failed_round(self):
+        self.outcome, self.log = None, FakeEventLog(failing=[module for module, *_rest in self.sync.MODULES])
+        self.assertEqual(self.live.pull("PRIMARY"), {"ok": False, "error_code": "ERR_DMS_CHANGES_UNREAD"})
+
+    def test_a_broken_cache_never_breaks_the_round(self):
+        self.live.frappe.cache.side_effect = RuntimeError("redis down")
+        self.assertEqual(self.live.pull("PRIMARY"), self.outcome)
 
 
 class CustomerIdProbeTests(unittest.TestCase):

@@ -256,11 +256,14 @@ def catch_up(endpoint, *, client, background=False):
     """**从不抛异常**：同步是顺手做的，坏了也不能让操作员那一笔变成失败。
 
     `background=True` 只由白天同步（`live_sync.pull`）传：读不懂太久时才做整组重读兜底。
-    操作员那一笔顺手同步时不传 —— 不在操作员的路径上新增重读。"""
+    操作员那一笔顺手同步时不传 —— 不在操作员的路径上新增重读。
+
+    返回读到没有：使用记录连不上、中途出错回 ``False``（白天同步据此记失败）；读到了、或这一轮不用读回 ``True``。"""
     try:
-        _catch_up(endpoint, client=client, background=background)
+        return _catch_up(endpoint, client=client, background=background) is not False
     except Exception:
         logger.warning("[dms changes] 顺手同步没做完（不影响本次操作）", exc_info=True)
+        return False
 
 
 def _catch_up(endpoint, *, client, background=False):
@@ -279,8 +282,8 @@ def _catch_up(endpoint, *, client, background=False):
             _establish_baseline(endpoint, client=client, actor=SERVICE_ACTOR,
                                 base=state, expected_scope=expected_scope)
             return
-        _pull(endpoint, client=client, state=state, expected_scope=expected_scope,
-              background=background)
+        return _pull(endpoint, client=client, state=state, expected_scope=expected_scope,
+                     background=background)
     finally:
         _release(expected_scope, token)
 
@@ -360,6 +363,7 @@ def _pull(endpoint, *, client, state, expected_scope, background=False):
     store.merge_change_state(endpoint, incoming, base=state, expected_scope=expected_scope)
     if background:
         _fallback_refresh(endpoint, modules, actor=actor)
+    return not unreachable
 
 
 def _probe_new_customers(endpoint, *, client, state, expected_scope, started):
