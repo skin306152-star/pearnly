@@ -13,9 +13,11 @@ TITLE = "代录在 Express 留了一张未存完的单：卡片与收尾那句�
 USER = base.USER
 NUMBER = "RR-FLOW-LEFT"
 cleanup = base.cleanup
+REASON = "[OPERATOR_PARTIAL_SAVED] " + NUMBER
+OPERATOR = {"reason": "partial_saved", "partial": {"docnum": NUMBER, "missing": ["total", "lines"]}}
 
 
-def prepare(lab, manifest):
+def prepare(lab, manifest, reason=REASON, operator=OPERATOR):
     params = base.prepare(lab, manifest)
     lab.keep_fields(manifest["site"], "User", USER, ["language"])
     return {**params, **lab.python(manifest["site"], f"""
@@ -30,9 +32,9 @@ task = {params["task"]!r}
 session = frappe.db.get_value(tasks.DOCTYPE, task, "session_id")
 frappe.local.lang = "zh"
 toolrun.remember_lang(session)
-reason = "[OPERATOR_PARTIAL_SAVED] " + {NUMBER!r}
+reason = {reason!r}
 frappe.db.set_value("Pearnly CC Job", {params["lost_job"]!r}, {{"status": "manual", "reason": reason, "meta_json": json.dumps(
-    {{"operator": {{"reason": "partial_saved", "partial": {{"docnum": {NUMBER!r}, "missing": ["total", "lines"]}}}}}})}}, update_modified=False)
+    {{"operator": {operator!r}}})}}, update_modified=False)
 jobs.products.job_changed(jobs.find_by_name({params["lost_job"]!r}))
 frappe.db.commit()
 frappe.local.lang = "th"

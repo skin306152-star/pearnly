@@ -1148,6 +1148,22 @@ covers = [
 ]
 
 [[flow]]
+id = "cc.operator.mismatch-number"
+title = "代录存进去的与草稿不符：卡片与收尾那句写明要核对的单号（01-02）"
+module = "scripts/flows/cc_operator_mismatch_number.py"
+start = "/assistant?c={session}"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_core/pearnly_core/express_rules/push/common.py",
+  "apps/pearnly_core/pearnly_core/express_operator/feed.py",
+  "apps/pearnly_core/pearnly_core/express_operator/tasks.py",
+  "frontend/assistant/src/components/tool-uis/operator-choose.tsx",
+  "frontend/assistant/src/components/tool-uis/operator-words.ts",
+]
+
+[[flow]]
 id = "cc.operator.left-void"
 title = "代录在 Express 里留下空单头：卡上给【作废】，点了带着单号交回原来那台电脑；旧版 CC 桌面版的回执照旧只有【重试】（D-19）"
 module = "scripts/flows/cc_operator_left_void.py"
