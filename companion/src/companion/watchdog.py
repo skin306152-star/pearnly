@@ -59,6 +59,8 @@ class Progress:
 
 # 全进程一份（代录在取任务线程上串行，一次只录一张）
 OPERATOR = Progress()
+# 直写的写入程序还在往下写（``shared_write._run_runner_once`` 过了时限以后每看一次刷新一次）：写多久都不算取任务线程卡死（D-281）
+WRITER = Progress(fresh_s=30.0)
 
 
 class HealBackoff:

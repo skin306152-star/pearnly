@@ -1025,7 +1025,7 @@ class TrayApp(QObject):
         )
         limit = watchdog.stall_limit_seconds(heartbeat)
         stalled = w.stall_seconds()
-        if not watchdog.is_stalled(stalled, limit):
+        if not watchdog.is_stalled(stalled, limit) or watchdog.WRITER.fresh():
             return
         if not self._heal.allowed():
             log.error("worker 反复卡死且自愈已达上限,停手改报错(请检查账套路径/网络)")
