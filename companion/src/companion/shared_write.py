@@ -43,6 +43,7 @@ from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple, Un
 import dbf
 
 from . import cdx_reindex
+from . import watchdog
 from . import dbf_schema as S
 from .logger import get_logger
 
@@ -55,10 +56,14 @@ SLOW_SECONDS = 5.0
 # 定结果（12-04 主会话）。runner 保证自己会结束：拿表头 / 索引锁前先探、不进 Harbour 的无限等待，一次 APPLY 累计等锁最多 30 秒
 # （额度用完回「撞上」撤回），撤回另有 30 秒
 APPLY_TIMEOUT_SECONDS = 60
-# 跑过时限之后最多再等多久才不等了（秒，code review 1204 第 6 条）：APPLY 时限 + 撤回那份 30 秒额度 + 余量。到这里仍不结束 runner（同上），
-# 只是 CC 不再等它：这次按「结果待定、没撤干净」报（不重试、转人工），临时目录与撤销日志留着；下次启动等 runner 自己结束了，
-# 按它留下的输出（撤干净了就只清目录）或撤销日志收尾
-RUNNER_GIVE_UP_SECONDS = APPLY_TIMEOUT_SECONDS + 30 + 60
+# 过了时限以后一直等到它结束（D-281）：热门物料一张单要连带改几千上万处，网络盘上每处约 32 毫秒，写几分钟是正常的；以前到 150 秒就不等，
+# 它随后自己写完，单先出现、CC 下次启动又按「没读回核对过」撤掉。只有连着这么久一点进展都没有（:func:`_runner_progress`）才当它真卡住：
+# 等锁一份额度 30 秒 + 断网时单个动作约 19 秒 + 余量。这时仍不结束 runner（同上），只是 CC 不再等：按「结果待定、没撤干净」报（不重试、
+# 转人工），临时目录与撤销日志留着，等它自己结束了再按它留下的输出或撤销日志收尾
+RUNNER_STALL_SECONDS = 90
+RUNNER_LOOK_SECONDS = 5    # 过了时限后隔多久看一次有没有进展
+WRITER_AFTER_SECONDS = 300  # 写久了的那张写完之后，读回与收尾最多再给看门狗留这么久
+RUNNER_SAY_SECONDS = 60    # 隔多久往日志写一句还在写
 # runner 等一行的锁最多多久（秒）：Express 录单时会锁住对方主档那一行到保存（11-12 P0），探过占用后正常拿得到
 ROW_LOCK_SECONDS = 10
 
@@ -1224,8 +1229,8 @@ def _run_runner(cmd: List[str], action: str, folder: Optional[Path] = None) -> b
 def _run_runner_once(cmd: List[str], action: str, folder: Optional[Path] = None) -> bool:
     """跑 runner 到它自己结束，回是否超过了 :data:`APPLY_TIMEOUT_SECONDS`。
 
-    超时不结束进程：Harbour 写行 / 改索引页面时被结束会留半页（12-04 主会话）。超过时限记「结果待定」接着等，
-    结果照常按它的输出与读回定；runner 自己的等锁有累计上限，不会无限挂着。
+    超时不结束进程：Harbour 写行 / 改索引页面时被结束会留半页（12-04 主会话）。超过时限记「结果待定」接着等，只要它还在往下写就一直等
+    （D-281），结果照常按它的输出与读回定；runner 自己的等锁有累计上限，不会无限挂着。
 
     ``folder``：这次写入的临时目录，记下 runner 的进程号（:data:`RUNNER_PID_FILE`）——CC 被杀后 runner 子进程还会接着跑完，
     启动恢复看到它还活着就不动这个目录（code review 1204 第 1 条）。"""
@@ -1241,20 +1246,61 @@ def _run_runner_once(cmd: List[str], action: str, folder: Optional[Path] = None)
     except subprocess.TimeoutExpired:
         log.warning("[shared-write] runner %s still running after %ss: result pending, waiting for it to finish", action,
                     APPLY_TIMEOUT_SECONDS)
-    started = time.monotonic()
-    try:
-        proc.wait(timeout=max(1, RUNNER_GIVE_UP_SECONDS - APPLY_TIMEOUT_SECONDS))
-    except subprocess.TimeoutExpired:
-        log.error("[shared-write] runner %s still running after %ss: no longer waited for (not ended); its folder is kept",
-                  action, RUNNER_GIVE_UP_SECONDS)
-        raise RunnerAbandoned(f"runner {action} still running after {RUNNER_GIVE_UP_SECONDS}s, result pending") from None
+    started = moved = said = time.monotonic()
+    seen = _runner_progress(proc, folder)
+    while True:
+        watchdog.WRITER.mark()
+        try:
+            proc.wait(timeout=RUNNER_LOOK_SECONDS)
+            break
+        except subprocess.TimeoutExpired:
+            pass
+        now, look = time.monotonic(), _runner_progress(proc, folder)
+        if look != seen:
+            seen, moved = look, now
+        elif now - moved >= RUNNER_STALL_SECONDS:
+            log.error("[shared-write] runner %s made no progress for %ss: no longer waited for (not ended); its folder is kept",
+                      action, RUNNER_STALL_SECONDS)
+            raise RunnerAbandoned(f"runner {action} made no progress for {RUNNER_STALL_SECONDS}s, result pending") from None
+        if now - said >= RUNNER_SAY_SECONDS:
+            said = now
+            log.info("[shared-write] runner %s is still writing, %.0fs past the time limit", action, now - started)
+    watchdog.WRITER.mark(hold_s=WRITER_AFTER_SECONDS)
     log.warning("[shared-write] runner %s finished %.1fs after the time limit (exit %s); result from its output and read-back",
                 action, time.monotonic() - started, proc.returncode)
     return True
 
 
+def _runner_progress(proc, folder: Optional[Path]) -> tuple:
+    """runner 走到哪了：它读写过几次盘（Windows 记在进程上，只问系统、不碰账套文件；卡在断掉的网络盘上时不动），加上它写的撤销日志与输出
+    有多长。两次一样 = 这段时间没动。"""
+    sizes = []
+    for name in ("undo.txt", "out.log", "undo-out.log") if folder is not None else ():
+        try:
+            sizes.append((Path(folder) / name).stat().st_size)
+        except OSError:
+            sizes.append(-1)
+    return (_io_count(proc), *sizes)
+
+
+def _io_count(proc) -> int:
+    """这个进程读写过几次盘；问不到回 0（只看日志长短）。"""
+    handle = getattr(proc, "_handle", None)
+    if os.name != "nt" or not handle:
+        return 0
+    try:
+        import ctypes
+
+        counts = (ctypes.c_ulonglong * 6)()   # IO_COUNTERS：读、写、其他各几次，再各几个字节
+        ask = ctypes.windll.kernel32.GetProcessIoCounters
+        ask.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        return sum(counts[:3]) if ask(int(handle), ctypes.byref(counts)) else 0
+    except Exception:  # noqa: BLE001 — 问不到只是少一个依据
+        return 0
+
+
 class RunnerAbandoned(Exception):
-    """runner 过了 :data:`RUNNER_GIVE_UP_SECONDS` 还没结束：CC 不再等（进程没结束），结果待定。"""
+    """runner 连着 :data:`RUNNER_STALL_SECONDS` 没有进展：CC 不再等（进程没结束），结果待定。"""
 
 
 def _result(text: str, ops: Sequence[Op]) -> Applied:

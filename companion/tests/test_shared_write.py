@@ -7,9 +7,11 @@ from __future__ import annotations
 
 import datetime as dt
 import subprocess
+import sys
 import time
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 
 import dbf
 import pytest
@@ -233,48 +235,70 @@ def test_a_late_runner_whose_undo_fails_says_so(book, runner):
     assert caught.value.undone is False
 
 
-def test_the_runner_is_waited_for_past_the_limit_and_never_ended(monkeypatch):
-    events = []
+class _Slow:
+    """一直不结束的写入程序：``ends_at`` 秒结束（None = 不结束），``works_until`` 秒之前每看一次都有进展。钟是假的。"""
 
-    class _Proc:
-        returncode = 0
+    pid, returncode = 4321, 0
 
-        def wait(self, timeout=None):
-            events.append(timeout)
-            if timeout == W.APPLY_TIMEOUT_SECONDS:
-                raise W.subprocess.TimeoutExpired("runner", timeout)
+    def __init__(self, monkeypatch, ends_at=None, works_until=0.0):
+        self.now, self.ends_at, self.works_until, self.killed = 0.0, ends_at, works_until, False
+        monkeypatch.setattr(W.subprocess, "Popen", lambda *a, **k: self)
+        monkeypatch.setattr(W.time, "monotonic", lambda: self.now)
+        monkeypatch.setattr(W, "_io_count", lambda _proc: min(self.now, self.works_until))
 
-        def kill(self):   # pragma: no cover - 不该被调用
-            events.append("kill")
+    def wait(self, timeout=None):
+        assert timeout   # 每次都有时限：取任务线程不会卡死在这里
+        if self.ends_at is not None and self.now + timeout >= self.ends_at:
+            self.now = max(self.now, self.ends_at)
+            return 0
+        self.now += timeout
+        raise W.subprocess.TimeoutExpired("runner", timeout)
 
-        terminate = kill
+    def kill(self):
+        self.killed = True
 
-    monkeypatch.setattr(W.subprocess, "Popen", lambda *a, **k: _Proc())
+    terminate = kill
+
+
+@pytest.mark.parametrize("seconds", [61, 151, 290, 3600])
+def test_a_runner_that_goes_on_writing_is_waited_for_to_the_end(monkeypatch, seconds):
+    """D-281：以前过了 150 秒就不等，写入程序随后自己写完，单先出现、CC 下次启动又撤掉。"""
+    slow = _Slow(monkeypatch, ends_at=seconds, works_until=seconds)
+    marked = []
+    monkeypatch.setattr(W.watchdog, "WRITER", SimpleNamespace(mark=lambda hold_s=0: marked.append(slow.now)))
     assert W._run_runner(["runner", "APPLY"], "APPLY") is True
-    assert events == [W.APPLY_TIMEOUT_SECONDS, W.RUNNER_GIVE_UP_SECONDS - W.APPLY_TIMEOUT_SECONDS]
+    assert slow.now == seconds and not slow.killed
+    assert marked[0] <= W.APPLY_TIMEOUT_SECONDS and max(after - before for before, after in zip(marked, marked[1:])) <= 30   # 看门狗那边一直看得到它在写
 
 
-def test_a_runner_still_running_past_the_give_up_limit_is_no_longer_waited_for_and_never_ended(monkeypatch):
-    """code review 1204 第 6 条：Python 一侧也不无限等（以前第二次 proc.wait() 不限时，取任务线程跟着卡住、还持着 PEARNLY.LCK）；
-    到上限仍不结束 runner。"""
-    events = []
+def test_a_runner_inside_the_limit_is_not_called_late(monkeypatch):
+    _Slow(monkeypatch, ends_at=59)
+    assert W._run_runner(["runner", "APPLY"], "APPLY") is False
 
-    class _Proc:
-        pid = 4321
 
-        def wait(self, timeout=None):
-            events.append(timeout)
-            raise W.subprocess.TimeoutExpired("runner", timeout)
-
-        def kill(self):   # pragma: no cover - 不该被调用
-            events.append("kill")
-
-        terminate = kill
-
-    monkeypatch.setattr(W.subprocess, "Popen", lambda *a, **k: _Proc())
+@pytest.mark.parametrize("works_until", [0, 200])
+def test_a_runner_that_stops_moving_is_no_longer_waited_for_and_never_ended(monkeypatch, works_until):
+    """真卡住的（网络盘断了回不来）不无限等：取任务线程会跟着卡住、还持着账套锁（code review 1204 第 6 条）。仍不结束它。"""
+    slow = _Slow(monkeypatch, works_until=works_until)
     with pytest.raises(W.RunnerAbandoned):
         W._run_runner(["runner", "APPLY"], "APPLY")
-    assert "kill" not in events and None not in events
+    still = max(works_until, W.APPLY_TIMEOUT_SECONDS)
+    assert still + W.RUNNER_STALL_SECONDS <= slow.now <= still + W.RUNNER_STALL_SECONDS + 2 * W.RUNNER_LOOK_SECONDS and not slow.killed
+
+
+def test_the_undo_log_growing_counts_as_progress(tmp_path):
+    before = W._runner_progress(object(), tmp_path)
+    (tmp_path / "undo.txt").write_text("S|ARTRN|1|1", encoding="ascii")
+    assert W._runner_progress(object(), tmp_path) != before == W._runner_progress(object(), tmp_path / "gone")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_windows_counts_what_a_process_reads_and_writes(tmp_path):
+    script = "import sys,time\nfor n in range(400):\n    open(sys.argv[1], 'a').write('x'); time.sleep(0.005)"
+    proc = W.subprocess.Popen([sys.executable, "-c", script, str(tmp_path / "f")])
+    first = W._io_count(proc)
+    proc.wait(timeout=60)
+    assert W._io_count(proc) > first
 
 
 def test_the_runner_caps_its_total_lock_wait():

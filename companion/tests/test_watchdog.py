@@ -134,3 +134,23 @@ def test_mrerp_desk_calls_keep_the_operator_progress_fresh_but_window_peeks_do_n
     assert desk.call("state", timeout=100)["fresh"] is True and watchdog.OPERATOR.fresh()
     clock.advance(500)
     assert desk.call("shot", timeout=1, wait=0.5)["fresh"] is False and not watchdog.OPERATOR.fresh()
+
+
+def test_a_write_still_going_on_is_not_a_stuck_worker(monkeypatch):
+    """D-281：热门物料一张写几十分钟也不重启取任务线程；写入程序不动了，看门狗照常管。"""
+    from types import SimpleNamespace
+
+    from companion import gui_tray
+
+    clock = _FakeClock()
+    monkeypatch.setattr(watchdog, "WRITER", watchdog.Progress(fresh_s=30.0, clock=clock))
+    restarted = []
+    tray = SimpleNamespace(worker=SimpleNamespace(isRunning=lambda: True, _stop=False, stall_seconds=lambda: 5000.0), configs=[],
+                           _heal=watchdog.HealBackoff(), lang="zh", _restart_worker=lambda: restarted.append(1))
+    monkeypatch.setattr(gui_tray, "activity", lambda *_a, **_k: None)
+    check = next(one for one in vars(gui_tray).values() if isinstance(one, type) and "_watchdog_check" in vars(one))._watchdog_check
+    check(tray)
+    assert restarted == []
+    clock.advance(31)
+    check(tray)
+    assert restarted == [1]
