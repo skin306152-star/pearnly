@@ -86,7 +86,8 @@ frappe.set_user("Administrator")
 ours = frappe.get_all("ERP Product", filters={{"product_name": "Flow ours {params['tag']}"}}, pluck="name")
 for doctype in ("ERP Stock Count Entry", "ERP Stock Count Item"):
     frappe.db.delete(doctype, {{"count": {params['count']!r}}})
-for doctype, name in [("ERP Stock Count", {params['count']!r}), *(("ERP Product", name) for name in [*ours, {params['theirs']!r}]), ("ERP Company", {params['other']!r})]:
+frappe.db.delete("ERP Stock Count", {params['count']!r})   # 盘点单只许在盘点工作台里删，测试造的直接清
+for doctype, name in [*(("ERP Product", name) for name in [*ours, {params['theirs']!r}]), ("ERP Company", {params['other']!r})]:
     if frappe.db.exists(doctype, name):
         frappe.delete_doc(doctype, name, ignore_permissions=True, force=True)
 frappe.db.commit()
