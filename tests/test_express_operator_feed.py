@@ -572,6 +572,11 @@ class ProjectionTests(unittest.TestCase):
         # 产品那一套的码照产品给的说（D-253，原来一律「需要处理」）：报告、收尾同一句；产品也说不出的才是「需要处理」
         rows = self.feed.report_rows(_task("attention", [_doc(1, "not_done", REASONS["product"])]), self.feed._)
         self.assertEqual(rows[1][5], "words:" + REASONS["product"][:20])
+        # Cowork 没有词条的码会原样给回来：不露码；给回来的单号、整句照说
+        with mock.patch.object(self.feed.products, "reason_text", lambda raw: str(raw)):
+            for raw, shown in (("already_pending", "需要处理"), ("low_confidence:vendor_missing", "需要处理"), ("RR0000012", "RR0000012"),
+                               ("Lock wait timeout", "Lock wait timeout")):
+                self.assertEqual(said("attention", [_doc(1, "not_done", raw)]), "未完成 1 张：" + shown)
         with mock.patch.object(self.feed.products, "reason_text", lambda raw: ""):
             self.assertEqual(said("attention", docs), "已录入：HP0000090, HP0000091 · 未完成 2 张：Express 中没有此对方, 需要处理")
         self.assertEqual(said("finished", [_doc(1, "saved", docnum="RR0000012")]), "已录入：RR0000012")  # 账本上的号原样，不写死前缀

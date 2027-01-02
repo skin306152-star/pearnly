@@ -92,6 +92,9 @@ class BlockedQuestion(base.PushModule):
         ask = lambda: self.api._party_blocked("Sales Document", self.row(), self.job("WALK_IN_CUSTOMER_UNCLEAR"))
         self.prepared = {"needed": [other, dict(WALK_IN)]}
         self.assertEqual([item["subject"] for item in ask()], [WALK_IN["subject"]])
+        # 录入人的页面当场弹出，不用自己去点【Express】：与别的要选一次的停法同一份名单
+        for reason in ("[WALK_IN_CUSTOMER_UNCLEAR] x", "[SUPPLIER_DUP_SUSPECTED] x", "[STOCK_ACC_GROUP_UNFIT] x"):
+            self.assertTrue(self.api.push._needs_choice(reason), reason)
         for nothing in ({"needed": []}, {"hold": "x"}, {}):   # 客户表还没重读回来：照旧只给「重试」
             self.prepared = nothing
             self.assertEqual(ask(), [])

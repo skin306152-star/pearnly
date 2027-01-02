@@ -1668,7 +1668,7 @@ NEEDED_EVENT = "pearnly_erp_express_needed"
 
 def _needs_choice(reason):
     # 关账、库存不足也弹出（只有原因、能重试；10-24 验收：页面不自动弹）
-    return ack_rules.error_code(reason) in prepare.PARTY_CODES | prepare.GROUP_CODES | prepare.SERVICE_VAT_CODES | {
+    return ack_rules.error_code(reason) in prepare.PARTY_CODES | prepare.GROUP_CODES | prepare.SERVICE_VAT_CODES | prepare.WALK_IN_CODES | {
         "PERIOD_LOCKED", "STOCK_INSUFFICIENT"}
 
 
