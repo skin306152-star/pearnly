@@ -1376,7 +1376,7 @@ class Runner:
             elif outcome == STOPPED:
                 # 人点了停止：引擎已按放弃收拾好这张（作废两道闸照旧）。记停止跳过；再交来先读账套、确认没写成才从头录
                 d.status, d.reason, d.detail, d.recheck = K.SKIPPED, STOPPED, "", True
-                if rec.get("void_refused"):
+                if rec.get("void_refused") and rec["void_refused"] not in d.placeholders:
                     d.placeholders.append(rec["void_refused"])
                 self._set(status=K.BATCH_STOPPED, reason="", current="")
                 return False
@@ -1385,7 +1385,7 @@ class Runner:
                 d.docnum = rec.get("docnum", "")
                 d.menu_options = list(rec.get("menu_options") or [])
                 d.evidence = str(rec.get("evidence") or "")
-                if rec.get("void_refused"):  # 放弃时作废闸没过：那张半截单留着，交给人处理
+                if rec.get("void_refused") and rec["void_refused"] not in d.placeholders:  # 放弃时作废闸没过：那张半截单留着，交给人处理
                     d.placeholders.append(rec["void_refused"])
             self._set(current="")
             if rec.get("stop_batch"):  # 工具层报错、没接住的异常（引擎已收拾好这张）：整批停下等人，后面的单不一张张撞上去
