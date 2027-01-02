@@ -24,7 +24,7 @@ SWITCH = "trail.on"
 SHOTS_MAX = 1500
 SHOT_SIZE = [1280, 720]
 # 只读的动作：不截图，只记读到的
-READS = frozenset({"state", "fields", "toolbar", "windows", "wait", "responsive", "screenshot", "zoom", "cursor", "menu_tree", "fit"})
+READS = frozenset({"state", "fields", "toolbar", "windows", "wait", "responsive", "screenshot", "zoom", "cursor", "menu_tree", "fit", "front_form", "ours"})
 _SECRET = frozenset({"user", "password"})
 
 
