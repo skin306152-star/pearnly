@@ -14,6 +14,8 @@
 """
 import frappe
 
+from pearnly_core.transaction.queue import enqueue_once
+
 DOCTYPE = "ERP Product"
 FIELD = "stock_card"
 ENTRY = "ERP Stock Entry"
@@ -133,7 +135,8 @@ def start(product, url) -> None:
 
 def queue_merged(gone, stays) -> None:
     """两件物料并成一件（`express.code_holders`）：图在提交之后由后台带过去，存放处连不上也不挡写账的回执。"""
-    frappe.enqueue("pearnly_erp_portal.products.stock_card.merged", queue="short", enqueue_after_commit=True, gone=gone, stays=stays)
+    enqueue_once("pearnly_erp_portal.products.stock_card.merged", job_id=f"erp-product-merged::{gone}::{stays}", queue="short",
+                 enqueue_after_commit=True, gone=gone, stays=stays)
 
 
 def merged(gone, stays) -> None:
@@ -170,7 +173,7 @@ def _carry(gone, stays) -> None:
     for field in [*([FIELD] if old[FIELD] and later else []), *([photos.FIELD] if old[photos.FIELD] and not new[photos.FIELD] else [])]:
         file = frappe.db.get_value("File", {"attached_to_doctype": DOCTYPE, "attached_to_name": gone, "attached_to_field": field, "file_url": old[field]}, "name")  # loop-query: 两格
         if file:
-            changes[field] = registered.copy(file, attached_to_doctype=DOCTYPE, attached_to_name=stays, attached_to_field=field).file_url
+            changes[field] = registered.copy(file, attached_to_doctype=DOCTYPE, attached_to_name=stays, attached_to_field=field).file_url  # loop-query: 两格
         elif field == photos.FIELD:
             changes[field] = old[field]  # 外链
     if FIELD in changes:
