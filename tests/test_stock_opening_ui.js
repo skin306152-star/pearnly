@@ -168,6 +168,8 @@ function fixture({inventory = false, allowed = true, initialRoute, delayTotals =
   const dollar = () => new Element(); dollar.extend = Object.assign;
   const context = {frappe, __: translate, URLSearchParams, $: dollar,
     Node: {TEXT_NODE: 3}, document: {createTextNode: text => ({text})},
+    // 库存页开头看地址里带没带要看的图（导出表里点图，01-02）
+    location: {search: '', pathname: '/desk/pearnly-inventory'}, history: {state: null, replaceState() {}},
     window: {location: {assign: value => downloads.push(value)}}};
   // Default test double covers only the public pagination API, without rendering any UI.
   class PaginationAPI {
