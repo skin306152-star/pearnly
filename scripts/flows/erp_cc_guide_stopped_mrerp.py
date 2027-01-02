@@ -13,6 +13,7 @@ def prepare(lab, manifest):
     try:
         out = lab.python(manifest["site"], lib.DRIVE + f"""
 frappe.db.set_value("ERP MRERP Connection", {params['connection']!r}, {{"menu_options": None, "master_options": None}}, update_modified=False)
+mr_choices.observe({params['connection']!r}, {base.SET!r}, None, None, error="ERR_LOGIN")   # 刚读失败：不等读取、照样放行，写入时才停（D-301 起没读到过的先读再问）
 frappe.db.commit()
 frappe.set_user({base.USER!r})
 began = str(frappe.utils.now())
