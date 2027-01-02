@@ -88,6 +88,20 @@ class Documents(Books, base.Base):
                 choices.remember(COMPANY["name"], "item", asked["needed"][0]["subject"], "PN00090", WRENCH, book=self.there)   # 人在这本里选了 PN00090
                 self.assertEqual(self.into(self.there, body)["payload"]["items"][0]["code"], "PN00090")
 
+    def test_the_item_named_like_the_ticket_is_recommended_not_taken(self):
+        """D-290（12-31 真机）：ERP 里挂的那件这本里没有，票面品名却正好与这本里另一件同名：照问、不替人认成那件，它排第一、标推荐。"""
+        rows = [{"code": f"A{n}", "name": f"ITEM {n}", "kind": "stock"} for n in range(7)] + [{"code": "PN00034", "name": FILE, "kind": "stock"}]
+        self.masters(self.there, **{**THERE, "products": rows})
+        question, = self.into(self.there, self.ticket(said=FILE, name=WRENCH))["needed"]
+        self.assertEqual((question["kind"], question["first"], question["same"]), ("item", ["PN00034"], "PN00034"))
+        self.masters(self.there, **{**THERE, "products": rows + [{"code": "PN00035", "name": FILE, "kind": "stock"}]})   # 两件同名：说不准，不标
+        question, = self.into(self.there, self.ticket(said=FILE, name=WRENCH))["needed"]
+        self.assertNotIn("first", question)
+        choices.remember(COMPANY["name"], "item", question["subject"], "PN00034", FILE, book=self.there)
+        payload = self.into(self.there, self.ticket(said=FILE, name=WRENCH))["payload"]
+        self.assertEqual(payload["items"][0]["code"], "PN00034")
+        self.assertFalse([key for key in payload["items"][0] if key.startswith("code_")])
+
     def test_the_same_barcode_is_the_same_item_even_under_another_name(self):
         self.masters(self.there, **{**THERE, "products": [{"code": "PN00090", "name": "FILE TK01 (ใหม่)", "kind": "stock", "barcode": "885001"}]})
         self.assertEqual(self.into(self.there, self.ticket(code_barcode="885001"))["payload"]["items"][0]["code"], "PN00090")

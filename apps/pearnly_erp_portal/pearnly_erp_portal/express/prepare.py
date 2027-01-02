@@ -258,6 +258,12 @@ def _line_asks(doc) -> dict:
             "cost": line_basis.COST_ASK if plain else line_basis.COST_OFF}
 
 
+def _recommended(needed, printed) -> list:
+    """「选择物料」题：这本里有与票面同名的那件（``printed``，`book_codes.same_as_printed`），排第一、标推荐（D-290）。"""
+    return [{**item, "first": [code], "same": code} if item["kind"] == "item" and not item.get("first") and (code := printed.get(item["label"])) else item
+            for item in needed]
+
+
 def _asked_of_erp(needed, fields, direction) -> list:
     """每题说清哪张票、哪一行、问什么、管多久（共用层一处算，提问重做 12-16）；ERP 的原件就在单据页上，不另给地址。
     ERP 的存货叫物料（题名「选择物料」、描述句也说物料）。"""
@@ -333,9 +339,10 @@ def prepare(doc, company_row, ensure_masters):
     config["book_facts"] = _with_written(data)   # 刚写成、还没重读回来的新建物料也要问得出单位（12-30 D-276）
     # 只认在这一本里答过的（12-29）；写成哪一件按各行自己的 ERP 物料定，不按品名（12-30）
     answers, asked, keys = item_codes.settle(company_row["name"], book["key"], data, pages[0]["fields"], choices.remembered(company_row["name"], book["key"]))
+    printed = book_codes.same_as_printed(pages[0]["fields"]["items"], data)
     item_codes.strip(pages[0]["fields"]["items"])
     if asked:
-        return {"hold": contracts.CHOICE + ":item", "book": book, "needed": _asked_of_erp(asked, pages[0]["fields"], doc["direction"])}
+        return {"hold": contracts.CHOICE + ":item", "book": book, "needed": _asked_of_erp(_recommended(asked, printed), pages[0]["fields"], doc["direction"])}
     for item in pages[0]["fields"]["items"]:
         item.setdefault(line_basis.ASK, line_basis.KNOWN)   # 单位对不上又没有换算：哪个入口都问，不照票面数写（用户 12-30）
     own = _own_accounts(pages, config)   # 销项的服务行同样按自己的收入科目记
@@ -369,7 +376,7 @@ def prepare(doc, company_row, ensure_masters):
     if decision["applied"].get(line_basis.UNREAD):
         return {"hold": contracts.MASTERS_UPDATE, "book": book}   # 单位表没读回（旧版 CC 桌面版）：出不了单位题，不照票面数量写
     if decision["needed"]:
-        decision["needed"] = item_codes.mark(_asked_of_erp(decision["needed"], pages[0]["fields"], doc["direction"]), keys)
+        decision["needed"] = item_codes.mark(_asked_of_erp(_recommended(decision["needed"], printed), pages[0]["fields"], doc["direction"]), keys)
         kinds = ",".join(dict.fromkeys(item["kind"] for item in decision["needed"]))
         return {"hold": contracts.CHOICE + ":" + kinds, "needed": decision["needed"], "book": book, **decided}
     config["choices"] = decision["applied"]

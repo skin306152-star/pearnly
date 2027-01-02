@@ -30,6 +30,7 @@ from pearnly_erp_portal.masters import access as master_access
 # 行、对方上跟着编码一起交来的，只在这里比，不进载荷：ERP 档自己的名称、条码、基本单位，与行上换算之前的数量、单位
 NAME, BARCODE, BASE, QTY, UNIT = KEYS = ("code_name", "code_barcode", "code_base", "code_qty", "code_unit")
 DOUBT = "code_doubt"   # 这一行挂的 ERP 物料早被旧版改写成另一件，要人定（`prepare.settle_doubts` 用完即去，D-271）
+FACE = "code_face"   # 票面原来的品名：这一行的品名已换成 ERP 物料的（:func:`settle_items`），出题时照它找这本里同名的那件（D-290）
 FACTOR = "code_factor"   # 作废掉的换算率（按 ERP 那件的库存单位）
 WIDTH = 50   # Express 的品名栏只放得下这么多字：只比前面这一段
 _MASTERS = {"item": ("ERP Product", "product_name"), "customer": ("ERP Customer", "customer_name"),
@@ -128,8 +129,12 @@ def settle(company_row, book, data, pages, doc) -> tuple:
                          *(("warehouses",) if any(item.get("loccod") for item in items) else ())]):
             stop = contracts.MASTERS_UPDATE
         else:
+            printed = [item.get("name") for item in items]
             for item in settle_items(items, data):
                 as_printed(item)
+            for item, name in zip(items, printed):
+                if item.get("name") != name:
+                    item[FACE] = name
             settle_party(fields, "seller" if fields["direction"] == "purchase" else "buyer", data)
             moved, needed = settle_warehouses(company_row, book, data, [item.get("loccod") for item in items])
             for item in items:
@@ -213,6 +218,13 @@ def code_named(data, name, stock) -> str:
     """这本里叫这个名称的唯一一件的编码；没有、有几件回空串。"""
     found = _names(_rows(data, "products"), stock).get(item_key(name)) or []
     return found[0] if len(found) == 1 else ""
+
+
+def same_as_printed(items, data) -> dict:
+    """``{行上此刻的品名（前 50 字，即题上的 label）: 编码}``：品名已换成 ERP 物料的那几行，这本里与票面同名的唯一一件。人在 ERP 里定的是
+    另一件，所以不替人认，只在「选择物料」题上排第一、标推荐（D-290，同 `prepare.settle_doubts`）。"""
+    found = {str(item.get("name") or "").strip()[:WIDTH]: code_named(data, item[FACE], _stock(item)) for item in items if item.get(FACE)}
+    return {label: code for label, code in found.items() if code}
 
 
 def code_in(company, day, product) -> str:
@@ -388,4 +400,4 @@ def _master_names(company, kind, codes) -> dict:
     return found
 
 
-__all__ = ["ask_warehouse", "books_of", "both_main", "item_key", "party_key", "KEYS", "NAME", "WIDTH", "DOUBT", "as_printed", "only_named", "same_base", "stock_rows", "code_here", "code_in", "code_named", "has", "unit_known", "unit_in", "unread", "own", "settle", "settle_department", "same_item", "same_name", "same_party_name", "same_party", "settle_items", "settle_party", "settle_warehouses", "several"]
+__all__ = ["ask_warehouse", "books_of", "both_main", "item_key", "party_key", "KEYS", "NAME", "WIDTH", "DOUBT", "as_printed", "only_named", "same_as_printed", "same_base", "stock_rows", "code_here", "code_in", "code_named", "has", "unit_known", "unit_in", "unread", "own", "settle", "settle_department", "same_item", "same_name", "same_party_name", "same_party", "settle_items", "settle_party", "settle_warehouses", "several"]
