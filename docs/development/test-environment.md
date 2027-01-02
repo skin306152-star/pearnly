@@ -207,6 +207,10 @@ bash scripts/testenv.sh lab-stop cowork    # testcowork 切回线上 → 停栈�
   - **作废的旧做法**：把本机 `~/.config/pearnly-claude-ocr/runtime.env` 的变量追加进测试栈再 `live`。那里面是**线上**识别服务的地址与密钥，追加了就是
     在线上识别、花线上的余额，也会把测试原件存进线上那台。开测前核一下，两项都该是空：
     `docker exec <容器> sh -c 'echo ${PEARNLY_CLAUDE_OCR_URL:-空} ${PEARNLY_ANTHROPIC_API_KEY:+有密钥}'`。
+  - **要走真识别时用测试令牌**：识别服务按调用令牌分密钥，测试环境把 `PEARNLY_CLAUDE_OCR_TOKEN` 配成测试令牌（服务端的
+    `CLAUDE_OCR_TEST_TOKEN`），花费记在测试密钥上；服务日志 `lane=test` / `lane=live` 可核。这时上面那条检查里识别地址不为空是对的，
+    `PEARNLY_ANTHROPIC_API_KEY` 仍须留空或填测试密钥：服务连不上或拒绝令牌时，站点会改用它在本机直读。原件仍与线上存在同一台，
+    测试里不要删从线上导入的单据。
   - 测试域名**指向线上时**，在上面传票就是线上真识别。
   - 改识别本身的，按 [识别评测的花费上限](verification.md#识别评测的花费上限12-22) 走，先报预计花费。
   - 确实要走真识别的端到端，先由主会话点名并定张数。

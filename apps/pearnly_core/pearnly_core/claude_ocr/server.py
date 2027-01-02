@@ -2,6 +2,8 @@
 也可以只给存在这台上的原件地址（``original``：对象名 + sha256），由这里读文件、转正、渲染。
 只放行生产 IP（安全列表 + iptables）、HTTPS（自签证书，生产钉死指纹）、令牌校验。常驻、与 Anthropic 保持长连接。
 环境变量：CLAUDE_OCR_TOKEN、ANTHROPIC_API_KEY、CLAUDE_OCR_CERT / CLAUDE_OCR_KEY、CLAUDE_OCR_PORT（默认 8443）、ORIGINALS_ROOT。
+可选的测试通道：CLAUDE_OCR_TEST_TOKEN、ANTHROPIC_TEST_API_KEY 两个都配、且测试令牌与线上令牌不同才开；带测试令牌的识别用测试密钥，
+花费与线上分开。配置不全就关着，线上照常。
 """
 import base64
 import hashlib
@@ -23,6 +25,9 @@ MEDIA = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     client = None
+    test_client = None  # 测试通道（``open_test_lane``）：没开时两个都空，只认线上令牌
+    test_token = ""
+    lane = ""  # 这次请求走哪条通道：live / test，每次请求验令牌时定
     held = Held()
 
     def log_message(self, fmt, *args):  # 不记录请求内容；只记方法、路径、状态
@@ -42,9 +47,12 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, {"ok": True, "held": True}) if self.path == "/healthz" else self._send(404, {"error": "not_found"})
 
     def authorized(self):
-        token = os.environ["CLAUDE_OCR_TOKEN"]
-        given = self.headers.get("Authorization", "").removeprefix("Bearer ")
-        return hmac.compare_digest(given.encode(), token.encode())
+        """验令牌并定下通道（识别与原件接口共用这一处）。两个令牌每次都比完再判断，不让耗时透露对上了哪一个。"""
+        given = self.headers.get("Authorization", "").removeprefix("Bearer ").encode()
+        live = hmac.compare_digest(given, os.environ["CLAUDE_OCR_TOKEN"].encode())
+        test = hmac.compare_digest(given, self.test_token.encode())
+        self.lane = "live" if live else "test" if test and self.test_client is not None else ""
+        return bool(self.lane)
 
     def do_POST(self):
         if not self.authorized():
@@ -70,10 +78,10 @@ class Handler(BaseHTTPRequestHandler):
         """带编号的同一份请求只读一次（``held``）：站点等不及再来要时接着等、或直接给读完的结果。"""
         started, request = time.monotonic(), body.get("request") if isinstance(body, dict) else None
         if isinstance(request, str) and ID.fullmatch(request):
-            answer = self.held.run((request, hashlib.sha256(raw).hexdigest()), lambda: self.answer(body))
+            answer = self.held.run((self.lane, request, hashlib.sha256(raw).hexdigest()), lambda: self.answer(body))
         else:
             answer = self.answer(body)
-        self.log_message("read %s in %.0fs", answer[0], time.monotonic() - started)  # 只记耗时，不记内容
+        self.log_message("read %s in %.0fs lane=%s", answer[0], time.monotonic() - started, self.lane)  # 只记耗时与通道，不记内容
         self._send(*answer)
 
     def answer(self, body):
@@ -95,7 +103,8 @@ class Handler(BaseHTTPRequestHandler):
             hint = body.get("hint") or ""
             if not isinstance(hint, str) or len(hint) > 2000:
                 raise ValueError("bad hint")
-            result = engine.run(self.client, body["kind"], images, body.get("own_tax"), text, hint=hint, strong=bool(body.get("strong")),
+            client = self.test_client if self.lane == "test" else self.client
+            result = engine.run(client, body["kind"], images, body.get("own_tax"), text, hint=hint, strong=bool(body.get("strong")),
                                 deadline=time.monotonic() + engine.LIMIT_SECONDS)
         except (KeyError, ValueError) as error:
             return 400, {"error": type(error).__name__}
@@ -172,9 +181,30 @@ def stored_pages(original, page_range=None):
     return pages.prepare([found], first=first, last=last), total, [first, last]
 
 
+def open_test_lane(handler, connect):
+    """两个测试变量都配了、测试令牌又与线上不同，才开测试通道；否则关着并记一行原因（不带值），不影响线上。
+    ``connect``：密钥 → Anthropic 客户端。"""
+    handler.test_client, handler.test_token = None, ""
+    token, key = (os.environ.get(name, "").strip() for name in ("CLAUDE_OCR_TEST_TOKEN", "ANTHROPIC_TEST_API_KEY"))
+    if not token and not key:
+        return
+    if not token or not key:
+        reason = "CLAUDE_OCR_TEST_TOKEN and ANTHROPIC_TEST_API_KEY must both be set"
+    elif hmac.compare_digest(token.encode(), os.environ["CLAUDE_OCR_TOKEN"].strip().encode()):
+        reason = "CLAUDE_OCR_TEST_TOKEN is the same as CLAUDE_OCR_TOKEN"
+    else:
+        handler.test_client, handler.test_token = connect(key), token
+        return
+    sys.stderr.write("warning: test lane is off: %s\n" % reason)
+
+
 def main(handler=Handler):
     import anthropic
-    handler.client = anthropic.Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"], max_retries=3, timeout=180)
+
+    def connect(key):
+        return anthropic.Anthropic(api_key=key, max_retries=3, timeout=180)
+    handler.client = connect(os.environ["ANTHROPIC_API_KEY"])
+    open_test_lane(handler, connect)
     server = ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("CLAUDE_OCR_PORT", "8443"))), handler)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(os.environ["CLAUDE_OCR_CERT"], os.environ["CLAUDE_OCR_KEY"])

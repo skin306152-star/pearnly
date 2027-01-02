@@ -4,6 +4,8 @@
 # 第一次（或带 --secrets）生成：自签证书（生产钉死指纹）、服务令牌；Anthropic 密钥取那台评测目录里用户给的那把。
 # 都只在那台的 /opt/pearnly-claude-ocr/secrets（600）；生产 runtime.env 要加的四行写到本机
 # ~/.config/pearnly-claude-ocr/runtime.env（600）；要手工并进生产 /opt/pearnly/secrets/runtime.env（先备份、先约时间，见 docs/development/production-capacity.md）。
+# 可选的测试通道：secrets/env 里手工加 CLAUDE_OCR_TEST_TOKEN（与线上令牌不同）与 ANTHROPIC_TEST_API_KEY，两个都有才开，带测试令牌的
+# 识别花测试密钥；加完重跑本脚本（重建容器才读到新变量）。平时重跑不动 secrets/env，--secrets 重写它时保留这两行；不写进生产那几行。
 # 入站：甲骨文安全列表 + iptables 只放行生产 107.155.65.74 与办公室 124.120.107.105（测试机测 Claude 路线）的 TCP 8443。
 # 用法：bash scripts/claude-ocr/deploy.sh [--secrets]
 set -euo pipefail
@@ -37,8 +39,10 @@ cd /opt/pearnly-claude-ocr/secrets
 openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj '/CN=claude-ocr' -keyout key.pem -out cert.pem 2>/dev/null
 chmod 644 cert.pem; chgrp 65534 key.pem; chmod 640 key.pem
 umask 077
+test_lane=\$(grep -E '^(CLAUDE_OCR_TEST_TOKEN|ANTHROPIC_TEST_API_KEY)=' env 2>/dev/null || true)
 printf 'CLAUDE_OCR_TOKEN=%s\nANTHROPIC_API_KEY=%s\nCLAUDE_OCR_CERT=/secrets/cert.pem\nCLAUDE_OCR_KEY=/secrets/key.pem\nCLAUDE_OCR_PORT=$port\n' \
   "\$(openssl rand -hex 32)" "\$(cat /opt/pearnly-claude-eval/anthropic.key)" > env
+if [ -n "\$test_lane" ]; then printf '%s\n' "\$test_lane" >> env; fi
 REMOTE
 fi
 "${oracle[@]}" "sudo grep -q '^ORIGINALS_SIGNING_KEY=' /opt/pearnly-claude-ocr/secrets/env || \
