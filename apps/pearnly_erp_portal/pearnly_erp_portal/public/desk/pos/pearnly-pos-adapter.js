@@ -296,6 +296,18 @@ frappe.provide("frappe.pearnly.pos_next");
 		}
 	}
 
+	// 商品图先用小图；小图地址几小时后过期（收银台整天开着不刷新），取不到时换大图再取一次，还不行才照官方画缩写
+	const full_image = new Map();
+	function item_image(row) {
+		if (row.image_thumb) full_image.set(row.image_thumb, row.image_url);
+		return row.image_thumb || row.image_url || "";
+	}
+	const retry_full = image => {
+		const full = full_image.get(image.getAttribute("src"));
+		if (full) image.src = full;
+		return Boolean(full);
+	};
+
 	// 「一条我们的商品」→「官方商品卡要的字段」（`get_item_html` 读这几个）。
 	function to_official_item(row) {
 		// 我们那一页的可用量字段叫 `qty_on_hand`（`cashier.counter.products_page`），官方叫 `actual_qty`。
@@ -304,14 +316,14 @@ frappe.provide("frappe.pearnly.pos_next");
 		available_map[row.name] = on_hand;
 		item_meta[row.name] = {
 			item_name: row.product_name || row.name,
-			item_image: row.image_thumb || row.image_url || "",
+			item_image: item_image(row),
 			uom: row.unit || "",
 			stock_uom: row.base_unit || row.unit || "",
 		};
 		return {
 			item_code: row.name,
 			item_name: row.product_name || row.name,
-			item_image: row.image_thumb || row.image_url || "",
+			item_image: item_image(row),
 			stock_uom: row.unit || "",
 			uom: row.unit || "",
 			price_list_rate: Number(row.unit_price || 0),
@@ -886,6 +898,7 @@ frappe.provide("frappe.pearnly.pos_next");
 
 		class PearnlyItemSelector extends O.ItemSelector {
 			constructor(args) { super(args); this.pearnly_scope = building_scope; }
+			handle_broken_image(image) { if (!retry_full(image)) super.handle_broken_image(image); }
 			/** 商品卡上的图滚到才取：一页 40 件，官方一次全取。 */
 			get_item_html(item) {
 				return super.get_item_html(item).replace('class="item-img"', 'class="item-img" loading="lazy" decoding="async"');
@@ -992,6 +1005,7 @@ frappe.provide("frappe.pearnly.pos_next");
 		}
 
 		class PearnlyItemDetails extends O.ItemDetails {
+			handle_broken_image(image) { if (!retry_full(image)) super.handle_broken_image(image); }
 			constructor(args) {
 				super(args);
 				this.pearnly_scope = building_scope;
@@ -1009,6 +1023,7 @@ frappe.provide("frappe.pearnly.pos_next");
 		}
 
 		class PearnlyItemCart extends O.ItemCart {
+			handle_broken_image(image) { if (!retry_full(image)) super.handle_broken_image(image); }
 			// 客户那一格：官方"没有客户"就重画一个**输入框并聚焦**（所以一进页面下拉就张着、盖住购物车），
 			// 它默认客户是 POS Profile 上配的。我们产品**没有默认客户这一位**，口径是"客户留空 = 散客"，
 			// 所以空态画**散客卡**（样式与官方那张客户卡同一套标记），点卡片才打开搜索框。

@@ -73,7 +73,7 @@
 | 机器 | 甲骨文新加坡 ARM 4 核 24G，200G 启动盘（免费额度已用满），`213.35.126.34` | 档案 `~/.claude/oracle-free-arm.md`；按「可能失联」设计：连不上时识别排队重试，原件不退回生产存 |
 | 容器 `pearnly-claude-ocr` | `--memory 4g`。`8443` 是 TLS 内部接口（生产钉死证书指纹 + Bearer 令牌），提供 `/v1/read`（识别）和 `/v1/originals/{inspect,put,fetch,delete}`；`127.0.0.1:8444` 是原件公共接口（签名 PUT / GET / 预览） | 8443 只放行生产 `107.155.65.74` 和办公室 `124.120.107.105`（测试机测 Claude 路线用），安全列表和 iptables 两层都要改 |
 | 隧道 `pearnly-originals-tunnel` | `originals.pearnly.com` → `127.0.0.1:8444`，泰国用户走曼谷节点 | Cloudflare 会挡非浏览器 UA（1010），脚本测试要带浏览器 UA |
-| 原件目录 | `/opt/pearnly-originals/<站点>/originals/`、`previews/` | 卷备份用甲骨文免费额度（最多 5 份），不要手动建备份，手动的不会过期 |
+| 原件目录 | `/opt/pearnly-originals/<站点>/originals/`、`previews/` | 卷备份用甲骨文免费额度（最多 5 份），不要手动建备份，手动的不会过期；盘到 85% 停收库存卡与物料图片、95% 全部停收，70% 由发版预检与每月演练写明（2027-01-02） |
 | 生产侧配置 | runtime.env 的 `PEARNLY_CLAUDE_OCR_URL/_TOKEN/_CERT_SHA256`、`PEARNLY_ANTHROPIC_API_KEY`、`PEARNLY_ORIGINALS_PUBLIC_URL/_SIGNING_KEY` | 源头是本机 `~/.config/pearnly-claude-ocr/runtime.env`（600，`deploy.sh` 写出）。改了要手工并进生产 `/opt/pearnly/secrets/runtime.env`：先备份成 `runtime.env.bak-*`、先约时间，再重建容器才生效。2026-10-17 已加六项 |
 
 ### 识别与原件：三处分开部署

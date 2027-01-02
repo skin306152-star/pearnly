@@ -258,7 +258,8 @@
 			this.set_upload_options();
 			const options = this.upload_options, done = options.on_success;
 			options.restrictions.max_file_size = frappe.boot.pearnly_upload_max_bytes;
-			const uploader = this.file_uploader = new frappe.ui.FileUploader(options);
+			// 不记进 `this.file_uploader`：记了图片格会出「重新加载文件」，那颗直接调上传组件自己的上传，绕过原件层
+			const uploader = new frappe.ui.FileUploader(options);
 			p.erp_upload_with(uploader, "product", file => {
 				if (!file?.name) return;
 				this.photo_name = file.file_name;
