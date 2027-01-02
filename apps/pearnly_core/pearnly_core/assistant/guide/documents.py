@@ -392,9 +392,10 @@ def _fitting(card: Mapping[str, Any], answers) -> List[Dict[str, str]]:
 
 
 def record(card: Mapping[str, Any], company: str, doc_ids: List[str], rows: List[Dict[str, str]],
-           assume=None) -> Dict[str, Any]:
+           assume=None, doc=None) -> Dict[str, Any]:
     """记下已核过的答案（引导口径）：``{status: answered, answered, writable, held, mismatch?}``；产品那边不收（选过的值在账本里
-    刚被删 / 改了）回 ``{status: refused, errors}``，一项都不记。``assume``：出这张卡时按的暂答（:func:`assumed_card` 的 ``_assume``）。"""
+    刚被删 / 改了）回 ``{status: refused, errors}``，一项都不记。``assume``：出这张卡时按的暂答（:func:`assumed_card` 的 ``_assume``）。
+    ``doc``：这张卡的引导运行（打字开的卡没有）。"""
     questions = card.get("questions") or ()
     mismatch = next((q for q in questions if str(q.get("key") or "").startswith(MISMATCH_PREFIX)), None)
     kept_back: List[str] = []
@@ -406,8 +407,12 @@ def record(card: Mapping[str, Any], company: str, doc_ids: List[str], rows: List
         from pearnly_core.assistant import ledger
 
         session = book["key"][len(LEDGER_PREFIX):]
-        if not chosen or ledger.choose(session, chosen, by="guide").get("status") != ledger.SET:
+        picked = ledger.choose(session, chosen, by="guide") if chosen else {}
+        if picked.get("status") != ledger.SET:
             kept_back = list(book.get("docs") or doc_ids)
+        elif doc is not None:
+            # 引导运行记的那本同一次提交跟着换：这次提交放开了行锁，后面判定出错或同一张卡又交一次时，不当成在别处换了账套而失效（D-315）
+            doc.db_set("ledger", picked["ledger"], update_modified=False)
         # 选的账套当场提交：下面交产品记答案要先判卡片，产品「只是看」的回滚会把没提交的账套冲掉（11-19 回滚审计 P1）
         frappe.db.commit()
     answered_mismatch = ""
@@ -1196,7 +1201,7 @@ def answer(guide_decl: Mapping[str, Any], doc, ctx: Dict[str, Any], given: Mappi
             note = lambda: guide_start.note_entered(task, mine)
     card = {**now["card"], "questions": [q for q in now["card"].get("questions") or ()
                                           if not str(q.get("key") or "").startswith(("operator-", ))]}
-    found = record(card, ctx["company"], now["doc_ids"], rows, assume=(now.get("found") or {}).get("_assume")) \
+    found = record(card, ctx["company"], now["doc_ids"], rows, assume=(now.get("found") or {}).get("_assume"), doc=doc) \
         if now["doc_ids"] else {"status": "answered", "held": []}
     if found["status"] == "refused":
         # 产品按此刻的卡核答案不收（`contracts.expand`：题键不在卡上、值不在选项里……）：也是卡在出题之后变了，同上换新卡重答

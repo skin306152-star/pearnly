@@ -110,6 +110,9 @@ class Doc(dict):
     def __setattr__(self, key, value):
         self[key] = value
 
+    def db_set(self, field, value, update_modified=True):
+        self[field] = value
+
 
 class Base(unittest.TestCase):
     def setUp(self):
@@ -1076,10 +1079,11 @@ class LedgerEntry(Base):
 
         def choose(session, ledger_id, by="page"):
             self.chosen.append(ledger_id)
+            self.now["ledger"] = ledger_id   # 对话此刻就是这一本
             LEDGER["view"] = {**LEDGER["view"], "current": ledger_id, "status": "set"}
             LEDGER["view"].pop("placed", None)   # 会话上记成人选的
             self.not_writable = {}   # 定了账套，判定不再报「未选账套」
-            return {"status": "set"}
+            return {"status": "set", "ledger": ledger_id}
 
         sys.modules["pearnly_core.assistant.ledger"].choose = choose
 
@@ -1179,8 +1183,9 @@ class LedgerEntry(Base):
                 choose = sys.modules["pearnly_core.assistant.ledger"].choose
 
                 def chosen(session, ledger_id, by="page"):
+                    found = choose(session, ledger_id, by)
                     self.now["ledger"] = now
-                    return choose(session, ledger_id, by)
+                    return found
 
                 with mock.patch.object(sys.modules["pearnly_core.assistant.ledger"], "choose", chosen):
                     name, found = self.to_card()
@@ -1188,6 +1193,17 @@ class LedgerEntry(Base):
                 self.assertEqual(run._stale(run._guide(self.docs[name]), self.docs[name], self.now), "" if alive else "ledger")
                 if alive:
                     self.assertEqual(run.view(self.docs[name])["stage"], documents.ASKING)   # 接着问付款，按新选的那本
+
+    def test_the_run_follows_the_chosen_book_in_the_same_commit(self):
+        """选账套的那次提交放开了行锁：后面判定出错、或同一张卡又交一次时，引导记的已经是新选的那本，不当成别处换了账套而失效。"""
+        trail = []
+        run_row = types.SimpleNamespace(db_set=lambda field, value, update_modified=True: trail.append((field, value, update_modified)))
+        card = {"questions": [{"key": documents.LEDGER_PREFIX + "S1"}]}
+        rows = [{"key": documents.LEDGER_PREFIX + "S1", "value": "B2"}]
+        broken = mock.patch.object(precheck_api, "record", mock.Mock(side_effect=RuntimeError("judging failed")))
+        with broken, mock.patch.object(frappe.db, "commit", lambda: trail.append("commit")), self.assertRaises(RuntimeError):
+            documents.record(card, "CO1", ["D1"], rows, doc=run_row)
+        self.assertEqual(trail, [("ledger", "B2", False), "commit"])
 
     def test_a_review_holding_tickets_for_the_account_set_can_ask_it_again(self):
         LEDGER["view"] = {"current": "", "options": [{"id": "B1", "label": "T.8"}], "status": "needed"}
