@@ -338,7 +338,7 @@ def step(args, state, path, more):
             return _begin(args.get("params"), path), False
     _rewind(path, state)
     with zipfile.ZipFile(path, "a", zipfile.ZIP_STORED) as pack:
-        while state["at"] < len(state["files"]) and more():
+        while state["at"] < len(state["files"]) and more(state["at"]):
             chunk = _batch(state["files"], state["at"])
             for (_file, name, _number, _size), content in zip(chunk, _read(chunk)):  # loop-query: 每批一条查询，一批至多 BATCH_FILES 张
                 pack.writestr(f"{state['folder']}/{name}", content)
@@ -393,7 +393,7 @@ def _begin(params, path) -> dict:
     with zipfile.ZipFile(path, "a", zipfile.ZIP_STORED) as pack:
         pack.writestr(f"{folder}/00_{_safe(_('Collection List'))}.xlsx", workbook(params, rows, payments, names))
         cut = _end(pack)
-    return _remember(path, {"at": 0, "folder": folder, "filename": folder + ".zip",
+    return _remember(path, {"at": 0, "total": len(names), "folder": folder, "filename": folder + ".zip",
                             "files": [[file, name, owners[file].docnum or owners[file].name, found[file]["byte_size"]]
                                       for file, name in names.items()],
                             "bytes": sum(item["byte_size"] for item in found.values())}, cut)

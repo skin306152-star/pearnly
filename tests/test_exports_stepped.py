@@ -49,6 +49,11 @@ class Stepped(shared.Harness):
         p.start()
         self.addCleanup(p.stop)
         self.functions.update({"t.count": lambda **kwargs: 1, "t.denied": shared.denied, "t.step": self.step})
+        self.held = {}  # 进度那份缓存
+        for name, value in (("read", self.held.get), ("put", self.held.__setitem__)):
+            p = patch.object(stepped.sheet_import, name, value)
+            p.start()
+            self.addCleanup(p.stop)
         self.pieces, self.cost, self.fail_at, self.users = [b"a", b"b", b"c", b"d", b"e"], 4, None, []
 
     def step(self, args, state, path, more):
@@ -92,6 +97,36 @@ class Stepped(shared.Harness):
         self.assertEqual((self.db.rows[job]["status"], self.db.rows[job]["filename"], self.db.rows[job]["size"]), ("done", "all.zip", 5))
         self.assertEqual(self.files(), [job])  # 不留 .part / .json
         self.assertEqual(self.pushed, [("pearnly_export", {"job": job, "status": "done"}, shared.USER)])  # 做到一半不推
+
+    def test_the_page_sees_how_many_are_really_done(self):
+        def counted(args, state, path, more):
+            if not state:
+                return {"at": 0, "total": 5, "bytes": 5}, False
+            with open(path, "ab") as handle:
+                while state["at"] < 5 and more(state["at"]):
+                    handle.write(b"x")
+                    self.clock += 4
+                    state["at"] += 1
+            return state, state["at"] >= 5
+
+        self.functions["t.step"] = counted
+        job = self.order()
+        self.assertEqual(service.status(job), {"job": job, "status": "queued", "error": "", "done": 0, "total": 0})
+        stepped.run(job, self.queued.pop(0)[1]["turn"])
+        self.session.user = shared.USER
+        self.assertEqual(service.status(job), {"job": job, "status": "running", "error": "", "done": 3, "total": 5})
+        self.session.user = shared.OTHER
+        with self.assertRaises(frappe.PermissionError):
+            service.status(job)
+        self.session.user = shared.USER
+        self.drain(job)
+        self.assertEqual(service.status(job), {"job": job, "status": "done", "error": ""})
+
+    def test_a_step_that_reports_nothing_still_works(self):
+        job = self.order()
+        stepped.run(job, self.queued.pop(0)[1]["turn"])
+        self.session.user = shared.USER
+        self.assertEqual((service.status(job)["done"], service.status(job)["total"], self.held), (0, 0, {}))
 
     def test_the_same_person_and_conditions_share_one_job_while_it_runs(self):
         job = self.order(day="1", who="x")

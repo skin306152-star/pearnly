@@ -81,7 +81,7 @@ class Slips(unittest.TestCase):
         self.assertEqual(said, ["erp.collection.status.draft", contracts.STATUS_WORDS[contracts.QUEUED], contracts.WITHDRAWING,
                                 contracts.STATUS_WORDS[contracts.WRITTEN], contracts.STATUS_WORDS[contracts.WITHDRAWN]])
 
-    def pack(self, params=None, more=lambda: True):
+    def pack(self, params=None, more=lambda done=None: True):
         state, done, turns = {}, False, 0
         while not done:
             state, done = V.step({"params": params or {}}, state, self.path, more)
@@ -234,14 +234,14 @@ class Slips(unittest.TestCase):
             state, _done = V.step({"params": {}}, {}, self.path, lambda: True)
             turns = iter([True, False])
             with patch.object(V, "BATCH_FILES", 2):
-                state, done = V.step({"params": {}}, state, self.path, lambda: next(turns))
+                state, done = V.step({"params": {}}, state, self.path, lambda done=None: next(turns))
             self.assertFalse(done)
             saved = json.dumps(state)
             # 接着写时进程没了：目录被盖掉一半，文件尾巴是残的
             with open(self.path, "r+b") as handle:
                 handle.seek(state["cut"])
                 handle.write(b"garbage" * 500)
-            state, done = V.step({"params": {}}, json.loads(saved), self.path, lambda: True)
+            state, done = V.step({"params": {}}, json.loads(saved), self.path, lambda done=None: True)
         self.assertTrue(done)
         pack = zipfile.ZipFile(self.path)
         self.assertIsNone(pack.testzip())

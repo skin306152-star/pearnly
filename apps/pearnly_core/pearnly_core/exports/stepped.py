@@ -2,7 +2,8 @@
 不同的只有生成这一步：
 
 - 产品交一个 ``step``（``step(args, state, path, more) -> (state, 做完没有)``），把结果**写进磁盘上的 ``path``**，不回字节；
-  ``more()`` 为假就停手返回。``state`` 是它自己的进度（能转 JSON 的字典），第一次给空字典：那次定下要做什么（填 ``bytes``）就
+  ``more()`` 为假就停手返回。``state`` 里写着 ``total``（一共几张），再用 ``more(做完几张)`` 问，页面就看得到真实进度
+  （`desk.sheet_import` 那份缓存，与后台导入同一套；只作展示，接着做靠的是 ``state``）。``state`` 是它自己的进度（能转 JSON 的字典），第一次给空字典：那次定下要做什么（填 ``bytes``）就
   返回，看过磁盘再接着叫；做完时可带 ``filename``。
 - 每段最多约 :data:`STEP_SECONDS` 秒，没做完就提交、把自己排到队尾：ERP 普通后台只有一个进程，写账回执、LINE 回复不用等整包打完，
   总时长也不受单个后台任务 :data:`service.TIMEOUT_SECONDS` 的限制；每段开头把过期时刻往后推，没做完不会过期。
@@ -27,6 +28,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_to_date, get_datetime, now_datetime
 
+from pearnly_core.desk import sheet_import
 from pearnly_core.exports import scope, service
 
 # LINE 回复与它排同一个后台进程：等不了太久。10 秒一段，1000 张模拟实测见 docs/work/2026-12-23-collections-download.md
@@ -159,7 +161,7 @@ def run(job, turn=0):
             while not done and time.monotonic() < until:
                 _room(state)
                 state, done = frappe.get_attr(row.build_method)(json.loads(row.arguments or "{}"), state, part,
-                                                                lambda: time.monotonic() < until)
+                                                                _asking(job, state, until))
             if not done:
                 _save(lock, {"turn": turn + 1, "revived": 0, "state": state})
                 frappe.db.commit()
@@ -182,6 +184,18 @@ def run(job, turn=0):
     # 放开锁再排下一段：别的后台进程可能马上就领到，拿不到锁会当成「有人在做」放弃
     _again(job, turn + 1)
     frappe.db.commit()
+
+
+def _asking(job, state, until):
+    """交给 ``step`` 的 ``more``：还有没有时间；顺带报了做完几张的，记给页面看。"""
+    total = int(state.get("total") or 0)
+
+    def more(done=None) -> bool:
+        if done is not None and total:
+            sheet_import.save(job, done=int(done), total=total)
+        return time.monotonic() < until
+
+    return more
 
 
 def _failed(job, user, error):
