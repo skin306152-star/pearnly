@@ -23,6 +23,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 from contextlib import ExitStack
 from pathlib import Path
@@ -99,7 +100,7 @@ class DmsTechnicalError(RuntimeError):
 
 
 class DmsUnreachableError(DmsTechnicalError):
-    """**打不开对方的 DMS**（打开登录页超时）。是 `DmsTechnicalError` 的子类，
+    """**打不开对方的 DMS**（打开登录页超时，或对方拒绝连接、找不到对方）。是 `DmsTechnicalError` 的子类，
     catch 时先接这个 —— 上层要靠它区分"连不上"（该给重试按钮）与其它技术失败。
 
     为什么单独分出来：2026-09-23 生产上那台 DMS 的**全新 TLS 握手实测 24 秒**
@@ -110,7 +111,7 @@ class DmsUnreachableError(DmsTechnicalError):
 
 
 class DmsLoginPageUnreachableError(DmsUnreachableError):
-    """**登录页都没打开**（打开登录页超时）：账号密码还没提交，对方那边不会留下会话。
+    """**登录页都没打开**（超时、对方拒绝连接、找不到对方）：账号密码还没提交，对方那边不会留下会话。
 
     与"点了登录、对方没回应"（同样报 `DmsUnreachableError`）分开：那时对方可能已经留下一个
     会话，马上再登可能被判成重复登录。只有这一种，LINE 写入任务才会在同一个任务里自动用
@@ -122,6 +123,17 @@ def is_timeout_error(exc: BaseException) -> bool:
     """Playwright 的超时异常。不 import playwright 也能认（它可能是可选依赖）：
     `playwright._impl._errors.TimeoutError` 的类名 + 文案里都带 Timeout。"""
     return type(exc).__name__ == "TimeoutError" and "Timeout" in str(exc)
+
+
+#: 浏览器报的"根本没连上对方"：拒绝连接、域名解析不了、路由不通、连接被断开这几族，都是立刻失败、不是超时。
+#: 证书不对、地址写错等别的 `net::ERR_*` 不算：那不是再试一次能好的。
+_NOT_CONNECTED = re.compile(
+    r"net::ERR_(?:CONNECTION_|NAME_|ADDRESS_UNREACHABLE|INTERNET_DISCONNECTED|NETWORK_|TIMED_OUT|EMPTY_RESPONSE|SOCKET_NOT_CONNECTED)")
+
+
+def cannot_connect(exc: BaseException) -> bool:
+    """打开页面时没连上对方系统：等到超时，或对方立刻拒绝 / 找不到对方（D-317）。"""
+    return is_timeout_error(exc) or bool(_NOT_CONNECTED.search(str(exc)))
 
 
 class MrerpDmsAdapter:
@@ -514,9 +526,9 @@ class MrerpDmsAdapter:
         except Exception as exc:  # noqa: BLE001
             # 打不开首页 = 连不上对方系统（不是我们坏了、也不是账号错）。单独报，
             # 上层才有机会给"重试"并把超时拉长。
-            if is_timeout_error(exc):
+            if cannot_connect(exc):
                 raise DmsLoginPageUnreachableError(
-                    f"打开 DMS 登录页超时（{budget}ms）：{self.login_url}"
+                    f"打不开 DMS 登录页（{budget}ms）：{self.login_url}：{str(exc).splitlines()[0][:200]}"
                 ) from exc
             raise
         try:

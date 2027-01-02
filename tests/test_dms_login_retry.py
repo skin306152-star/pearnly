@@ -86,6 +86,8 @@ class Page:
     def goto(self, url, wait_until=None, timeout=None):
         if self.mode == "never":
             raise TimeoutError("Timeout %sms exceeded." % timeout)
+        if self.mode.startswith("net::"):
+            raise RuntimeError("Page.goto: %s at %s\nCall log:\n  - navigating" % (self.mode, url))
 
     def wait_for_selector(self, selector, state=None, timeout=None):
         pass
@@ -174,6 +176,24 @@ class LoginRetry(unittest.TestCase):
         self.assertEqual(result, done)  # the business result as it is, no extra keys
         self.assertEqual(self.budgets, [30_000, 60_000])  # the next tier of the shared ladder
         self.assertEqual(len(self.calls), 1)  # the business function ran exactly once
+
+    def test_a_server_that_refuses_at_once_is_unreachable_like_one_that_times_out(self):
+        """D-317: only a timeout counted as "cannot reach DMS"; a refused connection or an unknown host said
+        "internal server error", gave no retry and never opened the cooldown."""
+        for code in ("net::ERR_CONNECTION_REFUSED", "net::ERR_NAME_NOT_RESOLVED", "net::ERR_ADDRESS_UNREACHABLE", "net::ERR_CONNECTION_RESET"):
+            with self.subTest(code=code):
+                self.state.clear()
+                self.budgets.clear()
+                result = self.run_job([code])
+                self.assertEqual((result["error_code"], self.failures(), len(self.budgets)), ("ERR_DMS_UNREACHABLE", 1, 1))
+                self.assertIn(code, result["raw_error"])
+        self.state.clear()
+        self.assertEqual(self.run_job(["net::ERR_CONNECTION_REFUSED", "ok"], line_write=True)["ok"], True)   # nothing was submitted yet
+        self.assertEqual(len(self.calls), 1)
+        for code in ("net::ERR_CERT_DATE_INVALID", "net::ERR_ABORTED"):   # not a connection that will come back by itself
+            self.state.clear()
+            self.assertEqual(self.run_job([code])["error_code"], "ERR_UNEXPECTED", code)
+        self.assertEqual(self.failures(), 0)
 
     def test_still_not_open_reports_the_tier_it_reached(self):
         result = self.run_job(["never", "never"], line_write=True)
