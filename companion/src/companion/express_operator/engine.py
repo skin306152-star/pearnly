@@ -52,7 +52,7 @@ UNIT_WAIT_S = 10  # 录完数量回车后等单位框（或光标到单价格）
 SLOW_ACTION_S = 10  # 一次 desk 动作超过这么久写一行日志（排查哪个调用慢）
 # 只读的动作：Express 无响应时读到的不可信，等它恢复后整批重读
 READ_OPS = frozenset({"state", "fields", "toolbar", "windows", "wait", "responsive", "screenshot", "zoom", "cursor",
-                      "menu_tree", "fit", "editing_forms"})
+                      "menu_tree", "fit", "editing_forms", "front_form"})
 SAVED_UNREAD = "?"  # 画面核对已存上、单号格读不到字：单号以读账套为准
 INPUT_OPS = {"activate_form", "keys", "key", "type", "paste", "click", "drag", "scroll", "grid_click", "command", "dialog_button", "menu",
              "close_form", "find_document", "field_click", "press",
@@ -177,6 +177,22 @@ class Interrupted(NeedHuman):
                           "what": str(what)[:200]}
 
 
+class FormLeft(Interrupted):
+    """CC 自己那张单据窗口没了（``gone``，人把它关掉了）、或光标到了人的另一个单据窗口里（``covered``）：那一下没有发出去（D-291）。"""
+
+    def __init__(self, how: str, where: str, stage: str):
+        super().__init__(where, "the document window was closed" if how == "gone" else "another document window is in front", stage)
+        self.how = how
+
+
+class AnotherCompany(NeedHuman):
+    """人关掉 CC 的单据窗口去换公司了（停在公司列表，或已经进了别的公司）：这个 Express 归他，一样东西都不碰（D-252、D-291）。"""
+
+    def __init__(self, detail: str):
+        super().__init__("company_mismatch", detail)
+        self.hands_off = True
+
+
 class Unexpected(Exception):
     """固定流程这一步之后状态不对：交给 AI 接手。"""
 
@@ -267,6 +283,9 @@ class Engine:
         self.my_number = ""   # 自己那张最后记下的单号格（:meth:`_note_number`）
         self.waited = False   # 自己那张停下等过人了
         self.my_shown: Optional[tuple] = None   # 自己那张没收掉、留着等人那一刻，格子里的内容（:meth:`_remember_mine`）
+        self.taken_over: Callable[[], bool] = lambda: False  # 人把这个 Express 换到（或正在换）别的公司了吗（``Session.taken_over``）
+        self.held_form = 0   # 这一张录在哪个单据窗口（句柄）：发键前桌面层逐个核它还在、光标在它里面（``desk.holding``，D-291）；0 = 不知道，不核
+        self.form_lost = False   # 它已经被人关掉了：画面上没有 CC 自己的东西，收尾一下都不按
         self.mine = False
         self.my_form = 0   # CC 自己那张开在哪个单据窗口（窗口句柄）；不知道的是 0
         self.users: set = set()   # 已经认出是人的、停在编辑中的单据窗口（句柄）
@@ -365,7 +384,11 @@ class Engine:
         strip = 0  # todo 最前面是引擎自己补的全选（不属于调用方的动作）：回给调用方前去掉它的结果
         while True:
             started = time.monotonic()
-            reply = self.desk.act(todo, windows)
+            self.desk.holding = self.held_form
+            try:
+                reply = self.desk.act(todo, windows)
+            finally:
+                self.desk.holding = 0   # 只管引擎这一批：会话自己登录、选公司、退出不受它管
             watchdog.OPERATOR.mark()
             took = time.monotonic() - started
             if took > SLOW_ACTION_S:
@@ -408,7 +431,7 @@ class Engine:
             own = self._owner_guard(actions)
             if own:
                 guard = (lambda first, then: lambda: (first(), then()))(guard, own) if guard else own
-            self._person()
+            self._after_person()
             if guard:
                 guard()
         started = time.monotonic()
@@ -434,9 +457,62 @@ class Engine:
         for res in reply["results"]:
             if res.get("ambiguous") is not None:
                 raise MenuAmbiguous(res["ambiguous"], res.get("path") or [])
+            if res.get("away"):
+                self._left(res["away"])
             if not res.get("ok") and not res.get("skipped"):
                 raise Unexpected(("refused: " if res.get("refused") else "error: ") + str(res.get("error", ""))[:200])
         return reply
+
+    def _after_person(self) -> None:
+        """发键前等人停手。等过以后画面上多出一个框、又不是认得的：人点开的（例如问要不要丢掉这张单的 1312），接着发的回车会替他按下去，停下交人。"""
+        before = {w["hwnd"] for w in self.windows}
+        if not self._person() or not self.held_form or self._settling:
+            return
+        try:
+            self.act([{"do": "ours"}])   # 顺带刷新窗口清单
+        finally:
+            self._first_sent = False   # 要发的那一下还没发（``_press_new``）
+        box = next((w for w in self.windows if w.get("owned") and w["hwnd"] not in before and self._match(w) is None), None)
+        if box is not None:
+            raise Interrupted(self.where(), f"a box was opened meanwhile: {self._text(box)[:120]}", "saving" if self._save_pressed else "editing")
+
+    def check_form(self) -> None:
+        """自己那张单据窗口还在不在（不发键）：不在就照 :meth:`_left` 停下。画面对不上、弹着框要处理之前先问它，别把公司列表当成选物料的框去按。
+        单据窗口还没开成的，弹着框时看他是不是在换公司。"""
+        if self.held_form:
+            self.act([{"do": "ours"}], windows=False)
+        elif self._dialogs() and self.taken_over():
+            self._give_up()
+
+    def _hold_form(self, hwnd: int = 0) -> None:
+        """记下这一张录在哪个单据窗口；``hwnd`` 不给就取此刻激活的。读不到就不核，照以前录（日志里记一笔）。"""
+        if not hwnd:
+            try:
+                hwnd = int(self.act([{"do": "front_form"}], windows=False)["results"][0].get("hwnd") or 0)
+            except Unexpected as error:
+                log.warning("operator · the document window could not be read, keys are not checked against it: %s", str(error)[:200])
+        self.held_form = hwnd
+
+    def _left(self, how: str) -> None:
+        """要按的那一下没发出去，因为落不到自己那张单上。被盖住的：停这一张，照常收自己那张。没了的：画面上没有自己的东西了；等人停手，再看他是不是
+        在换公司——是就整个不碰。"""
+        where, stage = self.where(), "saving" if self._save_pressed else "editing"
+        self._event("form_left", how=how, where=where)
+        if how != "gone":
+            raise FormLeft(how, where, stage)
+        self.held_form, self.form_lost, self.mine, self.form_open = 0, True, False, None
+        self.rec["recheck"] = True   # 关的时候 Express 可能已占号留下空单头、把录完一行的直接存成单：再交来先读账套
+        try:
+            self._person()
+        except Interrupted:
+            pass   # 他一直在点：不等了，看一眼照样停下
+        if self.taken_over():
+            self._give_up()
+        raise FormLeft(how, where, stage)
+
+    def _give_up(self) -> None:
+        self.given_up, self.form_open = True, None
+        raise AnotherCompany(f"{self.where() or 'form_open'}: another company is being opened in this Express"[:300])
 
     def _health(self) -> None:
         if not self.windows:
@@ -581,6 +657,8 @@ class Engine:
         """认得出的弹窗按配方规则处理；拦单的抛 Blocked；认不出的交给 AI。另一台在存的锁重试框先等它自己消失（``_wait_locks``）。"""
         for _ in range(4 + len(self.draft.lines if self.draft else ())):  # 存档时有的提醒每行弹一次（低于成本 4653）
             self._wait_blocked()
+            if self._dialogs():
+                self.check_form()
             pending = []
             for w in self._dialogs():
                 rule = self._match(w)
@@ -697,6 +775,7 @@ class Engine:
     def _recover(self, where: str, problem: str, expect_text: str, expect: Dict, reverify=None) -> None:
         # 交 AI 之前先看 Express 有没有响应：无响应先等（满了按锁 / 无响应交人），不截卡住的画面、不让 AI 看已过期的框
         self.act([{"do": "responsive"}])
+        self.check_form()
         self.rec["fallbacks"].append({"where": where, "problem": problem[:200]})
         if getattr(self, "_touched", False):  # 人在 Express 里动过、等人停手后画面对不上：如实交人，不让 AI 改人的操作
             self._event("interrupted", where=where, problem=problem[:200])
@@ -1060,6 +1139,7 @@ class Engine:
         form = self.recipe.form(doc_type)
         self.form = form
         fg = (self.act([{"do": "activate"}, {"do": "fit"}, {"do": "wait", "ms": 300}]).get("fg") or {}).get("title", "")
+        self.held_form = 0   # 下面可能关窗、另开：定下来以后再记
         options = self._menu_options.get(doc_type)
         want = M.pick(options, *self._menu_hint_now()) if options else ""
         if self.form_open == doc_type and self._is_form(form, fg) and (not options or (want and want == self._form_choice)):
@@ -1115,6 +1195,7 @@ class Engine:
 
     def _confirm_book(self) -> None:
         """单据窗口开着、还在浏览态（没点新增、没动格子）：核账套。核不上就把刚开的单据窗口关掉再停（什么都没写）。"""
+        self._hold_form()   # 先记窗口再核公司：换公司得先关掉单据窗口，它还在就还是核过的这本
         if self.confirm_book is None:
             return
         try:
@@ -1127,8 +1208,11 @@ class Engine:
             if self._front_users():   # 刚开的窗口不会在编辑中：前台是人的
                 self._users_form()
             else:
-                self.act([{"do": "close_form"}, {"do": "wait", "ms": 900}])
-            self.form_open, self._form_choice = None, ""
+                try:
+                    self.act([{"do": "close_form"}, {"do": "wait", "ms": 900}])
+                except FormLeft:   # 人已经自己关了、换了窗口：没有要关的
+                    pass
+            self.form_open, self._form_choice, self.held_form = None, "", 0
             raise
 
     def _owner_guard(self, actions: List[Dict]) -> Optional[Callable[[], None]]:
@@ -1333,6 +1417,7 @@ class Engine:
         if self.front_only or not new and not self._before_new:   # 逐个读不了；或「保存」这会儿读到是灰的
             return
         self.my_form = next((int(f["hwnd"]) for f in new if f.get("active")), int(new[0]["hwnd"]) if new else 0)
+        self.held_form = self.my_form or self.held_form
         self.users.discard(self.my_form)   # 人以前在这个窗口录过、已经处理完的
         self._tell()
         if self._front_is_mine():
@@ -2114,7 +2199,11 @@ class Engine:
                                                          "total": str(total)})
         saved_text = f"单号栏是正式单号（{T} 后面跟数字，不含 NEW），没有弹窗。"
         self._save_pressed = True  # 从这里起出的任何意外都先读账套核这张存没存（_after_save_trouble）
-        self.command("save")
+        try:
+            self.command("save")
+        except (FormLeft, AnotherCompany):
+            self._save_pressed = False   # 「保存」没发出去
+            raise
         self.act([{"do": "wait", "ms": self.recipe.save_wait_ms}])
         try:
             self._auto_dialogs()
@@ -2182,6 +2271,8 @@ class Engine:
             self.form_open = None
             self.rec.update(held=True, recheck=True)
             return voided
+        if self.form_lost:
+            return self._nothing_left()
         settling, self._settling = self._settling, True
         try:
             if self._no_wait:
@@ -2195,6 +2286,7 @@ class Engine:
                 self._wait_blocked()  # 锁重试框不点「取消」：等另一台存完、框自己消失再收（超时就留给人，见下面的 except）
             except (Blocked, ExpressHung) as locked:
                 raise Unexpected(f"record still locked: {locked.detail}") from locked
+            self.check_form()
             kept = self._already_saved()
             if kept:
                 payment_page.close_boxes(self)
@@ -2259,6 +2351,13 @@ class Engine:
             self.mine = False
             self.my_form = 0
             self._event("abandon", ok=True)
+        except (FormLeft, AnotherCompany) as left:
+            if self.form_lost or self.given_up:
+                return self._nothing_left()
+            self._event("abandon", ok=False, error=str(left)[:200])
+            self._remember_mine()
+            self.form_open = None
+            self.rec.update(held=True, recheck=True)
         except Exception as e:  # noqa: BLE001 — 收尾失败不掩盖原来的原因；画面状态不明，下一张从菜单重开
             self._event("abandon", ok=False, error=str(e)[:200])
             self._remember_mine()
@@ -2268,6 +2367,12 @@ class Engine:
         finally:
             self._settling = settling
         return voided
+
+    def _nothing_left(self) -> List[str]:
+        """自己那张被人关掉了：没有可取消、可作废的，画面上的都是人的。"""
+        self._event("abandon", ok=True, kept="the document window was closed by the user")
+        self.form_open = None
+        return []
 
     def _already_saved(self) -> str:
         """选了付款方式的那张，在按「取消」之前账套里是不是已经存过（单头有合计）：是，画面上开着的就是在付款页改它（CC 重启、断线后再来收尾
@@ -2372,7 +2477,7 @@ class Engine:
         except Exception as error:  # noqa: BLE001 — 没作废成：那张原样留着，照旧停下带单号交人
             problem = self._not_voided(docnum, error)
             clean = self._leave_find()
-            clean = not self._persons_document() and clean and not waiting
+            clean = self.form_lost or not self._persons_document() and clean and not waiting
             self.rec["held"] = not clean   # 停止时没有回值，批次从这里知道 Express 要留给人
             if isinstance(error, Stopped):
                 raise
@@ -2402,6 +2507,8 @@ class Engine:
         """没作废成时收掉自己弹出来的框：先点「不做」的那个钮（ยกเลิกการทำงาน / ยกเลิก），只有「ตกลง」的提示才点它；作废确认框绝不点
         「ตกลง」。这一步是收尾，不因人点停止、有人在点而中断（同 :meth:`abandon`）。收干净了回真。"""
         self.form_open = None
+        if self.form_lost:   # 单据窗口被人关了：框也不是自己的
+            return True
         settling, self._settling = self._settling, True
         try:
             for _ in range(6):
@@ -2586,6 +2693,7 @@ class Engine:
         self._touched = False
         self._no_wait = self._keep_reason = False
         self._hands_off = self.waits_user = False
+        self.held_form, self.form_lost = 0, False
         self.blocker = 0
         self._waited_total = 0.0
         self._shot_s = None
@@ -2674,7 +2782,7 @@ class Engine:
             self._event("saved", docnum=found["docnum"], by="book", after=reason, screen=detail[:200])
             self.rec.update(outcome="saved", screen_left=detail[:K.DETAIL_MAX])
             return found["docnum"]
-        self.rec.update(outcome="need_human", reason=reason, detail=detail[:K.DETAIL_MAX], recheck=True, held=True)
+        self.rec.update(outcome="need_human", reason=reason, detail=detail[:K.DETAIL_MAX], recheck=True, held=not self.form_lost)
         if found.get("partial"):
             partial = dict(found["partial"][-1])
             self.rec.update(reason=PARTIAL if self.paying == "saving" else payment.left_reason(partial), partial=partial)
