@@ -172,6 +172,12 @@ class LedgersTests(_Books):
         self.assertEqual(found["default"], "k-test")
         self.assertEqual({item["id"] for item in found["options"]}, {"k-dat", "k-test"})   # 仍列出，只是不当默认
 
+    def test_a_blank_template_someone_chose_is_used_and_otherwise_is_not_asked_about(self):
+        with mock.patch.object(books, "for_company", lambda *a, **k: self._template_and_test()):
+            self.assertEqual(self.ledgers("2021-06")["default"], "k-test")   # 没选过：不为模板问人
+            choices.remember(COMPANY["name"], choices.ACCOUNT_SET, "year:2021-01-01", "k-dat", "DAT")
+            self.assertEqual(self.ledgers("2021-06")["default"], "k-dat")    # 选过的就是它，不换成旁边那本
+
     def test_the_current_book_by_date_is_never_the_blank_template_when_two_cover_the_day(self):
         # 12-16 云端真机：同期 DAT（空白模板）与 TEST 都覆盖票面日期、这家没选过，写入前预检把 DAT 标了「推荐」
         with mock.patch.object(books, "for_company", lambda *a, **k: self._template_and_test()), \
@@ -727,6 +733,30 @@ class RecordedBookTests(_Books):
         self.assertEqual(pending._item({**row, "recorded": False}, dated)["reason_label"], "dated " + self.DAY)
 
 
+class DirectPushRefusalTests(_Conversation):
+    """对话里让 CC 直接推（`cc_tools._ledger_refusal`）：系统摆上的账套与写账准备同一个结论，说「未定」才问，期间不符的不问账套。"""
+
+    def test_only_an_undecided_account_set_asks(self):
+        _utils(self)
+        sys.modules["frappe.utils"].__getattr__ = lambda name: (lambda *a, **k: None)   # 只为能导入，这条不用它们
+        from pearnly_core.assistant import ledger
+        from pearnly_erp_portal.express import cc_tools
+        self.pin = {"status": "set", "id": self.t8, "label": "T.8", "options": [{"id": self.t8, "label": "T.8", "covers": True}],
+                    "placed": {"project": COMPANY["name"]}}
+        table = fake.STATE.db.table("Purchase Document")
+        row = types.SimpleNamespace(company=COMPANY["name"])
+        with mock.patch.object(cc_tools.push, "_company", lambda name: COMPANY), \
+                mock.patch.object(cc_tools.mrerp_push, "handles", lambda company: False), \
+                mock.patch.object(ledger, "fits", lambda found, day: day == "2026-06-15", create=True):
+            for day, asks in (("2026-06-15", False), ("2026-03-01", True), ("2027-01-05", False)):   # 合适 / 该用另一本 / 期间外
+                table["PUR-7"] = {"name": "PUR-7", "company": COMPANY["name"], "doc_date": day}
+                with self.subTest(day=day):
+                    found = cc_tools._ledger_refusal("P:PUR-7", row)
+                    self.assertEqual(bool(found), asks)
+                    if asks:
+                        self.assertEqual([item["label"] for item in found["allowed_account_sets"]], ["T.8"])
+
+
 class RecordedBookPushTests(base.PushModule):
     """建单时记、准备时读、停下不抹（`push.queue` / `document` / `_send` / `poll`）。"""
 
@@ -769,7 +799,7 @@ class RecordedBookPushTests(base.PushModule):
         for fits, book in ((False, None), (True, "K-1")):
             with mock.patch.object(ledger, "fits", lambda found, day: fits, create=True):
                 self.assertEqual(self.queue()["ledger_book"], book)
-                self.assertIs(self.push.fits(self.pin, "Purchase Document", "PUR-1"), fits)
+                self.assertIs(self.push._fits(self.pin, "Purchase Document", "PUR-1"), fits)
 
     def test_a_conversation_account_set_no_longer_connected_is_still_the_one_recorded(self):
         """12-04 O2：对话选的那本此刻没连上（`pinned` 的 ``missing``）：单上记的仍是它，不是剩下的那本；之后对话外的重试、名单变化

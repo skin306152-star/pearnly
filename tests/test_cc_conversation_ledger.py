@@ -397,6 +397,9 @@ class LedgerTests(unittest.TestCase):
         for chosen, picked, by in ((T8, False, "system"), (T8, True, "person"), (T9, False, "person"), ("", False, "")):   # 默认是 T.8
             with self.subTest(chosen=chosen, picked=picked):
                 self.assertEqual(self.ledger.started_by("co_abc1", "2026-09", "", self.OWNER, chosen, picked=picked), by)
+        self.provider.broken = True   # 名单读不出：没说是人点的就算系统摆的，写账前还会核
+        self.assertEqual(self.ledger.started_by("co_abc1", "2026-09", "", self.OWNER, T8), "system")
+        self.assertEqual(self.ledger.started_by("co_abc1", "2026-09", "", self.OWNER, T8, picked=True), "person")
 
     def test_the_page_reads_the_options_without_writing(self):
         self.row["project_ledger"] = ""

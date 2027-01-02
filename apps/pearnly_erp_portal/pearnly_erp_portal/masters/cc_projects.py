@@ -173,9 +173,12 @@ def ledgers(ref, period, work_scope, user, mode="") -> dict | None:
         return None  # 账本是 MR.ERP（`mrerp.push.handles` 要求没勾 Express）或纯 ERP 公司
     if covering:
         # 选过的那本不在名单里、只剩一本：不拿剩下的当默认，请人选（同写单 `target.pick`，D-213）
-        # Express 自带的空白模板没人往里录：旁边另有一本时不算「同期几本」，不为它问人（同下面不当默认）
-        real = [item for item in covering if not _blank_template(item)] or covering
-        _subject, chosen, asks = target.remembered(row.name, first, real, account_match.listed_keys(every))
+        real, listed = covering, account_match.listed_keys(every)
+        _subject, chosen, asks = target.remembered(row.name, first, covering, listed)
+        if asks:
+            # Express 自带的空白模板没人往里录：没选过它、旁边另有一本时不算「同期几本」，不为它问人（同下面不当默认）；人选过它的照它
+            real = [item for item in covering if not _blank_template(item)] or covering
+            _subject, chosen, asks = target.remembered(row.name, first, real, listed)
         chosen = None if asks else chosen or real[0]
     else:
         writable = [item for item in every if item.get("writable")]

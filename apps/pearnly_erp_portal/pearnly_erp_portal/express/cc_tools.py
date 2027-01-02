@@ -167,7 +167,7 @@ def _ledger_refusal(document, row) -> dict | None:
     if mrerp_push.handles(row.company):
         return None
     pin = conversation.pinned({"name": row.company})
-    if not pin or (pin["key"] and _usable(pin, document)):
+    if not pin or (pin["key"] and _usable(pin, document, row)):
         return None
     if conversation.none(pin):
         # 这家这个月一本可选的都没有（12-05）：如实报没有账套，与给 CC 的公司说明（`ledger.NONE_NOTE`）同一口径——不回空名单叫它问
@@ -179,12 +179,16 @@ def _ledger_refusal(document, row) -> dict | None:
                                       "covers": bool(item.get("covers"))} for item in pin["options"][:LEDGER_SHOWN]]}
 
 
-def _usable(pin, document) -> bool:
-    """本对话账套能不能写这张：人选过的能；系统自动摆上的，要正是这张日期该用的那本（D-315，同 `target.pick`）。"""
+def _usable(pin, document, row) -> bool:
+    """本对话账套能不能写这张：人选过的能；系统自动摆上的照写账准备同一个结论（`target.pick`，D-315）：它说「未定」才要问，期间不符之类照旧往下说。"""
     from pearnly_erp_portal.express import conversation
 
     kind, name = _parse(document)
-    return not kind or push.fits(pin, kind.doctype, name)
+    wanted = conversation.key_of(pin)
+    if not kind or not isinstance(wanted, conversation.Placed):
+        return True
+    day = str(frappe.db.get_value(kind.doctype, name, kind.date) or "")[:10]
+    return target.pick(push._company(row.company), day, wanted)["reason"] != LEDGER_NEEDED
 
 
 def _refused(document, row, reason) -> dict:

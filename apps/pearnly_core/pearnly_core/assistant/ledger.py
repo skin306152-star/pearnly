@@ -260,11 +260,14 @@ def initial(project, period, scope, user, wanted=None, mode="") -> str:
 
 
 def started_by(project, period, scope, user, chosen, mode="", picked=False) -> str:
-    """新建时存的那本（:func:`initial` 回的）是谁定的：页面说是人点的（``picked``）、或不是这个月的默认 = 人；就是默认 = 系统；没定回空串。"""
+    """新建时存的那本（:func:`initial` 回的）是谁定的：页面说是人点的（``picked``）、或不是这个月的默认 = 人；就是默认 = 系统；没定回空串。
+    没说是人点的、此刻又读不出默认（provider 出错）的算系统：写账前多核一次，不会少问。"""
     if not chosen:
         return ""
-    found = None if picked else options_of(project, period, scope, user, mode=mode)
-    return SYSTEM if found and same(project, found["default"], chosen) else PERSON
+    if picked:
+        return PERSON
+    found = options_of(project, period, scope, user, mode=mode)
+    return SYSTEM if found is None or same(project, found["default"], chosen) else PERSON
 
 
 def offered(project, period, scope, user, mode="") -> dict:

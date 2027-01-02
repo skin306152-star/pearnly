@@ -344,7 +344,7 @@ def noted_book(doctype, name) -> str:
                                           if row.get("corrected_from") else "")
 
 
-def fits(pin, doctype, name) -> bool:
+def _fits(pin, doctype, name) -> bool:
     """本对话账套记不记在这张单上：系统自动摆上的、按这张的日期该用的不是它，就不记（D-315）——记了，之后不在对话里重试会当成人选的写进去。"""
     wanted = conversation.key_of(pin)
     return not isinstance(wanted, conversation.Placed) or wanted.fits(frappe.db.get_value(doctype, name, own_book.DATES[doctype]))
@@ -373,7 +373,7 @@ def queue(doctype, name):
     if doctype in QUEUED_DOCTYPES:
         values[QUEUED_AT] = frappe.utils.now_datetime()  # 在上面记接上时刻之后取，不会早于它
     pin = conversation.pinned(_company(doc.company)) if doc.company else None
-    if pin and pin["status"] == "set" and pin["key"] and fits(pin, doctype, name):
+    if pin and pin["status"] == "set" and pin["key"] and _fits(pin, doctype, name):
         # CC 对话 / 代录里建的单：建单这一刻把本对话账套记在单上（与排队同一事务）。之后不在对话里准备（每分钟重试、「再写一次」、
         # 答题后重准备、代录中途出错留下的排队单）也写这一本（`conversation.wanted_for`），不按单据日期另挑（12-02 单上记账套兜底）。
         # ``ledger_book_from`` 只在这里写
