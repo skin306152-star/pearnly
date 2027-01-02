@@ -5,7 +5,7 @@
 照它的报错拒绝）。两次都要缩到 1800×2400 的 JPEG、按方向转正（四角颜色一致）、不往 Error Log 报错。
 
 再到入库（明细行的物料图片，上限 1024）、采购、销售新建页的上传框里各放一张没超过尺寸、名字写成 .png 的 JPEG（框架手机「拍照」交来的就是这样，D-185）点上传：
-实验站没配存放处，页面里把直传三步接住当它配了，两步交给服务端的名字都要是 .jpg，直传的字节不变。
+实验站没配存放处，页面里把直传三步接住当它配了，两步交给服务端的名字都要是 .jpg；直传的字节不变，只有库存卡一律重压、变小（01-02）。
 """
 from __future__ import annotations
 
@@ -16,7 +16,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from upload_phone_camera import HELP  # noqa: E402
 
-FORMS = [("pearnly-stock-in", "入库物料图片"), ("pearnly-purchase", "采购"), ("pearnly-sales", "销售")]
+CARD = "入库库存卡"
+FORMS = [("pearnly-stock-in", CARD), ("pearnly-purchase", "采购"), ("pearnly-sales", "销售")]
 TITLE = "上传前缩照片：新旧浏览器都缩到 2400、按拍摄方向转正"
 
 
@@ -77,8 +78,9 @@ def judge(params, results, camera_code=None):
     return [{"case": "浏览器原生路径", "seen": seen.get("native"), "ok": seen.get("native") == wanted},
             {"case": "不认 from-image 的浏览器", "seen": seen.get("old"), "ok": seen.get("old") == wanted},
             {"case": "没有往 Error Log 报错", "seen": seen.get("caught"), "ok": seen.get("caught") == []},
-            *({"case": f"{label}：名字写成 .png 的 JPEG，直传两步交的都是 .jpg、字节不变", "seen": shown,
-               "ok": shown.get("names") == ["capture_1.jpg"] * 2 and bool(shown.get("size")) and shown.get("put") == shown["size"]}
+            *({"case": f"{label}：名字写成 .png 的 JPEG，直传两步交的都是 .jpg、" + ("重压变小" if label == CARD else "字节不变"), "seen": shown,
+               "ok": shown.get("names") == ["capture_1.jpg"] * 2 and bool(shown.get("size"))
+               and (0 < (shown.get("put") or 0) < shown["size"] if label == CARD else shown.get("put") == shown["size"])}
               for label, shown in ((label, next((r.get("value") or {} for r in results if r.get("step") == label), {})) for _route, label in FORMS))]
 
 

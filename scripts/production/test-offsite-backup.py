@@ -114,7 +114,7 @@ functions = drill_oracle[drill_oracle.index("check_files() {"):drill_oracle.inde
 def drilled(call, prepare):
     with tempfile.TemporaryDirectory() as folder:
         prepare(Path(folder))
-        done = subprocess.run(["bash", "-c", f"set -uo pipefail; work={folder}\n{functions}\n{call}"], capture_output=True, text=True)
+        done = subprocess.run(["bash", "-c", f"set -uo pipefail; ROOT='{ROOT}/infrastructure/oracle-watch'; work={folder}\n{functions}\n{call}"], capture_output=True, text=True)
         return done.returncode, done.stdout, (Path(folder) / "unpacked").exists()
 def package(folder, site="a.example", cut=0):
     data = io.BytesIO()
