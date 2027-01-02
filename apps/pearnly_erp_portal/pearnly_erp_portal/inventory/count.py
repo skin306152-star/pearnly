@@ -626,7 +626,9 @@ def create_product_here(*, count, code, product_name, internal_code=None, track_
             return {"name": found[0]["name"], "created": False}
     values = here_record(task, company, code=code, internal_code=internal, product_name=product_name, track_serial=track_serial, **standard)
     values["code"] = product_service._allocate_code()
-    product_service._assert_unique(values["code"], values.get("barcode"), internal=internal, qr=values.get("qr_payload"))
+    product_service._assert_unique(values["code"], None, internal=internal)
+    product_service._assert_unique(None, values.get("barcode"), qr=values.get("qr_payload"), owner=values["express_company"],
+                                   company=company)  # 按这份盘点的公司核，不看本人此刻切在哪家（D-299）
     doc = frappe.get_doc({"doctype": PRODUCT, **values})
     doc.insert(ignore_permissions=True)  # 建档权限只放这一条路（`count.write`）；商品页的其余能力照旧要 `products.manage`
     product_photos.attach(doc.name, doc.image_url)

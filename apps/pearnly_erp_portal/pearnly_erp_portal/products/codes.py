@@ -1,7 +1,7 @@
 """扫码认商品的「码」共用一个命名空间（主会话 10-26，验收：内部编码填了别件商品的条码，三个入口都把那件顶掉了）。
 
 同一家公司看得到的商品里（本公司从 Express 同步来的档 + ERP 本地档；本地档各家公司都看得到），所有能拿来扫码认商品的码
-任意两个都不能撞：系统编码 ``code``、内部编码、Express 编码、条码、二维码内容、售卖单位条码，以及按台记录在用的主号与第二个号
+任意两个都不能撞（本地档的条码、二维码内容除外：只和别家公司从账本同步来的物料撞时可以建，那家扫到时列出来让人选，D-299）：系统编码 ``code``、内部编码、Express 编码、条码、二维码内容、售卖单位条码，以及按台记录在用的主号与第二个号
 （车：车架号、发动机号；作废的台不占号；按台记录有公司，只在这家公司里算）。同一件商品自己的几种码相同不算撞（Express 商品的系统编码常就是 Express 编码）。
 
 - 新建 / 修改时由服务端拒：:func:`assert_free`，报出是和哪件商品的哪种码撞了；
@@ -46,12 +46,13 @@ def _scope(owner):
     return (" and ifnull(p.express_company, '') in ('', %s)", [owner]) if owner else ("", [])
 
 
-def holders(value, *, owner=None, exclude=None) -> list:
-    """这个码在看得到的范围里被哪些商品占着：``[{product, product_name, kind}]``（按库的排序规则比）。"""
+def holders(value, *, owner=None, exclude=None, company=None) -> list:
+    """这个码在看得到的范围里被哪些商品占着：``[{product, product_name, kind}]``（按库的排序规则比）。``company``：给本地档查的是哪家公司在用，
+    别家公司从账本同步来的物料不算（D-299，01-02 主会话定）；按台记录的号照旧全租户核。"""
     value = str(value or "").strip()
     if not value:
         return []
-    scope, params = _scope(owner)
+    scope, params = _scope(owner or company)
     skip = " and p.name != %s" if exclude else ""
     extra = [exclude] if exclude else []
     out = []
@@ -75,20 +76,20 @@ def holders(value, *, owner=None, exclude=None) -> list:
     return out
 
 
-def assert_free(value, *, owner=None, exclude=None):
+def assert_free(value, *, owner=None, exclude=None, company=None):
     """新建 / 修改商品的码之前核：撞了就拒，报出撞的那件商品与那种码。撞到的是别家公司从 Express 同步来的档（这个人平时看
     不到那家的主档）只说「已被占用」，不带名称（验收 10-26）。"""
     refuse_web_address(value)
-    found = holders(value, owner=owner, exclude=exclude)
+    found = holders(value, owner=owner, exclude=exclude, company=company)
     if not found:
         return
     hit = found[0]
-    if hit["express_company"] and hit["express_company"] != (owner or _active_company()):
+    if hit["express_company"] and hit["express_company"] != (owner or company or active_company()):
         frappe.throw(_(TAKEN))
     frappe.throw(_(CLASH).format(hit["product_name"] or hit["product"], _(hit.get("label") or KIND_LABELS[hit["kind"]])))
 
 
-def _active_company():
+def active_company():
     from pearnly_erp_portal.masters import company as companies
 
     try:
@@ -230,5 +231,5 @@ def clashes(company=None, limit=500) -> list:
     return out
 
 
-__all__ = ["AMBIGUOUS", "FIELDS", "KIND_LABELS", "NotProductCode", "UNIT_BARCODE", "assert_free", "candidates",
+__all__ = ["AMBIGUOUS", "FIELDS", "KIND_LABELS", "NotProductCode", "UNIT_BARCODE", "active_company", "assert_free", "candidates",
            "clashes", "holders", "refuse_web_address"]

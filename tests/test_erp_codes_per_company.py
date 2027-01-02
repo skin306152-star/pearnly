@@ -90,6 +90,8 @@ class InternalCodes(unittest.TestCase):
             field = query.split("s.`")[1].split("`")[0] if "s.`" in query else \
                 query.split("p.`")[1].split("`")[0] if "p.`" in query else "unit_barcode"
             hit = held.get(value)
+            if hit and len(hit) > 2 and "ifnull(p.express_company" in query and "s.`" not in query and params[-1] != hit[2]:
+                return []   # 只看这家公司的档与本地档
             owner = hit[2] if hit and len(hit) > 2 else ""
             return [types.SimpleNamespace(name="PRD-X", product_name=hit[0], express_company=owner, company=owner,
                                           serial_kind="vehicle")] if hit and hit[1] == field else []
@@ -128,7 +130,7 @@ class InternalCodes(unittest.TestCase):
 
         patches, Refused = self.held({"MP1TFR41JTG032993": ("Toyota Hilux", "serial_no", "CO-00001"),
                                       "1GD4801234": ("Toyota Hilux", "secondary_no", "CO-00001")})
-        for patch in patches + [mock.patch.object(codes, "_active_company", lambda: "CO-00001")]:
+        for patch in patches + [mock.patch.object(codes, "active_company", lambda: "CO-00001")]:
             patch.start()
             self.addCleanup(patch.stop)
         for kwargs, label in (({"barcode": "MP1TFR41JTG032993"}, "serial.vehicle.primary"),
@@ -138,22 +140,32 @@ class InternalCodes(unittest.TestCase):
             self.assertIn(label, str(raised.exception))
         self.assertEqual([hit["kind"] for hit in codes.holders("MP1TFR41JTG032993", owner="CO-00001")], ["serial_no"])
 
-    def test_a_clash_with_another_companys_express_item_does_not_show_its_name(self):
-        """验收 10-26：本地商品查重是全租户范围，撞到别家公司从 Express 同步来的档时只说「已被占用」，不带那家的商品名。"""
-        from unittest import mock
-
+    def test_a_barcode_of_another_companys_ledger_item_does_not_stop_a_local_item(self):
+        """D-299（01-01 三星盘点）：条码只被别家公司从账本同步来的物料占着：可以建；本公司的照拦、报出是哪件。内部编码是自己编的，照旧全租户不重，
+        撞到别家的只说「已被占用」、不带那家的名称。"""
         from pearnly_erp_portal.products import codes, service
+
+        from unittest import mock
 
         patches, Refused = self.held({"8851111111111": ("ของบริษัทอื่น", "barcode", "CO-00078"),
                                       "8852222222222": ("ของเรา", "barcode", "CO-00001")})
-        for patch in patches + [mock.patch.object(codes, "_active_company", lambda: "CO-00001")]:
+        for patch in patches + [mock.patch.object(codes, "active_company", lambda: "CO-00001")]:
             patch.start()
             self.addCleanup(patch.stop)
+        service._assert_unique(None, "8851111111111")
+        service._assert_unique(None, None, qr="8851111111111")
+        for company, free in ((None, False), ("CO-00078", True)):   # 盘点按那份盘点的公司核，不看本人切在哪家
+            with self.subTest(company=company):
+                if free:
+                    service._assert_unique(None, "8852222222222", company=company)
+                else:
+                    with self.assertRaisesRegex(Refused, "already used by"):
+                        service._assert_unique(None, "8852222222222", company=company)
         with self.assertRaises(Refused) as raised:
-            service._assert_unique(None, "8851111111111")
+            service._assert_unique(None, None, internal="8851111111111")
         self.assertEqual(str(raised.exception), "This code is already in use")
-        with self.assertRaisesRegex(Refused, "already used by"):
-            service._assert_unique(None, "8852222222222")
+        with mock.patch.object(codes, "active_company", lambda: None), self.assertRaises(Refused):
+            service._assert_unique(None, "8851111111111")   # 说不出是哪家公司在用：照旧全租户核
 
     def test_a_scan_that_hits_several_products_lists_them(self):
         """存量里撞了的码：扫码不默认挑一件，把候选交给页面让人选。"""

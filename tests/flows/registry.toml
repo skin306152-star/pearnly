@@ -170,6 +170,21 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.stocktake.shared-barcode"
+title = "ERP 盘点扫到的条码只被别家公司的账本物料占着：当场能新建，别家扫到两件由人选，本公司重码照旧拦（01-02 D-299）"
+module = "scripts/flows/erp_stocktake_shared_barcode.py"
+start = "/desk/pearnly-stock-count/{count}"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+camera = false
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/products/codes.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/products/service.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/count.py",
+]
+
+[[flow]]
 id = "erp.stocktake.places"
 title = "ERP 盘点：连续盘点时实际仓库是仓的编号、实际仓位列出该仓的仓位（11-02 真机「未找到仓库」）"
 module = "scripts/flows/erp_stocktake_places.py"

@@ -147,12 +147,17 @@ def find(field: str, value, company: str | None = None) -> str | None:
 
 
 def _assert_unique(code, barcode, *, exclude: str | None = None, owner: str | None = None, internal=None,
-                   qr=None) -> None:
+                   qr=None, company: str | None = None) -> None:
     """扫码认商品的码共用一个命名空间（`products.codes`，主会话 10-26）：系统编码 / 内部编码 / 条码 / 二维码内容在看得到这件
-    商品的范围里，不能与别件商品的任何一种码撞（含 Express 编码、售卖单位条码）；撞了报出是哪件商品的哪种码。"""
-    for value in (code, internal, barcode, qr):
+    商品的范围里，不能与别件商品的任何一种码撞（含 Express 编码、售卖单位条码）；撞了报出是哪件商品的哪种码。
+    本地档的条码、二维码内容是货上印的，几家公司卖同一件货就是同一个码：别家公司从账本同步来的物料占着不算撞（D-299）。``company``：哪家公司
+    在用，没给是本人的当前公司。编码、内部编码是自己编的，照旧全租户不重（内部编码在库里就是唯一的）。"""
+    for value in (code, internal):
         if value:
             codes.assert_free(value, owner=owner, exclude=exclude)
+    for value in (barcode, qr):
+        if value:
+            codes.assert_free(value, owner=owner, exclude=exclude, company=None if owner else company or codes.active_company())
 
 
 def _internal(value):
@@ -503,7 +508,7 @@ def add_unit(name: str, *, unit_name, factor_to_base, barcode=None, price=None,
         for row in doc.get("units") or []:
             if row.barcode == barcode:
                 frappe.throw(_(BARCODE_EXISTS))
-        codes.assert_free(barcode, owner=doc.get("express_company"), exclude=doc.name)  # 码的命名空间（`products.codes`）
+        codes.assert_free(barcode, owner=doc.get("express_company"), exclude=doc.name, company=codes.active_company())  # 码的命名空间（`products.codes`）
     if is_default_sell in (True, 1, "1", "true"):
         for row in doc.get("units") or []:
             row.is_default_sell = 0
