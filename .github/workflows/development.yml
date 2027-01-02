@@ -301,6 +301,10 @@ jobs:
         run: python3 scripts/check-conflict-catch.py && python3 tests/test_check_conflict_catch.py && python3 tests/test_conflict_catch_sites.py && python3 tests/test_conflict_silent_loss.py
       - name: Block new database queries inside loops (N+1; baseline may only shrink)
         run: python3 scripts/check-loop-queries.py && python3 tests/test_check_loop_queries.py
+      - name: New entry points use the shared way for downloads, sheet imports, paging, batched reads and named jobs; the ten volume classes cover every entry (list may only shrink)
+        env:
+          FLOWS_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'origin/main' }}
+        run: python3 scripts/check-scale.py && python3 tests/test_check_scale.py
       - name: Every Express field CC desktop writes is registered (auto / guide card / review), and no new silent defaults on the write path (baseline may only shrink)
         run: python3 tests/test_express_required_coverage.py && python3 tests/test_mrerp_required_coverage.py && python3 scripts/check-express-defaults.py && python3 tests/test_check_express_defaults.py && python3 tests/test_express_rules_guided.py && python3 tests/test_question_context.py && python3 tests/test_write_precheck_guide.py && python3 tests/test_express_operator_guided_keys.py && python3 tests/test_cc_guide_tool.py
       - name: Block new code that reads a person's name itself instead of the shared display name (baseline may only shrink)

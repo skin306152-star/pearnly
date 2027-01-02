@@ -305,6 +305,7 @@ Cowork 3.8 视觉复核 `OCR_LAYER3_ENABLED` 仍默认关。识别前都用 `ocr
 - **导出**：走 `p.export_file`，由服务端生成文件，大的排后台。参数多时用 POST，不拼进网址。
 - **闸门**：`scripts/check-unbounded-queries.py`。服务端无上限查询，或前端 `limit: 0` / `p.sort_rows(`，按文件计数，超过 `scripts/unbounded-queries-baseline.json` 的基线就失败。基线只许减少。天然有界的（按单号、一张单的明细、固定的小字典）在那一行写 `# bounded: 原因`。冒烟的页面打开时限是 3 秒（`verification.md`「大数据量」）。
 - **逐行查询（N+1）**：循环里不查库——循环外按 `["in", 名单]` 一次取回建字典，循环里查字典；同一请求反复读的小主档用 `frappe.get_cached_value`。`scripts/check-loop-queries.py` 拦新增的「循环里直接查库或调用会查库的本仓函数」，按文件计数、基线 `scripts/loop-queries-baseline.json` 只许减少；确实有界的（几家公司、几个仓）在那一行写 `# loop-query: 原因`。按表过滤的字段要有索引（Frappe 原生 `on_doctype_update` + 补丁补建）。实测法与上限表见 `scripts/perf/README.md`（11-14 盘点明细 251 行发 1,362 条、线上 6–7 秒）。
+- **量大闸门（按入口认）**：`scripts/check-scale.py`。上面两道按文件计数，只拦新写的慢查询；这一道从代码生成全站入口清单（`scripts/scale/entries.py`，接口、页面、LINE、CC、后台任务、表、桌面版、运维），拦新入口自己回文件、在请求里解析整张表格、调旧的没上限或逐行查库的函数、排没有任务名的后台任务。存量名单 `scripts/scale/baseline.json` 只许减少，手工加条目也会失败；修好一处跑 `--update`。入口按「性能与量大」十类归档，规则与每类预算在 `scripts/scale/classes.toml`；出表与填结果见 `scripts/scale/report.py`，预算测试见 `scripts/perf/scale_budget.py`。
 
 ### 智能体底座（ADR-019，2026-10-10）
 

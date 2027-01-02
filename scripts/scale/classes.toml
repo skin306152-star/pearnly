@@ -1,0 +1,420 @@
+# 「性能与量大」十类与归类规则（用户 2027-01-01 定的十类）。入口清单由 scripts/scale/entries.py 从代码生成，这里只写怎么归类。
+#
+# [[class]]  十类本身：三档数据量、预算（草案）、怎么跑、机器时间的估法。
+# [[rule]]   从上到下第一条对上的生效；class = 0 是「单列」：不属于十类，why 写明为什么。一条都对不上的是「没归类」，闸门拦新增。
+#   kind    入口类型（entries.py 的各来源）        match   对「入口 id + 空格 + 文件」做正则搜索
+#   channel 谁在调（desk / line / cc-chat / cc-desktop / internal …）   mark  读代码的线索，within 层以内（默认 2）
+#
+# minutes        一个入口三档跑完约几分钟（估的，不是实测）；prepare_hours 造数据、备环境；order 建议的施工先后（同号一起做）。
+# budget.method  可以在实验栈里直接调着量的（scripts/perf/scale_budget.py）；没写的要后续窗口补跑法，报「没跑到」，不算通过。
+# 预算的 seconds 是**草案**：还没有真跑过的一律 state = "draft"，跑出数、定下来再改成 "set"（那时超了才算红）。
+
+[[class]]
+id = 1
+name = "读写账本（Express、MR.ERP）"
+unit = "单据行 / 账套主档行"
+sizes = [10, 100, 1000]
+how = "账本"
+minutes = 6
+prepare_hours = 3
+order = 4
+order_why = "动钱动账；要占测试机和测试账套，和桌面端缺陷窗口错开。整件重算连带旧单（D-281）先跑"
+[class.budget]
+entry = "desktop-write:dbf_sales"
+case = "一张销售单直写进测试账套，写完按单号读回"
+size = 100
+seconds = 30
+state = "draft"
+
+[[class]]
+id = 2
+name = "上传与导入"
+unit = "表格行 / 文件份数"
+sizes = [100, 1000, 10000]
+how = "实验栈"
+minutes = 4
+prepare_hours = 2
+order = 1
+order_why = "已有实测最慢的一类（883 行全新物料约 170 秒）；成批导入已有一处做好的样板可以搬进共用层"
+[class.budget]
+entry = "api:pearnly_erp_portal.inventory.api.api_create_stock_count"
+case = "盘点表上传，一半是系统里没有的物料"
+size = 1000
+seconds = 60
+state = "draft"
+
+[[class]]
+id = 3
+name = "下载与导出"
+unit = "导出行 / 张"
+sizes = [1000, 10000, 50000]
+how = "实验栈"
+minutes = 3
+prepare_hours = 2
+order = 3
+order_why = "共用导出已经有了，多数入口已接上，剩下少数自己回文件的；大档看内存"
+[class.budget]
+entry = "api:pearnly_erp_portal.inventory.api.api_stock_card_export"
+case = "收发存汇总导出 Excel"
+size = 10000
+seconds = 60
+state = "draft"
+
+[[class]]
+id = 4
+name = "列表与页面"
+unit = "主档 / 单据行"
+sizes = [500, 5000, 50000]
+how = "实验栈"
+minutes = 1
+prepare_hours = 3
+order = 2
+order_why = "人人天天用、入口最多；和第 9 类用同一份大数据，一起造、一起跑"
+[class.budget]
+entry = "api:pearnly_erp_portal.products.service.api_list_products"
+case = "物料列表取第一页"
+size = 50000
+seconds = 1
+method = "pearnly_erp_portal.products.service.api_list_products"
+kwargs = { start = 0, limit = 20 }
+counted = "ERP Product"
+state = "draft"
+
+[[class]]
+id = 5
+name = "识别"
+unit = "页 / 同时在跑的份数"
+sizes = [1, 20, 200]
+how = "真识别"
+minutes = 10
+prepare_hours = 2
+order = 6
+order_why = "要先定真识别的张数与花费；排队与并发可以用以前真读的结果顶替，不花钱"
+[class.budget]
+entry = "job:pearnly_core.execution.work.run"
+case = "识别排队：三个租户各十人同时上传，用以前真读留下的结果顶替模型"
+size = 30
+seconds = 60
+state = "draft"
+
+[[class]]
+id = 6
+name = "CC 对话与引导卡"
+unit = "一段对话的消息 / 一张卡的文件"
+sizes = [10, 100, 500]
+how = "实验栈"
+minutes = 3
+prepare_hours = 2
+order = 8
+order_why = "对话与引导卡多数不随数据量变，先跑读长文件、旧对话、上百张的卡"
+[class.budget]
+entry = "api:pearnly_core.assistant.api.events"
+case = "打开一段旧对话"
+size = 500
+seconds = 2
+state = "draft"
+
+[[class]]
+id = 7
+name = "LINE"
+unit = "一次发来的图 / 名单行"
+sizes = [1, 10, 50]
+how = "真机"
+minutes = 5
+prepare_hours = 2
+order = 7
+order_why = "要占三星真机；处理器回得快不快可以先在实验栈跑"
+[class.budget]
+entry = "line-webhook:pearnly_erp_portal.integrations.handlers.handle"
+case = "一次发来多张图，处理器接下来并回给 LINE"
+size = 10
+seconds = 2
+state = "draft"
+
+[[class]]
+id = 8
+name = "后台与同步"
+unit = "同步行 / 排着的任务"
+sizes = [1000, 10000, 70000]
+how = "实验栈"
+minutes = 5
+prepare_hours = 2
+order = 5
+order_why = "主档同步（七万行）与夜间全量最重，其余多为每分钟巡一眼"
+[class.budget]
+entry = "job:pearnly_erp_portal.express.masters.land"
+case = "一本账套的主档落库"
+size = 70000
+seconds = 300
+state = "draft"
+
+[[class]]
+id = 9
+name = "存储与数据库"
+unit = "表里的行"
+sizes = [10000, 100000, 1000000]
+how = "实验栈"
+minutes = 1
+prepare_hours = 1
+order = 2
+order_why = "和第 4 类同一份大数据；每张表看一条最常用的查询与清理办法"
+[class.budget]
+entry = "table:ERP Stock Movement"
+case = "按物料加仓库取最近一页流水"
+size = 1000000
+seconds = 1
+state = "draft"
+
+[[class]]
+id = 10
+name = "部署与运维"
+unit = "租户数"
+sizes = [5, 20, 50]
+how = "测试机"
+minutes = 5
+prepare_hours = 2
+order = 9
+order_why = "停服时长、内存、线路要在真的一次部署里量，随下一次部署记数"
+[class.budget]
+entry = "ops:deploy.sh"
+case = "测试环境一次完整部署的停服时长"
+size = 20
+seconds = 900
+state = "draft"
+
+# ---------------------------------------------------------------- 不看函数就定得下来的来源
+
+[[rule]]
+class = 9
+why = "表会一直长：变大后的查询与清理"
+kind = ["table"]
+
+[[rule]]
+class = 9
+why = "备份、恢复、清理存储的脚本"
+kind = ["ops-script"]
+match = 'ops:(.*backup|offsite|restore|binlog|orphan|prune|purge|assistant-files)'
+
+[[rule]]
+class = 10
+why = "部署与运维"
+kind = ["ops-script", "container"]
+
+[[rule]]
+class = 6
+why = "远程控制画面"
+kind = ["desktop-request"]
+match = 'remote_control'
+
+[[rule]]
+class = 8
+why = "文件夹自动录入"
+kind = ["desktop-request"]
+match = 'folder_'
+
+[[rule]]
+class = 9
+why = "诊断日志"
+kind = ["desktop-request"]
+match = 'companion_logs'
+
+[[rule]]
+class = 1
+why = "桌面版读写账本"
+kind = ["desktop-request", "desktop-write"]
+
+[[rule]]
+class = 1
+why = "代录逐张速度"
+kind = ["cc-operator-hook"]
+
+[[rule]]
+class = 4
+why = "每次请求、每次开页或每次保存都跑"
+kind = ["every-request", "boot", "list-filter", "on-save"]
+
+[[rule]]
+class = 7
+why = "LINE 入口、扫码与相机"
+kind = ["scan", "line-webhook", "line-menu", "line-postback", "line-link", "line-event", "line-message", "liff-page"]
+
+[[rule]]
+class = 5
+why = "识别工作流"
+kind = ["ocr-flow"]
+
+[[rule]]
+class = 8
+why = "外部系统同步"
+kind = ["sync"]
+
+[[rule]]
+class = 6
+why = "CC 对话、工具与引导卡"
+kind = ["cc-tool", "cc-guide", "cc-view", "cc-action", "cc-nav"]
+
+[[rule]]
+class = 9
+why = "定时清理"
+kind = ["schedule"]
+match = '(prune|purge|expire|retention|clear_deleted|exports\.service\.sweep|logs\w*\.sweep|engine_files\.sweep|remote\.service\.sweep)'
+
+[[rule]]
+class = 8
+why = "定时任务"
+kind = ["schedule"]
+
+# ---------------------------------------------------------------- 后台任务
+
+[[rule]]
+class = 3
+why = "后台导出"
+kind = ["job"]
+match = '\.exports\.'
+
+[[rule]]
+class = 2
+why = "后台导入"
+kind = ["job"]
+match = 'count_import'
+
+[[rule]]
+class = 5
+why = "后台识别"
+kind = ["job"]
+match = '(recognition|execution\.work)'
+
+[[rule]]
+class = 9
+why = "清理文件与原件"
+kind = ["job"]
+match = '(purge|attached\.clear|engine_files\.clear)'
+
+[[rule]]
+class = 1
+why = "后台写账、读账"
+kind = ["job"]
+match = '(express\.push|mrerp\.(push|run|look_again|choices|catalog)|collection\.(push|mrerp)|push\.mrerp|express_operator|mrerp_(collector|menu_reader))'
+
+[[rule]]
+class = 7
+why = "LINE 后台处理"
+kind = ["job"]
+match = '(\.line|line_|review_fix|stock_flow|intake\.flow|rich_menu)'
+
+[[rule]]
+class = 6
+why = "CC 后台处理"
+kind = ["job"]
+match = '\.assistant\.'
+
+[[rule]]
+class = 8
+why = "后台任务排队与同步"
+kind = ["job"]
+
+# ---------------------------------------------------------------- 页面与页头按钮
+
+[[rule]]
+class = 3
+why = "导出、打印、下载按钮"
+kind = ["page-action"]
+match = '(?i)(export|download|print|:preview)'
+
+[[rule]]
+class = 2
+why = "导入按钮"
+kind = ["page-action"]
+match = '(?i)(import|opening)'
+
+[[rule]]
+class = 1
+why = "写账按钮"
+kind = ["page-action"]
+match = '(Express|sync)'
+
+[[rule]]
+class = 4
+why = "页面与页头按钮"
+kind = ["page-action", "nav-page", "page", "report", "www-page"]
+
+# ---------------------------------------------------------------- 白名单接口
+
+[[rule]]
+class = 0
+why = "登录与身份：一次一个人，不随数据量变"
+kind = ["api"]
+match = 'pearnly_(core\.(identity|password|sessions|account)|control\.(account|assistant_entry))\b'
+
+[[rule]]
+class = 0
+why = "开户与拆户：控制面逐个租户手工做，不是客户入口"
+kind = ["api"]
+match = 'pearnly_control\.(onboarding|provisioning|teardown|issues|line_admin)\.'
+
+[[rule]]
+class = 3
+why = "导出与下载"
+kind = ["api"]
+match = '(export(?!_vat_)|_template\b|feed\.report|slips_download|guarded_zip|\.installer\b|logs_api\.download|stock_files\.)'
+
+[[rule]]
+class = 5
+why = "识别"
+kind = ["api"]
+match = '(recogni|\.ocr\b|\.ocr\.|ocr_id_card|id_card|browser_scan)'
+
+[[rule]]
+class = 7
+why = "LINE"
+kind = ["api"]
+match = '(\.line\.|\.line_|_line_|pearnly_dms\.(editor|account)\.)'
+
+[[rule]]
+class = 2
+why = "上传与导入"
+kind = ["api"]
+match = '(upload|import|opening|from_file|payments\.proof|entry_files?\b|\.(attach|attach_link)\b|folder_intake\.machine)'
+
+[[rule]]
+class = 2
+why = "收一份表格进来"
+kind = ["api"]
+mark = ["parse"]
+within = 3
+
+[[rule]]
+class = 6
+why = "CC 对话、引导卡与远程控制"
+kind = ["api"]
+match = '(\.assistant\.|\.remote\.|write_precheck)'
+
+[[rule]]
+class = 1
+why = "读写账本"
+kind = ["api"]
+match = '(\.express\.|\.mrerp\.|express_operator|\.push\.|cc_desktop|cowork\.companion\.|cowork\.connections\.|collection\.api\.api_collection_(submit|withdraw|retry|open_invoices|choose|check)|api_disconnect_express|connection_|from_connections)'
+
+[[rule]]
+class = 8
+why = "同步与自动录入"
+kind = ["api"]
+match = '(folder_intake|snapshots|dms\.connections|recon_center\.(api\.(active|start|status|tasks)|sheets\.recalc))'
+
+[[rule]]
+class = 9
+why = "文件与原件的存取"
+kind = ["api"]
+match = '(cowork\.files\.|file_page|voucher_page|(stock_count_|_)photos)'
+
+[[rule]]
+class = 4
+why = "页面取数、搜索与保存响应"
+kind = ["api"]
+channel = ["desk", "line", "cc-chat"]
+
+[[rule]]
+class = 4
+why = "取数与保存（没找到页面调用方：服务间调用、兼容旧接口或拼名调用）"
+kind = ["api"]
+match = '(erp_portal|cowork|dms|billing)'

@@ -10,6 +10,7 @@
 | `trace_server.py` + `lab_tracer.sh` | 替代实验栈网页进程，按请求记用时与查询条数（请求头 `X-Perf-Page` 归页） |
 | `pages.py` + `pages.mjs` | 无头 Chrome 按产品地图逐页打开（先预热一遍），出表；`--budget budgets.json` 超标退出 1 |
 | `budgets.json` | 上限：页面 2 秒、首屏接口 300 毫秒，另按接口给查询条数上限 |
+| `scale_budget.py` | 「性能与量大」十类各一条预算（写在 `scripts/scale/classes.toml`）；没跑法或数据不够报「没跑到」，不算通过 |
 | `equal_check.py` | 改取数方式时，旧模块与新模块返回值逐字段比（行为不变的证据） |
 
 静态闸：`scripts/check-loop-queries.py`（循环里查库，基线 `scripts/loop-queries-baseline.json` 只许减少）。
