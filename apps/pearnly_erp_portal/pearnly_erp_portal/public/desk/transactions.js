@@ -742,7 +742,8 @@
 		// 用户 2026-09-23："出库和入库界面添加物料那个位置不要用表格，拆出来"。
 		// 版式与采购/销售的自由行同一套：**一条一段**（官方可折叠 Section Break）+ 官方控件，
 		// 段里的每一格与老表格那一列一一对应（物料、仓库、数量、单价、说明、单位），换个版式、不换口径；
-		// 段里三栏按「物料是什么 / 放哪 / 多少」分（11-01）。
+		// 段里按录入顺序一排一排排满（用户 01-02，原来按类分三栏、长短不一留空洞）：物料 | 内部编码 | 说明，再是仓库、数量、单位、单价，
+		// 最后是这一行的库存卡与删除；一行物料里不画线，每行末尾收一条线（「添加明细」不算哪一行的，用户 01-02）。四种单、弹窗与整页都是这一份。
 		// 值仍按 `p.trade.clean()` 认的形状交回去；行里原来带的、界面上没有的键（编辑草稿时
 		// 的 `original_line` 这类）原样带回去 —— 老表格是整行对象，换成小表单别把字段丢了。
 		// 仓库按行（11-19，同 Express 原生 OU / JU / TK / PI 明细每行可选仓）：每行一格仓库，新行跟上一行，第一行用 `warehouse()`
@@ -764,6 +765,22 @@
 			// 表头 / 建议的那个仓（由调用方给）：调拨行的仓、按行选仓时第一行的默认。
 			const head_warehouse = () => (typeof warehouse === "function" ? warehouse() || "" : "");
 			function line_fields(line) {
+				const no_place = transfer || single;
+				// 仓库：官方原生 Link，只列当前公司启用的仓；调拨的行就是单头调出仓（不显示），只有一个仓的公司不显示
+				const place_field = { fieldtype: "Link", options: "ERP Warehouse", only_select: true, get_query: p.warehouse_query(),
+					reqd: no_place ? 0 : 1, hidden: no_place ? 1 : 0,
+					fieldname: "warehouse", label: t("trade.warehouse"),
+					onchange: () => { if (adjust && line.ready) void default_cost(line); on_place?.(); } };
+				const qty_field = { fieldtype: "Float", fieldname: "qty", label: t("trade.qty"), reqd: 1, default: 1,
+					precision: 3, formatter: value => p.number(value), onchange: () => (adjust ? lock_price(line) : null) };
+				const unit_field = { ...p.trade.unit_field(true), fieldname: "unit", label: t("trade.unit"),
+					onchange: () => (adjust && line.ready ? void default_cost(line) : null) };
+				const price_field = { fieldtype: "Currency", fieldname: price, options: "currency",
+					label: t(cost ? "trade.cost" : "trade.price"),
+					// 出库不给人填价：只锁这一格，行照样能加能改（结存成本由服务端算）；物料调整的减少行同样
+					read_only: locked_price ? 1 : 0,
+					formatter: value => p.money(value),
+					onchange: () => { if (adjust && line.ready && !line.pricing) line.manual = 1; } };
 				return [
 					{ fieldtype: "Link", options: "ERP Product", fieldname: "product", label: t("trade.product"),
 						// 下方一行是选中物料的「分类 · 特性」（岳父 11-01 要一眼看见），不收进说明图标
@@ -787,34 +804,26 @@
 							line.form.set_df_property("product", "description",
 								[item.category_name, item.attribute].filter(Boolean).join(" · "));
 						} },
-					// 三栏各管一类（11-01）：物料是什么 | 放哪 | 多少；删除单独一行。
+					{ fieldtype: "Column Break" },
 					// 商品的内部编码（只读，收发货页显示内部编码，10-29）
 					{ fieldtype: "Data", fieldname: "internal_code", label: __("product.field.internalCode"), read_only: 1 },
 					{ fieldtype: "Column Break" },
-					// 仓库：官方原生 Link，只列当前公司启用的仓；调拨的行就是单头调出仓（不显示），只有一个仓的公司不显示
-					{ fieldtype: "Link", options: "ERP Warehouse", only_select: true, get_query: p.warehouse_query(),
-						reqd: transfer || single ? 0 : 1, hidden: transfer || single ? 1 : 0,
-						fieldname: "warehouse", label: t("trade.warehouse"),
-						onchange: () => { if (adjust && line.ready) void default_cost(line); on_place?.(); } },
-					// 说明挪到仓库下面（11-19 去掉仓位后中栏只剩一格），三栏长度接近
 					{ fieldtype: "Data", fieldname: "description", label: t("trade.description") },
-					{ fieldtype: "Column Break" },
-					{ fieldtype: "Float", fieldname: "qty", label: t("trade.qty"), reqd: 1, default: 1,
-						precision: 3, formatter: value => p.number(value), onchange: () => (adjust ? lock_price(line) : null) },
-					{ ...p.trade.unit_field(true), fieldname: "unit", label: t("trade.unit"),
-						onchange: () => (adjust && line.ready ? void default_cost(line) : null) },
-					{ fieldtype: "Currency", fieldname: price, options: "currency",
-						label: t(cost ? "trade.cost" : "trade.price"),
-						// 出库不给人填价：只锁这一格，行照样能加能改（结存成本由服务端算）；物料调整的减少行同样
-						read_only: locked_price ? 1 : 0,
-						formatter: value => p.money(value),
-						onchange: () => { if (adjust && line.ready && !line.pricing) line.manual = 1; } },
+					{ fieldtype: "Section Break", hide_border: 1 },
+					// 行上选仓的多一格仓库：仓库 | 数量 | 单位，单价落到下一排；不选仓的：数量 | 单位 | 单价
+					...(no_place
+						? [place_field, qty_field, { fieldtype: "Column Break" }, unit_field, { fieldtype: "Column Break" }, price_field,
+							{ fieldtype: "Section Break", hide_border: 1 }]
+						: [place_field, { fieldtype: "Column Break" }, qty_field, { fieldtype: "Column Break" }, unit_field,
+							{ fieldtype: "Section Break", hide_border: 1 }, price_field, { fieldtype: "Column Break" }]),
 					{ fieldtype: "Data", fieldname: "currency", default: "THB", hidden: 1 },
-					// 库存卡单独一段，放在这一行所有要填的格子之后（用户 01-01：手机上插在中间，把要紧的几格隔开了）
-					...(photo ? [{ fieldtype: "Section Break" }, { fieldtype: "Attach Image", fieldname: "photo_view", label: __("stock.card.title"),
+					// 库存卡排在这一行所有要填的格子之后（用户 01-01：手机上插在中间，把要紧的几格隔开了）
+					...(photo ? [{ fieldtype: "Attach Image", fieldname: "photo_view", label: __("stock.card.title"),
 						hidden: line.tracked ? 1 : 0,
-						onchange: () => { if (line.ready && line.photo && !line.form.get_value("photo_view")) set_photo(line, null); } }] : []),
-					{ fieldtype: "Section Break" },
+						onchange: () => { if (line.ready && line.photo && !line.form.get_value("photo_view")) set_photo(line, null); } },
+						{ fieldtype: "Column Break" }] : []),
+					// 空一栏：这一排与上面两排同一个栅格，「删除」落在第三栏（单价、库存卡两格里只出一格时才要补）
+					...(Boolean(photo) === no_place ? [{ fieldtype: "Column Break" }] : []),
 					{ fieldtype: "Button", fieldname: "remove", label: __("Delete"),
 						click: () => drop(line) },
 				];
@@ -902,7 +911,7 @@
 			}
 			function add(values = {}, collapse_previous = true) {
 				if (collapse_previous) lines.forEach(line => line.section.collapse(true));
-				const wrapper = $("<div>").appendTo(host);
+				const wrapper = $("<div class='border-bottom pb-3 mb-3'>").appendTo(host);
 				const outer = p.layout(wrapper, [
 					{ fieldtype: "Section Break", label: `${t("trade.lines")} ${lines.length + 1}`, collapsible: 1 },
 					{ fieldtype: "HTML", fieldname: "fields" },
@@ -911,6 +920,10 @@
 					tracked: Boolean(values.tracked), photo: values.photo ? { name: values.photo, file_url: values.photo_url, fresh: Boolean(values.photo_fresh) } : null,
 					stash: Object.fromEntries(Object.entries(values).filter(([key]) => !field_names.includes(key))) };
 				line.form = p.layout(outer.fields_dict.fields.$wrapper, line_fields(line));
+				// 一行是一整块：段里不再一层层缩进（整页的分节、分栏各带左右内边距），「删除」靠这一行的右下角（手机叠成一列时照旧靠左）
+				wrapper.find(".form-section").addClass("px-0");
+				outer.fields_dict.fields.$wrapper.closest(".form-column").addClass("px-0");
+				line.form.fields_dict.remove.$wrapper.addClass("text-sm-right").closest(".form-column").addClass("align-self-end");
 				p.trade.require_blank(line.form, values);
 				if (values.spec) line.form.set_df_property("product", "description", values.spec);
 				scan_by_code(line);

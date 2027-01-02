@@ -101,7 +101,9 @@ def steps(params, camera_code=None):
     return [
         _step("入库", "pearnly-stock-in", f"""
 await d.set_value('reason', '{tag} in'); const l=entryLines(d)[0]; out.a=await fill(l,{sa},{ja},20,{wh}); await l.set_value('unit_cost',10);
-out.order=[...d.$wrapper[0].querySelectorAll('.pearnly-line-editor .frappe-control[data-fieldname]')].filter(vis).map(e=>e.dataset.fieldname); out.label=l.fields_dict.photo_view.$wrapper.find('.control-label').text().trim(); out.first=await attach(l,'#111111','{tag}-OLD');
+out.order=[...d.$wrapper[0].querySelectorAll('.pearnly-line-editor .frappe-control[data-fieldname]')].filter(vis).map(e=>e.dataset.fieldname); out.label=l.fields_dict.photo_view.$wrapper.find('.control-label').text().trim();
+const at=n=>Math.round(l.fields_dict[n].$wrapper[0].getBoundingClientRect().top); out.tops=['product','internal_code','description','qty','unit'].map(at); out.wide=innerWidth>=768;
+out.lined=$(l.wrapper).find('.form-section').toArray().filter(e=>parseFloat(getComputedStyle(e).borderTopWidth)>0).length; out.first=await attach(l,'#111111','{tag}-OLD');
 l.fields_dict.photo_view.$wrapper.find('[data-action="clear_attachment"]')[0].click(); await until(()=>window.cur_dialog&&cur_dialog!==d&&vis(cur_dialog.$wrapper[0]),8000); await sleep(500); const ask=cur_dialog; ask.get_primary_btn().click(); await until(()=>!vis(ask.$wrapper[0]),8000);
 out.cleared=!!await until(()=>!l.get_value('photo_view')&&vis(l.fields_dict.photo_view.$wrapper.find('.btn-attach')[0]),10000); await sleep(600); await idle();
 out.photo=await attach(l,'#c0392b','IN'); out.path=l.fields_dict.photo_view.$wrapper.find('.attached-file-link').text().trim();
@@ -163,6 +165,11 @@ def judge(params, results, camera_code=None):
         {"case": "入库：第一行附图（缩到长边 1024、显示缩略图不显示地址）、第二行不附，提交成功；行图不进附件列表", "seen": into,
          "ok": into.get("photo") == "1024x768" and into.get("first") == "1024x768" and into.get("cleared") is True and into.get("path") == "" and bool(into.get("label")) and "." not in into["label"] and (by.get("提交入库") or {}).get("submitted") is True
          and into.get("a") is True and into.get("b") is True and into.get("listed") == ""},
+        {"case": "一行物料排满、是一整块：物料 | 内部编码 | 说明同一排，数量 | 单位同一排（手机叠成一列），块里不画线（用户 01-02）",
+         "seen": {"tops": into.get("tops"), "lined": into.get("lined")},
+         "ok": len(into.get("tops") or []) == 5 and into.get("lined") == 0
+         and (len(set(into["tops"][:3])) == 1 and into["tops"][3] == into["tops"][4] > into["tops"][0] if into.get("wide")
+              else into["tops"] == sorted(set(into["tops"])))},
         {"case": "库存卡排在这一行所有要填的格子之后、「删除」之前（用户 01-01）", "seen": into.get("order"), "ok": (into.get("order") or [])[-3:] == ["unit_cost", "photo_view", "remove"]},
         {"case": "出库：弹窗里附的图跟着搬到整页，提交成功", "seen": out,
          "ok": out.get("photo") == "1024x768" and out.get("carried") is True and out.get("submitted") is True},
