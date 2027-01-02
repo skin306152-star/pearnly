@@ -1474,6 +1474,24 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.products.photo"
+title = "ERP 物料图片走原件层：弹窗新建 / 换图、整页表格都能传，压成长边 1024 的 JPEG，只留当前加旧 1 张，收银台显示（01-02）"
+module = "scripts/flows/erp_product_photo.py"
+start = "/desk/pearnly-products"
+user = "admin"
+datasets = ["new", "old"]
+viewports = ["desktop"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/products.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/erp-originals.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/pos/pearnly-pos-adapter.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/products/photos.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/products/photo_retention.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/recognition/originals.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/cashier/counter.py",
+]
+
+[[flow]]
 id = "erp.products.full-page"
 title = "ERP 新建物料弹窗点「在完整页面编辑」：已填的字段（含内部编码、按台管理）都带到整页并落库（D-68）"
 module = "scripts/flows/erp_product_full_page.py"

@@ -58,6 +58,7 @@ def _read(name):
 
 
 def used_percent():
+    os.makedirs(root(), exist_ok=True)
     usage = shutil.disk_usage(root())
     return usage.used * 100 / (usage.used + usage.free)
 
