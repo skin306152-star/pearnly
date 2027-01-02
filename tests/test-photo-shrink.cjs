@@ -104,5 +104,13 @@ function browser({ enumeration = true, orients = true, size = [8000, 6000], brok
   assert.deepEqual([shown.src, made.length], ['/private/files/ERO-1.bin', 1]);
   small_first.error({ target: shown });
   assert.equal(made[1].replaced, shown);
+  // 收银台商品图：小图地址过期取不到，换大图再取一次；大图也取不到才交给官方画缩写
+  const pos = fs.readFileSync('apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/pos/pearnly-pos-adapter.js', 'utf8');
+  const till = {};
+  vm.runInNewContext(pos.slice(pos.indexOf('const full_image = '), pos.indexOf('// 「一条我们的商品」')) + ';Object.assign(till, { item_image, retry_full });', { till });
+  const tile = { src: till.item_image({ image_url: '/private/files/a.bin', image_thumb: 'https://store/t/a' }), getAttribute: () => tile.src };
+  assert.equal(tile.src, 'https://store/t/a');
+  assert.deepEqual([till.retry_full(tile), tile.src, till.retry_full(tile)], [true, '/private/files/a.bin', false]);
+  assert.equal(till.item_image({ image_url: '/files/b.jpg' }), '/files/b.jpg');
   console.log('photo shrink: ok');
 })();
