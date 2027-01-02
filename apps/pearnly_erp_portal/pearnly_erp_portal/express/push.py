@@ -154,7 +154,9 @@ def remember_picked_party(doctype, name) -> bool:
     没挂码都不记。"""
     from pearnly_erp_portal.masters.selection import several_by_tax
 
-    company, direction, fields, book = _face(doctype, name)
+    company, direction, fields, book, here = _face_in(doctype, name)
+    if book and not here:
+        return False  # 要写的那本此刻不在：档上的编码是不是它里面的核不了，等它回来再问（D-289）
     code = str(fields.get("party_code") or "").strip()
     side, kind = ("buyer", "customer") if direction == "sales" else ("seller", "supplier")
     tax, name = fields.get(f"{side}_tax"), str(fields.get(f"{side}_name") or "")
@@ -183,19 +185,25 @@ def keep_attached_party(doctype, name) -> bool:
 
 
 def _face(doctype, name) -> tuple:
-    """存下的发票类单据按写账准备看到的票面 ``(公司, 方向, fields, 写进哪一本)``（末一项是 `choices` 的 ``book``，`book_match.answer_key`）；没接账本（Express、MR.ERP）、单据不合形状回空票面（记不下只是写账时再问一次，
+    """:func:`_face_in` 的前四项。"""
+    return _face_in(doctype, name)[:4]
+
+
+def _face_in(doctype, name) -> tuple:
+    """存下的发票类单据按写账准备看到的票面 ``(公司, 方向, fields, 写进哪一本, 那本此刻在不在)``（末两项是 `book_match.answer_book`，前一个即 `choices` 的 ``book``）；没接账本（Express、MR.ERP）、单据不合形状回空票面（记不下只是写账时再问一次，
     不挡提交；不合形状的单写账准备另报原因）。"""
     company = frappe.db.get_value(doctype, name, "company") if doctype in (SALES, PURCHASE) else None
     if not enabled(company) and not mrerp_push.handles(company):
-        return company, "", {}, ""
+        return company, "", {}, "", False
     try:
         doc = contracts.checked(document(doctype, name))
     except Exception:  # noqa: BLE001 — 见上
         frappe.clear_messages()
-        return company, "", {}, ""
+        return company, "", {}, "", False
     from pearnly_erp_portal.express import book_match
 
-    return company, doc["direction"], contracts.pages(doc)[0]["fields"], book_match.answer_key(company, doc["date"], recorded=doc.get(contracts.CONVERSATION_BOOK) or "")
+    return (company, doc["direction"], contracts.pages(doc)[0]["fields"],
+            *book_match.answer_book(company, doc["date"], recorded=doc.get(contracts.CONVERSATION_BOOK) or ""))
 
 
 def carry_party_answer(intake, doctype, name) -> bool:

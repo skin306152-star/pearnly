@@ -1143,7 +1143,7 @@ class LineItemsBase(Base):
 
     def setUp(self):
         super().setUp()
-        self.enterContext(patch("pearnly_erp_portal.express.book_match.answer_key", return_value="BK"))   # 答案记在哪一本名下（12-29）
+        self.enterContext(patch("pearnly_erp_portal.express.book_match.answer_book", return_value=("BK", True)))   # 答案记在哪一本名下（12-29）
         from pearnly_erp_portal.integrations import line_items
 
         self.items = line_items
@@ -2053,6 +2053,18 @@ class LineItems(LineItemsBase):
         self.add("LI-1", [self.row(True, product="P1")], warehouse="WH-1")
         first, card = self.begin("LI-1")
         self.assertEqual((first["text"], card), ("express.reason.offline", {"card": "LI-1"}))
+
+    def test_only_new_and_expense_are_kept_for_a_book_that_is_away(self):
+        """D-289：选过的账套不在时答的「新建」「记费用」记在它名下、回来不再问；选已有物料的编码核不了是不是那本里的，不记。"""
+        doc = self.add("LI-1", [{**self.row(True), "new": True}, self.row(True, "service"), self.row(True, product="P1")], warehouse="WH-1")
+        with patch("pearnly_erp_portal.express.book_codes.code_in", return_value="PN01"), \
+                patch.object(frappe.db, "get_value", return_value=frappe._dict(express_code="PN01")), \
+                patch("pearnly_erp_portal.express.item_codes.written"):
+            self.assertEqual(self.items.remember_express_items(doc, [0, 1, 2]), 3)
+            self.express_items.clear()
+            with patch("pearnly_erp_portal.express.book_match.answer_book", return_value=("BK", False)):
+                self.assertEqual(self.items.remember_express_items(doc, [0, 1, 2]), 2)
+        self.assertEqual([args[3] for args in self.express_items], ["__new__", "__expense__"])
 
     def test_a_ticket_still_reading_its_masters_asks_after_the_read_instead_of_a_bare_card(self):
         """12-03 E11-B：主档还在读（判定等待、会自己好）：不直接出卡，先说「对方 · 单号 / 正在读取」并挂在主档读完上；读完接着问

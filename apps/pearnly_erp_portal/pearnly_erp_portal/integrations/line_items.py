@@ -709,8 +709,10 @@ def remember_express_items(doc, indexes) -> int:
 
     found, written, rows = express_item_codes(doc, indexes), 0, (choices_of(doc) or {}).get("lines") or []
     # 同 :func:`express_item_codes` 换编码的那一本
-    book = book_match.answer_key(doc.company, _result(doc).get("doc_date"), str(getattr(doc, "session_id", None) or "")) if found else ""
+    book, here = book_match.answer_book(doc.company, _result(doc).get("doc_date"), str(getattr(doc, "session_id", None) or "")) if found else ("", True)
     for index, subject, code, description in found:
+        if book and not here and code not in (choice_rules.NEW, choice_rules.EXPENSE):
+            continue  # 那本此刻不在：ERP 档上的编码是不是它里面的核不了，等它回来再问（D-289）
         if choices.chosen(doc.company, "item", subject, book) != code:  # loop-query: 一张票的几行
             choices.remember(doc.company, "item", subject, code, description[:200], book=book)  # loop-query: 同上
             written += 1

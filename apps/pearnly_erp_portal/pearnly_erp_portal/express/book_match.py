@@ -56,10 +56,17 @@ def book_for(company, day=None, session_id="") -> dict | None:
 
 def answer_key(company, day=None, session_id="", recorded="") -> str:
     """这张单（``day``）要人定的答案记在哪一本名下（`choices` 的 ``book``，12-29）：就是它写进的那一本的账套键，Express、MR.ERP 同一个取法——
-    CC 对话 / 代录里是本对话账套，单上记过的（``recorded``）照它，其余按单据日期。没接账本、还没定写哪本的回空串。"""
+    CC 对话 / 代录里是本对话账套，单上记过的（``recorded``）照它，其余按单据日期。没接账本、还没定写哪本的回空串。选过的那本此刻不在名单里的
+    （位置去掉、电脑没报上来）仍是那一本：单停着等它回来、写进它（D-213），答案记在它名下，回来不再问一遍（D-289）。"""
+    return answer_book(company, day, session_id, recorded)[0]
+
+
+def answer_book(company, day=None, session_id="", recorded="") -> tuple:
+    """:func:`answer_key` 与那本此刻在不在 ``(账套键, 在不在)``。不在的那本里有什么编码核不了：记编码的答案（选了已有的物料、对方）先看这一项，
+    不在就不记、等它回来再问——ERP 档上的编码可能是别的那本里的（D-257）。"""
     row = _company_row(company)
     if not row or not (row.get("express_enabled") or row.get("mrerp_enabled")):
-        return ""
+        return "", False
     from frappe.utils import nowdate
 
     from pearnly_erp_portal.express import conversation, target
@@ -72,7 +79,8 @@ def answer_key(company, day=None, session_id="", recorded="") -> str:
             picked = mrerp_push.picked_for(company, day, recorded or None)
         else:
             picked = target.pick(row, day, conversation.wanted_for(row, recorded))
-    return str((picked.get("book") or {}).get("key") or "")
+    key = str((picked.get("book") or {}).get("key") or "")
+    return (key, True) if key else (str(picked.get("away") or ""), False)
 
 
 # ── 资料与可信 ────────────────────────────────────────────────────────────────
