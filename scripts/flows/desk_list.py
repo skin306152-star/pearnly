@@ -58,7 +58,9 @@ CAPTURE_EXPORTS = (
 # 弹窗里选条件的导出（`desk/export-dialog.js`）：等弹窗开了，按默认值直接点「导出」
 CONFIRM_EXPORT = ("for(let k=0;k<40&&!(window.cur_dialog&&cur_dialog.display);k++) await new Promise(r=>setTimeout(r,250));"
                   "if(!window.cur_dialog||!cur_dialog.display) return {error:'no export dialog'};"
-                  "await new Promise(r=>setTimeout(r,600)); cur_dialog.get_primary_btn().click();")
+                  "await new Promise(r=>setTimeout(r,600));"
+                  "if(cur_dialog.fields_dict.pictures) await cur_dialog.set_value('pictures',0);"  # 带图的一律在后台做（01-02）；这里要当场回来的那份
+                  "cur_dialog.get_primary_btn().click();")
 # 等这次导出回来（`__exports` 多出一条），最多 20 秒；回最后一条
 AWAIT_EXPORT = ("const before=window.__exports.length;"
                 "for(let k=0;k<80&&window.__exports.length===before;k++) await new Promise(r=>setTimeout(r,250));"
@@ -66,7 +68,7 @@ AWAIT_EXPORT = ("const before=window.__exports.length;"
 
 
 def workbook_text(b64: str) -> tuple[list[str], str]:
-    """导出下载的文件 → (表名, 全部单元格的文字)；xlsx 读各表，CSV（库存导出）按 UTF-8 读成一张表；都不是抛错。
+    """导出下载的文件 → (表名, 全部单元格的文字)；xlsx 读各表，CSV 按 UTF-8 读成一张表；都不是抛错。
     只用标准库（流程的判断在本机 Python 里跑）。"""
     import base64
     import io

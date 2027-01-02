@@ -9,8 +9,6 @@
 from __future__ import annotations
 
 import base64
-import csv
-import io
 import sys
 import uuid
 from pathlib import Path
@@ -19,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import erp_cc_guide_mrerp_lib as base  # noqa: E402
 from erp_collection_slips import _grid  # noqa: E402
 from erp_lib import JS, js_value  # noqa: E402
-from export_dialog_lib import DIALOG  # noqa: E402
+from export_dialog_lib import DIALOG, stock_lines  # noqa: E402
 
 TITLE = "ERP 接 MR.ERP、有部门的公司：采购 / 销售 / 库存「导出」弹窗，单选部门（含停用的）只出那几张"
 USER = base.USER
@@ -135,7 +133,7 @@ def judge(params, results, camera_code=None):
                            "ok": sorted(rows) == sorted(names[key] for key in want) and seen.get("open") is False
                            and all(words[key] == ([params["words"][key]] if key in params["words"] else []) for key in want)})
     stock = by.get("库存 导出") or {}
-    lines = list(csv.reader(io.StringIO(base64.b64decode(stock["b64"]).decode("utf-8-sig"))))[1:] if stock.get("b64") else []
+    lines = stock_lines(stock)
     checks.append({"case": "stock: only the item of this company", "seen": lines or stock, "expect": [params["warehouse"], 7],
                    "ok": [(row[5], float(row[7] or 0)) for row in lines] == [(params["warehouse"], 7.0)]})
     return checks

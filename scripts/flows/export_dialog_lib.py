@@ -33,3 +33,16 @@ const go=async(route,...rest)=>{if(window.cur_dialog?.display) cur_dialog.hide()
 const open=async label=>{const via=await action(label); const d=via&&await shown_dialog(); await sleep(700); return d;};
 const wide=()=>document.documentElement.scrollWidth<=window.innerWidth+1;
 """
+
+
+def stock_lines(seen) -> list:
+    """库存导出的各行（不含表头），列同 `inventory.api.EXPORT_COLUMNS`：带图的前两列（物料图片、库存卡）拿掉，行尾的空格子补齐。"""
+    import base64
+
+    from erp_collection_slips import _grid
+
+    if not seen.get("b64"):
+        return []
+    (rows,) = _grid(base64.b64decode(seen["b64"])).values()
+    first = 2 if rows[0][:2] == ["物料图片", "库存卡"] else 0
+    return [(row[first:] + [""] * 11)[:11] for row in rows[1:]]

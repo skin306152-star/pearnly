@@ -5,8 +5,6 @@
 """
 from __future__ import annotations
 
-import base64
-import csv
 import io
 import sys
 import uuid
@@ -15,6 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from erp_lib import js_value  # noqa: E402
 from export_dialog_board import HEAD, PRODUCTS, _sheet  # noqa: E402
+from export_dialog_lib import stock_lines  # noqa: E402
 
 TITLE = "「导出」弹窗要的超过 1000 行：库存、已结束盘点、看板都走后台，做完自己下载、一行不少；收窄到 1000 行以内当场给"
 MANY, LATE = 1100, 3
@@ -106,7 +105,7 @@ def steps(params, camera_code=None):
            {"name": "盘点 整份", "shot": True, "js": HEAD + f"await go({params['page']!r},{params['count']!r}); await until(()=>field('only'),30000); const d=await open('导出'); if(!d) return {{error:'no dialog'}}; {ask}"}]
     if params["word"] == "ERP":
         out += [{"name": "库存 全部", "shot": True, "js": HEAD + f"await go('pearnly-inventory'); await until(()=>field('view'),30000); const d=await open('导出'); if(!d) return {{error:'no dialog'}}; {ask}"},
-                {"name": "库存 一件", "js": HEAD + f"const d=await open('导出'); await change(d,{js_value({'product': params['codes'][7]})}); {ask}"}]
+                {"name": "库存 一件", "js": HEAD + f"const d=await open('导出'); await change(d,{js_value({'product': params['codes'][7], 'pictures': 0})}); {ask}"}]
     return out
 
 
@@ -141,13 +140,12 @@ def judge(params, results, camera_code=None):
     everything, one = by.get("库存 全部") or {}, by.get("库存 一件") or {}
 
     def lines(seen):
-        rows = list(csv.reader(io.StringIO(base64.b64decode(seen["b64"]).decode("utf-8-sig"))))[1:] if seen.get("b64") else []
-        return sorted([row[1], row[5], float(row[7] or 0)] for row in rows)
+        return sorted([row[1], row[5], float(row[7] or 0)] for row in stock_lines(seen))
 
     return checks + [
         {"case": "stock: more than 1000 lines are made in the background, every line once", "seen": brief(everything, lines=len(lines(everything))), "expect": len(params["stock"]),
          "ok": everything.get("background") is True and everything.get("open") is False and lines(everything) == sorted(params["stock"]) and len(params["stock"]) > 1000},
-        {"case": "stock: one product is given at once", "seen": brief(one, lines=lines(one)),
+        {"case": "stock: one product without pictures is given at once", "seen": brief(one, lines=lines(one)),
          "ok": not one.get("background") and one.get("open") is False and [[row[0], row[2]] for row in lines(one)] == [[params["codes"][7], 8.0]]},
     ]
 

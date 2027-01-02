@@ -9,8 +9,6 @@
 """
 from __future__ import annotations
 
-import csv
-import io
 import json
 import sys
 import uuid
@@ -19,7 +17,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from erp_collection_slips import PICK, _grid  # noqa: E402
 from erp_lib import JS, company as dataset_company, ensure_documents, js_value  # noqa: E402
-from export_dialog_lib import DIALOG  # noqa: E402
+from export_dialog_lib import DIALOG, stock_lines  # noqa: E402
 
 TITLE = "ERP 采购 / 销售 / 库存 / 收发存「导出」弹窗：每次按默认打开、不带列表筛选，出来的只由弹窗里的几格定"
 BULK_DAY, BULK = "2026-04-20", 1200
@@ -244,16 +242,11 @@ def _document_checks(kind, params, by):
 
 
 def _stock_rows(seen) -> list:
-    import base64
-
-    lines = list(csv.reader(io.StringIO(base64.b64decode(seen["b64"]).decode("utf-8-sig"))))
-    return sorted((row[1], row[5], float(row[7] or 0)) for row in lines[1:])
+    return sorted((row[1], row[5], float(row[7] or 0)) for row in stock_lines(seen))
 
 
 def _stock_order(seen) -> list:
-    import base64
-
-    return [[row[1], row[5]] for row in csv.reader(io.StringIO(base64.b64decode(seen["b64"]).decode("utf-8-sig")))][1:]
+    return [[row[1], row[5]] for row in stock_lines(seen)]
 
 
 def judge(params, results, camera_code=None):
@@ -262,7 +255,7 @@ def judge(params, results, camera_code=None):
     opened = by.get("库存 列表筛着时打开") or {}
     checks.append({"case": "stock: the list shows nothing, the dialog still opens on its defaults", "seen": opened,
                    "ok": opened.get("rows") == 0 and opened.get("wide") is True
-                   and {key: value for key, value in (opened.get("values") or {}).items() if key != "qty_value"} == {"view": "position", "warehouse": "", "product": "", "qty_op": "all"}})
+                   and {key: value for key, value in (opened.get("values") or {}).items() if key != "qty_value"} == {"view": "position", "warehouse": "", "product": "", "qty_op": "all", "pictures": 1}})
     for name, (_changes, want) in _stock_cases(params).items():
         seen = by.get(name) or {}
         got = _stock_rows(seen) if seen.get("b64") else seen

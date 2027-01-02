@@ -289,16 +289,20 @@ def main():
     results["totals_low_positive"] = bool(ok and totals["low_count"] and totals["low_count"] > 0)
     results["totals_sku_positive"] = bool(ok and totals["sku_count"] > 0)
 
-    # 导出 CSV：与列表同一套筛选，导全部命中行（表头走语言包）。
+    # 导出：与列表同一套筛选，导全部命中行（表头走语言包）。
     ok, _ = as_user(STOCK, inventory_api.api_stock_export)
-    csv_bytes = frappe.local.response.get("filecontent") or b""
-    csv_lines = csv_bytes.decode("utf-8-sig").strip().splitlines()
-    results["export_ok"] = bool(ok and csv_lines)
-    results["export_header"] = csv_lines[0].split(",")[0] if csv_lines else None
-    results["export_has_row"] = any("Lab stock unit" in line for line in csv_lines)
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    content = frappe.local.response.get("filecontent") or b""
+    lines = [list(line) for line in load_workbook(BytesIO(content)).active.iter_rows(values_only=True)] if content else []
+    results["export_ok"] = bool(ok and lines)
+    results["export_header"] = lines[0][0] if lines else None
+    results["export_has_row"] = any("Lab stock unit" in str(line[0]) for line in lines)
     # 数量与金额按**实际值**写：不留固定的尾随 0（8.000 → 8）—— 用户 2026-09-22 定。
-    base_row = next((line for line in csv_lines if "Lab stock unit" in line), "")
-    numbers = base_row.split(",")[6:9] if base_row else []
+    base_row = next((line for line in lines if "Lab stock unit" in str(line[0])), None)
+    numbers = [str(value) for value in base_row[7:10]] if base_row else []
     # 只允许"整数"或"小数点后最后一位不是 0"
     results["export_numbers_trimmed"] = len(numbers) == 3 and all(
         re.fullmatch(r"-?\d+(\.\d*[1-9])?", number or "") for number in numbers)

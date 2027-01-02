@@ -662,6 +662,44 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.stock.export-pictures"
+title = "ERP 库存导出：弹窗「包含图片」默认勾上，Excel 前两列是物料图片与最新库存卡、落在自己那一行；不勾只有字，其余各列一字不差（01-02）"
+module = "scripts/flows/erp_stock_export_pictures.py"
+start = "/desk/pearnly-inventory"
+user = "stock"
+datasets = ["new", "old"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/stock_sheet.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/api.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/inventory.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/company_export.py",
+  "apps/pearnly_core/pearnly_core/exports/picture_sheet.py",
+  "apps/pearnly_core/pearnly_core/exports/packing.py",
+  "apps/pearnly_core/pearnly_core/exports/stepped.py",
+  "apps/pearnly_core/pearnly_core/originals/registered.py",
+]
+
+[[flow]]
+id = "erp.stock.export-picture-link"
+title = "ERP 库存导出的 Excel 里点一张图 → 打开库存页看大图，关掉后列表照常（01-02）"
+module = "scripts/flows/erp_stock_export_picture_link.py"
+start = "/desk/pearnly-inventory?photo={first}"
+user = "stock"
+datasets = ["new"]
+viewports = ["desktop", "mobile"]
+covers = [
+  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/stock_sheet.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/inventory/api.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/public/desk/inventory.js",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/company_export.py",
+  "apps/pearnly_core/pearnly_core/exports/picture_sheet.py",
+  "apps/pearnly_core/pearnly_core/exports/packing.py",
+  "apps/pearnly_core/pearnly_core/exports/stepped.py",
+  "apps/pearnly_core/pearnly_core/originals/registered.py",
+]
+
+[[flow]]
 id = "erp.exports.company"
 title = "ERP 点完走后台的导出就切到另一家公司：采购 / 销售 / 库存 / 盘点 / 收发存 / 班次 / 任务管理，做出来的仍是点的时候那家公司的（D-67，12-23）"
 module = "scripts/flows/erp_exports_company.py"
