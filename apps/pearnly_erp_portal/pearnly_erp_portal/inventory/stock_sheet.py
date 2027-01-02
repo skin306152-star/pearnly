@@ -124,6 +124,8 @@ def _small(names) -> dict:
 
 
 def _finish(pack, state):
+    from openpyxl.styles import Alignment
+
     placed, unread = [], []
     for row, (_values, pictures) in enumerate(state["lines"], 2):
         for column, number in enumerate(pictures, 1):
@@ -135,7 +137,7 @@ def _finish(pack, state):
     for row in {row for row, _column, _number in placed}:
         sheet.row_dimensions[row].height = picture_sheet.ROW_POINTS
     for row, column, _number in unread:
-        sheet.cell(row, column, _(UNREAD))
+        sheet.cell(row, column, _(UNREAD)).alignment = Alignment(vertical="center", wrap_text=True)
     picture_sheet.finish(pack, book, placed, state["sizes"], links)
 
 
@@ -155,10 +157,11 @@ def _book(lines, pictures=False):
     sheet = book.active
     sheet.title = "Stock"
     for column, label in enumerate(heads, 1):
-        sheet.cell(1, column, label).font = Font(bold=True)
+        cell = sheet.cell(1, column, label)
+        cell.font, cell.alignment = Font(bold=True), Alignment(vertical="center", wrap_text=True)
         field = api.EXPORT_COLUMNS[column - 1 - first][0] if column > first else None
         sheet.column_dimensions[get_column_letter(column)].width = (
-            picture_sheet.COLUMN_WIDTH if field is None else 40 if field == "product_name" else 14)
+            picture_sheet.COLUMN_WIDTH if field is None else 40 if field == "product_name" else 20 if field == "barcode" else 14)
     middle = Alignment(vertical="center")
     for row, values in enumerate(lines, 2):
         for column, value in enumerate(values, first + 1):

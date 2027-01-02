@@ -135,7 +135,7 @@ def main():
     card = report.card(product=item, warehouse=wh, location="A-01", date_from="1900-01-01", date_to="2099-01-01")
     assert card["closing"]["qty"] == 9
     assert report.card(product=item, warehouse=wh, date_from="1900-01-01", date_to="2099-01-01")["closing"]["qty"] == 16
-    exported = api._csv(stock.stock_overview(warehouse=wh, include_zero=True, limit=0)).decode("utf-8-sig")
+    exported = str([api.stock_export_line(row) for row in stock.stock_overview(warehouse=wh, include_zero=True, limit=0)])
     assert "A-01" in exported and "B-02" in exported
     assert {r["location"] for r in count.template_rows(warehouse=warehouse_name)} == {"A-01", "B-02"}
 

@@ -17,7 +17,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from erp_lib import company as dataset_company  # noqa: E402
 
-from desk_list import ACTION, CAPTURE_EXPORTS, IDLE, workbook_text  # noqa: E402
+from desk_list import ACTION, CAPTURE_EXPORTS, IDLE  # noqa: E402
+from export_dialog_lib import stock_lines  # noqa: E402
 
 TITLE = "ERP 库存一览按物料：两仓合计、低库存按公司合计、点开看各仓"
 
@@ -85,7 +86,7 @@ def steps(params, camera_code=None):
          # 范围只由弹窗定（12-27）：列表上的看法与搜索不带进来，在弹窗里选按物料、这一件
          "for(let k=0;k<40&&!(window.cur_dialog&&cur_dialog.display);k++) await new Promise(r=>setTimeout(r,250));"
          "await new Promise(r=>setTimeout(r,600)); const opened=cur_dialog.get_value('view');"
-         f"await cur_dialog.set_values({{view:'product',product:{params['product']!r}}}); await new Promise(r=>setTimeout(r,500)); await idle();"
+         f"await cur_dialog.set_values({{view:'product',product:{params['product']!r},pictures:0}}); await new Promise(r=>setTimeout(r,500)); await idle();"
          "cur_dialog.get_primary_btn().click();"
          "for(let k=0;k<80&&window.__exports.length===before;k++) await new Promise(r=>setTimeout(r,250));"
          "const got=window.__exports.length>before?window.__exports[window.__exports.length-1]:null;"
@@ -161,10 +162,7 @@ def judge(params, results, camera_code=None):
                    and menu.get("filters") == "" and two_rows(menu)})
     # 导出按表头的列位置取格子（`inventory.api.EXPORT_COLUMNS`），不在整行文字里找
     try:
-        import csv
-        _sheets, text = workbook_text(export.get("b64") or "")
-        fields = params["export_fields"]
-        lines = [dict(zip(fields, cells)) for cells in list(csv.reader(text.splitlines()))[1:]]
+        lines = [dict(zip(params["export_fields"], cells)) for cells in stock_lines(export)]
         lines = [line for line in lines if name in line.get("product_name", "")]
     except Exception as exc:  # noqa: BLE001 — 下载不是文件也算不通过
         lines = [{"error": repr(exc)}]
