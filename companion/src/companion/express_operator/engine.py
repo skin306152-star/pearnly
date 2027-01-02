@@ -2394,6 +2394,8 @@ class Engine:
                 pressed = True
                 self._wait_blocked()   # 确认后写表时也会等别人的锁
         except (Blocked, ExpressHung) as stuck:
+            if self._asked_void != docnum:
+                raise   # 发之前看画面那一眼就等满了：作废还没发，框不是它弹的，不点，照旧留给人
             self._event("void_waited", docnum=docnum, error=str(stuck)[:200])
             silent = isinstance(stuck, ExpressHung) and not self._dialogs()
         if silent:

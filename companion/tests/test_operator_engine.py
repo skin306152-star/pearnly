@@ -1103,3 +1103,22 @@ def test_a_void_that_cannot_get_the_lock_leaves_the_document_named_and_no_box(mo
     assert rec["voided"] == [] and "RR0000001" in [*rec["placeholders"], rec.get("void_refused")] and rec["recheck"], rec
     assert sim.dialogs == [] and [r["DOCSTAT"] for r in sim.book["APTRN"]] == ["N"] and not rec.get("held")
     assert not any(r.get("reason") == "voided" for r in rec["reports"]) and ("void", "ตกลง") not in sim.pressed
+
+
+def test_a_lock_met_before_the_void_was_sent_is_not_cancelled():
+    """发作废之前核画面那一眼就等满了：锁框不是作废弹的，不点它，原样留给人。"""
+    from companion.express_operator.engine import Blocked
+
+    sim = FakeExpress(RECIPE.data)
+    engine = Engine(sim, RECIPE, FakeBook(sim), sleep=lambda _s: None)
+    engine.begin(VOIDED_ON_LEAVING)
+    sim.dialog("lock", "", "ไฟล์ APTRN กำลังพยายามล็อค...", buttons=("ยกเลิกการทำงาน",))
+    boxes = list(sim.dialogs)
+
+    def same():
+        raise Blocked("record_locked", "x")
+
+    engine._asked_void, engine._touched = "", True
+    with pytest.raises(Blocked):
+        engine._void_now("RR0000001", same)
+    assert sim.dialogs == boxes and engine._asked_void == ""
