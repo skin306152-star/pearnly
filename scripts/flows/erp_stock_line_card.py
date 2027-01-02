@@ -127,6 +127,14 @@ if(!rows.length) return {{error:'entry not listed'}}; await frappe.pearnly.stock
 const d=await until(()=>window.cur_dialog&&vis(cur_dialog.$wrapper[0])&&cur_dialog.fields_dict.line_photos&&cur_dialog,15000); if(!d) return {{error:'no photos'}};
 const shown=()=>d.fields_dict.line_photos.$wrapper.find('img').toArray(); await until(()=>shown().length===2&&shown().every(i=>i.naturalWidth),20000);
 return {{photos: shown().map(i=>i.naturalWidth), names: d.fields_dict.line_photos.$wrapper.find('span').toArray().map(e=>e.textContent)}};"""},
+        {"name": "点开清掉图的单", "shot": True, "js": JS + f"""
+const rows=(await call('pearnly_erp_portal.inventory.api.api_list_stock_entries',{{direction:'in',limit:20}},'GET')).filter(r=>r.reason==='{tag} in');
+if(!rows.length) return {{error:'entry not listed'}}; const cleared=async()=>(await call('pearnly_erp_portal.inventory.api.api_get_stock_entry',{{name:rows[0].name}},'GET')).lines[0].photo_cleared;
+for(let i=0;i<40&&!await cleared();i++) await sleep(500);
+const old=cur_dialog; if(old&&vis(old.$wrapper[0])) {{old.hide(); await until(()=>!vis(old.$wrapper[0]),8000); await sleep(400);}} await frappe.pearnly.stock_entry_view(rows[0].name);
+const d=await until(()=>window.cur_dialog&&cur_dialog!==old&&vis(cur_dialog.$wrapper[0])&&cur_dialog.fields_dict.line_photos&&cur_dialog,15000); if(!d) return {{error:'no photos'}};
+const host=d.fields_dict.line_photos.$wrapper; const out={{says:host.find('.pearnly-photo-file').text(),want:__('stock.card.cleared'),images:host.find('img').length,cells:host.find('.pearnly-count-photo').length}};
+d.hide(); await until(()=>!vis(d.$wrapper[0]),8000); return out;"""},
         {"name": "库存页网格", "shot": True, "js": JS + f"""
 frappe.set_route('pearnly-inventory'); const view=()=>all('.pearnly-view-switch [data-view=grid]')[0]; await until(()=>pageOf('pearnly-inventory')&&view(),25000); await idle(); await sleep(3000);
 await cur_page.page.page.fields_dict.search.set_value({js_value(params['names'][a['product']])}); await sleep(900); await idle(); if(!view().classList.contains('active')) view().click(); await idle();
@@ -147,9 +155,10 @@ await choose(boxes=>{out.checked=boxes.filter(mine).map(b=>b.checked); for(const
     ]
 
 
+# 实验室默认存本机，画的是大图（长边 1024）；接了原件存放处的站点画小图（长边 480）
 def judge(params, results, camera_code=None):
     by = {row.get("step"): row.get("value") or {} for row in results}
-    into, out, move, adjust, seen, grid, cols, kept = (by.get(name) or {} for name in ("入库", "出库整页", "调拨", "物料调整", "点开已提交的单", "库存页网格", "选择列", "还记得"))
+    into, out, move, adjust, seen, gone, grid, cols, kept = (by.get(name) or {} for name in ("入库", "出库整页", "调拨", "物料调整", "点开已提交的单", "点开清掉图的单", "库存页网格", "选择列", "还记得"))
     return [
         {"case": "入库：第一行附图（缩到长边 1024、显示缩略图不显示地址）、第二行不附，提交成功；行图不进附件列表", "seen": into,
          "ok": into.get("photo") == "1024x768" and into.get("first") == "1024x768" and into.get("cleared") is True and into.get("path") == "" and bool(into.get("label")) and "." not in into["label"] and (by.get("提交入库") or {}).get("submitted") is True
@@ -161,9 +170,11 @@ def judge(params, results, camera_code=None):
         {"case": "物料调整：增加、减少两行各带一张，提交成功", "seen": adjust,
          "ok": (adjust.get("photo"), adjust.get("photo_b")) == ("1024x768", "1024x768") and adjust.get("submitted") is True},
         {"case": "已提交的单点开看得到各行的图和是哪件", "seen": seen,
-         "ok": seen.get("photos") == [1024, 1024] and seen.get("names") == [params["names"][params["a"]["product"]], params["names"][params["b"]["product"]]]},
+         "ok": seen.get("photos") in ([1024, 1024], [480, 480]) and seen.get("names") == [params["names"][params["a"]["product"]], params["names"][params["b"]["product"]]]},
+        {"case": "同一件第四张提交后，第一张单的那一格写「已清理」，没有破图；没附图的那行不出格", "seen": gone,
+         "ok": bool(gone.get("says")) and gone.get("says") == gone.get("want") and gone.get("images") == 0 and gone.get("cells") == 1},
         {"case": "库存页网格右格是库存卡，点开看大图，格上没有按钮；回列表默认没有图片列", "seen": grid,
-         "ok": grid.get("slots") == 2 and grid.get("width") == 1024 and grid.get("buttons") == 0 and grid.get("big") and grid.get("shut") and grid.get("thumbs") == 0},
+         "ok": grid.get("slots") == 2 and grid.get("width") in (1024, 480) and grid.get("buttons") == 0 and grid.get("big") and grid.get("shut") and grid.get("thumbs") == 0},
         {"case": "「…」里两种视图都有「选择列」；网格里勾掉仓库卡片就不出、勾回来又有；列表里物料图片、库存卡默认不勾，勾上后出小图、列对齐", "seen": cols,
          "ok": (cols.get("grid_menu"), cols.get("list_menu")) == ("ok", "ok") and cols.get("at_first") and cols.get("hidden") and cols.get("back") and not {"image_url", "stock_card"} & set(cols.get("grid_has") or ["image_url"])
          and cols.get("was") == [False, False] and cols.get("before") == 0 and (cols.get("head") or [])[1:3] == ["image_url", "stock_card"] and cols.get("aligned") and cols.get("thumbs", 0) >= 1},
@@ -199,6 +210,14 @@ def settled(product, url, seconds=20):
     end = time.time() + seconds
     while time.time() < end:
         if image(product) == url: return True
+        time.sleep(0.3)
+    return False
+def quiet(product=None, seconds=20):
+    # 换上新的之后另起一个事务清旧的：等清完再数
+    end = time.time() + seconds
+    while time.time() < end:
+        frappe.db.commit()
+        if (product or A) not in retention.over_limit(): return True
         time.sleep(0.3)
     return False
 def refused(call):
@@ -251,7 +270,7 @@ old = entry([(A, 1, None)])
 time.sleep(1.5)
 out["no_photo_no_change"] = image(A) == p2.file_url
 p3 = photo(); newer = entry([(A, 1, p3.name)])
-out["newer"] = settled(A, p3.file_url)
+out["newer"] = settled(A, p3.file_url) and quiet()
 files = len(mine(A)); versions = frappe.db.count("Version", {"ref_doctype": "ERP Product", "docname": A})
 cards.update_from_entry(newer); cards.update_from_entry(same); cards.update_from_entry(old)
 out["again_or_late_changes_nothing"] = image(A) == p3.file_url and len(mine(A)) == files and frappe.db.count("Version", {"ref_doctype": "ERP Product", "docname": A}) == versions
@@ -287,13 +306,6 @@ def there(p):
 def line(name, index=0):
     row = api.api_get_stock_entry(name=name)["lines"][index]
     return [bool(row["photo"]), bool(row["photo_url"]), row["photo_cleared"]]
-def quiet(seconds=20):
-    end = time.time() + seconds
-    while time.time() < end:
-        frappe.db.commit()
-        if A not in retention.over_limit(): return True
-        time.sleep(0.3)
-    return False
 frappe.set_user(STOCK)
 out["settled"] = quiet()
 out["newest_three"] = [there(p) for p in (p1, p2, p3, p4, p5, p6)]
@@ -379,11 +391,11 @@ print(json.dumps(out))
 """.replace("COMPANY", repr(params["company"])))
     ok = first.get
     return [
-        {"case": "四张单都已提交，各行的图都留在单上；没附图的那一行没有图", "seen": found,
+        {"case": "四张单都已提交，最近三张的图留在单上，第一张的已清掉；没附图的那一行没有图", "seen": found,
          "ok": sorted(found) == ["adjust", "in", "out", "transfer"] and all(row["status"] == "submitted" for row in found.values())
-         and all(hashes) and len(set(hashes)) == 4 and found["in"]["photos"][1][1] is None},
+         and hashes[0] is None and all(hashes[1:]) and len(set(hashes[1:])) == 3 and found["in"]["photos"][1][1] is None},
         {"case": "第一件的图依次换成四张单的，现在是物料调整那张；第二件只换过调整那一张", "seen": page,
-         "ok": page["a"] == hashes[3] and page["old"] == hashes[::-1] and page["b"] == found["adjust"]["photos"][1][1] and page["old_b"] == 1},
+         "ok": page["a"] == hashes[3] and page["old"] == hashes[3:] and page["b"] == found["adjust"]["photos"][1][1] and page["old_b"] == 1},
         {"case": "页面上清掉重选的那张新传的图当场删了，没有留下", "seen": page["left"], "ok": page["left"] == 0},
         {"case": "改动记录：库存岗位改的、只动库存卡这一格、写明是哪张单", "seen": page["told"],
          "ok": [row["by"] for row in page["told"]] == names and all(row["owner"] == USER and row["changed"] == ["stock_card"] for row in page["told"])},
