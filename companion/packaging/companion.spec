@@ -126,6 +126,14 @@ _version_info = VSVersionInfo(
     ],
 )
 
+# 瘦身（2027-01-02）：去掉 CC 用不到的 Qt 文件；规则、理由与打完包后的核对都在 slim.py
+import sys as _sys  # noqa: E402
+
+_sys.path.insert(0, SPECPATH)
+import slim  # noqa: E402
+
+a.binaries, a.datas = slim.keep(list(a.binaries), list(a.datas))
+
 pyz = PYZ(a.pure)
 exe = EXE(
     pyz,

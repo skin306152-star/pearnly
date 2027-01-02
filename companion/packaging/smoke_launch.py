@@ -5,8 +5,10 @@
 
 1. 后台常驻（``--background``，同开机自启 / 安装程序拉起）起来，日志有「托盘常驻」；
 2. **再不带参数启动一次**（同双击桌面图标）：这一份要很快自己退出（把「打开窗口」交给已在跑的那份，不弹「已在运行」框），
-   已在跑的那份要记「打开 CC 窗口（窗口进程）」；
-3. 结束全部 CC，**不带参数直接启动**：要起来（「托盘常驻」）并且自己打开窗口（「打开 CC 窗口（窗口进程）」）；
+   已在跑的那份要记「打开 CC 窗口（窗口进程）」；窗口里的页面要**真画出来**（window.log「CC 窗口页面已画出」：产品自己截窗口的图，
+   不是一整片同一种颜色才记，render_safety.RenderWatch；没配对时开的是 fatcc.com 的登录页，所以这一步要能上网）；
+3. 结束全部 CC，**不带参数直接启动**：要起来（「托盘常驻」）并且自己打开窗口（「打开 CC 窗口（窗口进程）」）。这一次先记成「用软件绘制」
+   （同显卡画不出来的老电脑），页面照样要画出来；
 4. 结束全部 CC，**云端模式** ``--cloud``（云端主机上那份，runtime_mode.py）：日志有「云端模式」、不起托盘；没有隧道与成员时
    **不退出**，记「云端等待隧道」后一直等（云端 Express 第二阶段 D3：它从启动文件夹起来，退出就要等到下次登录），由冒烟结束它。
 
@@ -20,7 +22,9 @@
 
 from __future__ import annotations
 
+import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -31,6 +35,10 @@ STARTED = "托盘常驻"
 CLOUD_STARTED = "云端模式"
 CLOUD_WAITING = "云端等待隧道"
 OPENED = "打开 CC 窗口（窗口进程）"
+PAINTED = "CC 窗口页面已画出"
+SOFTWARE = "绘制：软件绘制"
+PAINT_SECONDS = 90   # 网页内核第一次启动 + 登录页加载 + 最迟第 10 秒那次截图；画不出来会自动换软件绘制重开一次
+VERSION_FILE = Path(__file__).resolve().parent.parent / "src" / "companion" / "version.py"
 
 
 class Smoke:
@@ -42,6 +50,29 @@ class Smoke:
         self.env.pop("QT_QPA_PLATFORM", None)  # 真的 Windows 界面，不是测试用的 offscreen
         self.log = self.home / "Roaming" / "Pearnly" / "logs" / "companion.log"
         self.trays: list = []
+
+    def window_lines(self) -> list:
+        try:
+            return self.log.with_name("window.log").read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            return []
+
+    def painted(self, since: int, *, software: bool = False) -> bool:
+        """window.log 第 ``since`` 行之后，页面真画出来了没有（``software``：还要确实是软件绘制画的）。"""
+        deadline = time.monotonic() + PAINT_SECONDS
+        while time.monotonic() < deadline:
+            fresh = self.window_lines()[since:]
+            if any(PAINTED in line for line in fresh) and (not software or any(SOFTWARE in line for line in fresh)):
+                return True
+            time.sleep(0.5)
+        return False
+
+    def prefer_software(self) -> None:
+        """记成「这台电脑用软件绘制」（render_safety.state_file 的写法）。"""
+        version = re.search(r'VERSION = "([0-9.]+)"', VERSION_FILE.read_text(encoding="utf-8")).group(1)
+        state = self.log.parent.parent / "tomo" / "render.json"
+        state.parent.mkdir(parents=True, exist_ok=True)
+        state.write_text(json.dumps({"level": 1, "reason": "smoke", "at": int(time.time()), "version": version}), encoding="utf-8")
 
     def lines(self) -> list:
         try:
@@ -84,7 +115,7 @@ class Smoke:
         window_log = self.log.with_name("window.log")
         if window_log.exists():
             print("---- window.log (tail) ----")
-            print("\n".join(window_log.read_text(encoding="utf-8", errors="replace").splitlines()[-20:]))
+            print("\n".join(window_log.read_text(encoding="utf-8", errors="replace").splitlines()[-40:]))
         return 1
 
     def run(self, cloud_only: bool = False) -> int:
@@ -112,17 +143,25 @@ class Smoke:
             if not self.wait_for(OPENED, opened_before + 1, 20):
                 return self.fail("the running tray did not open the CC window after the second launch")
             print("ok: second launch handed over and the running tray opened the window")
+            if not self.painted(0):
+                return self.fail("the CC window opened but its page was never painted (blank window, or the login page did not load)")
+            print("ok: the page in the window was painted")
 
             # 3. 结束全部，再不带参数直接启动
             self.kill_all()
             self.trays.clear()
             started_before, opened_before = self.count(STARTED), self.count(OPENED)
+            self.prefer_software()
+            window_before = len(self.window_lines())
             self.start()
             if not self.wait_for(STARTED, started_before + 1, 120):
                 return self.fail("plain launch with nothing running did not start the tray")
             if not self.wait_for(OPENED, opened_before + 1, 30):
                 return self.fail("plain launch started the tray but did not open the CC window")
             print("ok: plain launch with nothing running started the tray and opened the window")
+            if not self.painted(window_before, software=True):
+                return self.fail("with software rendering the page in the CC window was never painted")
+            print("ok: the page was painted with software rendering as well")
 
             # 4. 云端模式
             self.kill_all()
