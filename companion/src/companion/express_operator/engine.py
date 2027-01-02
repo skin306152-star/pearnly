@@ -2342,12 +2342,9 @@ class Engine:
                     if self.docnum_text().strip() != docnum:
                         raise Unexpected("someone moved to another document before the void")
 
-                self.act([{"do": "command", "cmd": self.recipe.commands["void"]}, {"do": "wait", "ms": 300}], guard=same)
-                self.act([{"do": "wait", "ms": 1000}])
-                if any(VOID_CONFIRM in " ".join(w.get("texts", [])) for w in self._dialogs()):
-                    self.act([{"do": "dialog_button", "text": "ตกลง"}, {"do": "wait", "ms": 1500}], guard=same)
-                voided.append(docnum)
-                self._report("voided", docnum=docnum)
+                if self._void_now(docnum, same):
+                    voided.append(docnum)
+                    self._report("voided", docnum=docnum)
             if self.in_edit() or self.mine_behind():
                 raise Unexpected("document still in edit after cancel")
             self.mine = False
@@ -2369,6 +2366,36 @@ class Engine:
         finally:
             self._settling = settling
         return voided
+
+    def _void_now(self, docnum: str, same: Callable[[], None]) -> bool:
+        """对画面上这张发作废命令，等确认框出来、点「ตกลง」。回点了没有；真作废没有由读回账套定（:meth:`_voids_checked`）。
+
+        Express 慢时框要过几秒到半分钟才弹，别人锁着时先弹锁框（D-310：原来只等 1 秒）：都等，同 :meth:`void_empty`。没点成的收掉自己弹的框，
+        这张带单号交人、再交来先读账套；框收不掉的抛出去，照「收不干净」留给人。"""
+        pressed = False
+
+        def asked() -> bool:
+            self.act([{"do": "wait", "ms": 0}])
+            return bool(self._dialogs())
+
+        self.act([{"do": "command", "cmd": self.recipe.commands["void"]}, {"do": "wait", "ms": 300}], guard=same)
+        self._asked_void = docnum
+        try:
+            self._wait_for(asked, ANSWER_S)
+            if self._wait_blocked():   # 等过锁：放开以后确认框才弹
+                self._wait_for(asked, ANSWER_S)
+            if any(VOID_CONFIRM in " ".join(w.get("texts", [])) for w in self._dialogs()):
+                self.act([{"do": "dialog_button", "text": "ตกลง"}, {"do": "wait", "ms": 1500}], guard=same)
+                pressed = True
+                self._wait_blocked()   # 确认后写表时也会等别人的锁
+        except (Blocked, ExpressHung) as stuck:
+            self._event("void_waited", docnum=docnum, error=str(stuck)[:200])
+        if self._dialogs() and not self._leave_find():
+            raise Unexpected("the void left a box open")
+        self._asked_void = ""
+        if not pressed:
+            self.rec.update(void_refused=docnum, recheck=True)
+        return pressed
 
     def _nothing_left(self) -> List[str]:
         """自己那张被人关掉了：没有可取消、可作废的，画面上的都是人的。"""
@@ -2658,7 +2685,17 @@ class Engine:
         self.mine = not self._hands_off   # 调用方（``Runner._leave_clean``）已认定编辑中的是 CC 自己的；放手的由 ``abandon`` 自己不碰
         if not self.baseline:
             self.take_over()
-        return self.abandon()
+        voided = self.abandon()
+        if voided and self.draft is not None and self._before is not None:   # 录单途中的由 ``run`` 读回；这里没有那一步，自己核
+            self.rec["voided"] = voided
+            try:
+                self._voids_checked(self._before)
+            except Exception as error:  # noqa: BLE001 — 读不了：照点过确认算
+                log.info("operator close · the void was not read back · %s", type(error).__name__)
+            voided = self.rec["voided"]
+            if self.rec.get("void_failed"):
+                self.rec["void_refused"] = self.rec.pop("void_failed")[0]
+        return voided
 
     def left_editing(self) -> bool:
         """收拾上次留下的 Express、那一批又没有正在录的单时问：前台的单据窗口停在编辑中吗。读不到就抛，调用方不关。"""
