@@ -374,7 +374,8 @@ class CompanyIdentityTests(unittest.TestCase):
         choices = types.ModuleType("pearnly_erp_portal.express.choices")
         choices.ACCOUNT_SET = "account_set"
         choices.chosen = lambda company, kind, subject: self.chosen.get((company, kind, subject), "")
-        conversation = types.ModuleType("pearnly_erp_portal.express.conversation")
+        conversation = self.catalog_conversation = types.ModuleType("pearnly_erp_portal.express.conversation")
+        conversation.NO_LEDGER = "\x00no-ledger"
         conversation.LEDGER_NEEDED = "ledger_needed"
         target = types.ModuleType("pearnly_erp_portal.express.target")
         target.year_subject = lambda day, book: f"year:{book.get('period_start') or str(day)[:4]}"
@@ -454,6 +455,9 @@ class CompanyIdentityTests(unittest.TestCase):
         # 对话定了那本：就用那本；名单里没有 → 没有账套
         self.assertEqual(self.catalog.pick(self.company, "2020-05-01", wanted="15:1")["book"]["key"], "15:1")
         self.assertEqual(self.catalog.pick(self.company, "2020-05-01", wanted="99:1")["reason"], self.contracts.NO_BOOK)
+        self.assertEqual(self.catalog.pick(self.company, "2020-05-01", wanted="99:1")["away"], "99:1")   # 定了的那本不在：答案记在它名下（D-289）
+        none = self.catalog.pick(self.company, "2020-05-01", wanted=self.catalog_conversation.NO_LEDGER)
+        self.assertEqual((none["reason"], none.get("away")), (self.contracts.NO_BOOK, None))   # 「没有账套」不是一本账套
 
     def test_two_books_for_one_period_ask_once_in_the_express_choice(self):
         same = {"period_start": "2026-01-01", "period_end": "2026-12-31"}
