@@ -27,7 +27,9 @@ class Fake:
     def work(self, name="JOB1"):
         """后台做完：照任务参数真调一次生成函数。"""
         job = self.jobs[name]
-        job["made"] = unpack(frappe.get_attr(job["build"])(**json.loads(json.dumps(job["args"]))), job["filename"])
+        args = json.loads(json.dumps(job["args"]))
+        job["made"] = ((job["filename"], frappe.get_attr(job["step"])(args)) if "step" in job
+                       else unpack(frappe.get_attr(job["build"])(**args), job["filename"]))
         job["status"] = "done"
 
     def read(self, name):
@@ -47,6 +49,9 @@ def install():
                             status=lambda name: {"job": name, "status": FAKE.jobs[name]["status"], "error": FAKE.jobs[name]["error"]})
     package = types.ModuleType("pearnly_core.exports")
     package.service, package.__path__ = service, []
+    package.stepped = types.ModuleType("pearnly_core.exports.stepped")
+    package.stepped.enqueue = FAKE.enqueue
+    sys.modules["pearnly_core.exports.stepped"] = package.stepped
     sys.modules["pearnly_core.exports"], sys.modules["pearnly_core.exports.service"] = package, service
     before = getattr(frappe.db, "get_value", None)
 

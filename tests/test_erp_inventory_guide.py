@@ -3,7 +3,7 @@
 断言的是应有状态：
 - 菜单：能看库存的人才见「库存」；
 - 一开卡就能确定（仓库、物料都可空 = 全部），显示方式默认按仓库进「已定」；按物料看时不问物料；仓只列本公司的；
-- 确定在本对话公司下调库存页导出同一个 `api.stock_export_file` 一次，只带填了的筛选（按物料看不带物料），文件放进对话；
+- 确定在本对话公司下调库存页导出同一个 带图的 `stock_sheet.step` 一次，只带填了的筛选（按物料看不带物料），文件放进对话；
   业务拒绝退回仓库那一步、带原因；
 - `erp_stock_lookup`：照库存页的分页取一页（不一次取全），回总数与下一页的 offset，只给声明的几栏；没挂公司不查；拒绝回原因；
 - `erp_stock_guide`：只开库存类那几张卡（在本对话），不认得的业务、不在对话里都不开。
@@ -64,7 +64,7 @@ def _module(name, **attrs):
     return module
 
 
-_module("pearnly_core.assistant.contracts", REALTIME_EVENT="pearnly_assistant_event")
+_module("pearnly_core.assistant.contracts", REALTIME_EVENT="pearnly_assistant_event", UPLOAD_MAX_BYTES=44 * 1024 ** 2)
 _module("pearnly_core.assistant.write_plan", _iso=lambda moment: moment.isoformat() + "Z")
 _module("pearnly_erp_portal.access.guard", has=lambda capability, user=None: capability in STATE["caps"])
 
@@ -105,14 +105,21 @@ _module("pearnly_erp_portal.inventory.warehouses", names_of=lambda company=None,
         matching=lambda names, text: [name for name in names if str(text or "").strip().casefold() in f"{name} name".casefold()])
 
 
-def _export_file(**kwargs):
+def _export_step(args):
+    STATE["exported"].append(args["args"])
+    STATE["limit"] = args["limit"]
+    return b"xlsx"
+
+
+def _export_size(**kwargs):
     if STATE.get("refuse"):
         raise PermissionError(STATE["refuse"])
-    STATE["exported"].append(kwargs)
-    return b"csv"
+    return FAKE.size()
 
 
-_module("pearnly_erp_portal.inventory.api", stock_export_file=_export_file, stock_export_size=lambda **kwargs: FAKE.size())
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+_module("pearnly_erp_portal.inventory.api", stock_export_size=_export_size)
+_module("pearnly_erp_portal.inventory.stock_sheet", step=_export_step, HERE="pearnly_erp_portal.inventory.stock_sheet.", FILENAME="stock.xlsx", CONTENT_TYPE=XLSX)
 ROWS = [{"name": f"B{n}", "product": f"P{n}", "product_name": f"Item {n}", "internal_code": f"I{n}", "barcode": None,
          "warehouse": "WH1", "warehouse_name": "Main", "unit": "pc", "qty_on_hand": float(n), "company_qty": float(n),
          "min_stock": 0.0, "status": "ok", "cost_known": True, "unit_cost": None, "value": None} for n in range(1, 121)]
@@ -135,7 +142,7 @@ _module("pearnly_core.assistant.files", add_to_conversation=lambda name, content
         resolve=lambda path: path.split("/")[-2])
 
 import guide_export_fake as export_fake  # noqa: E402
-from guide_export_fake import BIG, FAKE  # noqa: E402
+from guide_export_fake import FAKE  # noqa: E402
 
 export_fake.install()
 
@@ -220,23 +227,27 @@ class InventoryCard(Base):
         found = run.answer(name, {"warehouse": "WH2", "product": "P3"})
         done = run.confirm(name, found["version"])
         run.confirm(name, found["version"])
+        # 带图的不管几行都在后台做，卡上等；做的时候就知道对话最多收多大
+        self.assertEqual(STATE["exported"], [])
+        shown = export_fake.goes_to_the_background(self, run, done, STATE["added"], "pearnly_erp_portal.inventory.stock_sheet.step", "CO-1")
         self.assertEqual(STATE["exported"], [{"warehouse": "WH2", "product": "P3"}])
-        self.assertEqual(STATE["added"], [("stock.csv", "text/csv")])
-        self.assertEqual((done["result"]["status"], done["result"]["files"]), ("entered", [{"file": "F1", "name": "stock.csv"}]))
+        self.assertEqual(STATE["limit"], 44 * 1024 ** 2)
+        self.assertEqual(STATE["added"], [("stock.xlsx", XLSX)])
+        self.assertEqual((shown["status"], shown["files"]), ("entered", [{"file": "F1", "name": "stock.xlsx"}]))
         self.assertIn("CO-1", STATE["acting"])
 
-    def test_more_than_a_thousand_rows_go_to_the_background_like_the_page(self):
-        FAKE.rows = BIG
-        found = run.answer(run.start(SESSION, "inventory")["run"], {"warehouse": "WH2", "product": "P3"})
+    def test_a_file_too_big_for_the_conversation_says_why_on_the_card(self):
+        found = run.answer(run.start(SESSION, "inventory")["run"], {"warehouse": "all"})
         done = run.confirm(found["run"], found["version"])
-        self.assertEqual(STATE["exported"], [])
-        export_fake.goes_to_the_background(self, run, done, STATE["added"], "pearnly_erp_portal.inventory.api.stock_export_file", "CO-1")
-        self.assertEqual(STATE["exported"], [{"warehouse": "WH2", "product": "P3"}])
+        FAKE.jobs["JOB1"].update(status="failed", error="The file is over 44 MB")
+        shown = run.view(FAKE.docs[done["run"]])["result"]
+        self.assertEqual((shown["status"], shown["reason_text"], STATE["added"]), ("failed", "The file is over 44 MB", []))
 
     def test_by_product_exports_the_totals_without_a_product(self):
         name = run.start(SESSION, "inventory")["run"]
         found = run.answer(name, {"view": "product", "warehouse": "all"})   # 「全部」= 不带仓库（同页面留空）
         run.confirm(name, found["version"])
+        FAKE.work()
         self.assertEqual(STATE["exported"], [{"view": "product"}])
 
     def test_a_refused_export_goes_back_to_the_warehouse(self):

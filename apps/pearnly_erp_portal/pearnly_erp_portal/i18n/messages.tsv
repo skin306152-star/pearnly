@@ -2554,3 +2554,6 @@ Add stock card	添加库存卡	เพิ่มสต็อคการ์ด	在
 No stock card	无库存卡	ไม่มีสต็อคการ์ด	在庫カードなし	stock.card.none
 Cleared	已清理	ลบแล้ว	削除済み	stock.card.cleared
 Storage is full. Pictures cannot be added for now.	存储空间已满，暂时不能添加图片。	พื้นที่จัดเก็บเต็ม ยังเพิ่มรูปภาพไม่ได้ในขณะนี้	保存容量がいっぱいのため、現在は画像を追加できません。	original.storageFull
+Include images	包含图片	รวมรูปภาพ	画像を含める
+The pictures could not be read. Please try again shortly.	图片暂时无法读取，请稍后再试。	ไม่สามารถอ่านรูปภาพได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง	画像を読み取れません。しばらくしてからもう一度お試しください。
+The file is over {0} MB and cannot be added to this conversation. Choose one warehouse, or export it from the {1} page.	文件超过 {0} MB，无法放入对话。请选择一个仓库，或在「{1}」页导出。	ไฟล์มีขนาดเกิน {0} MB จึงเพิ่มในการสนทนานี้ไม่ได้ กรุณาเลือกหนึ่งคลัง หรือส่งออกจากหน้า "{1}"	ファイルが {0} MB を超えているため、この会話に追加できません。倉庫を 1 つ選択するか、「{1}」画面からエクスポートしてください。

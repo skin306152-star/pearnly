@@ -497,7 +497,7 @@ ENDPOINTS = [
      "pearnly_erp_portal.purchasing.output.export_size", "pearnly_erp_portal.purchasing.output.workbook",
      {"params": {**SHOWN, "doc_kind": "expense", "supplier": "SUP-1", "status": "void"}}, None),
     ("pearnly_erp_portal.inventory.api.api_stock_export", {"warehouse": "W1", "view": "product", "qty_op": "<=", "qty_value": "0", "q": "x", "include_zero": 1, "conditions": "[]", "cmd": "ignored"},
-     "pearnly_erp_portal.inventory.api.stock_export_size", "pearnly_erp_portal.inventory.api.stock_export_file",
+     "pearnly_erp_portal.inventory.api.stock_export_size", "pearnly_erp_portal.inventory.stock_sheet.file",
      {"warehouse": "W1", "view": "product", "qty_op": "<=", "qty_value": 0.0}, None),
     ("pearnly_erp_portal.inventory.api.api_stock_card_export",
      {"report": "all", "format": "xlsx", "date_from": "2026-10-01", "date_to": "2026-10-31", "product_from": "", "cmd": "ignored"},

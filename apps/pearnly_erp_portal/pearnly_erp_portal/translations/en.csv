@@ -830,6 +830,7 @@ In stock,In stock
 In-stock,In-stock
 In-stock: freeze the current balances. Import: take the rows and counted quantities from the sheet.,In-stock: freeze the current balances. Import: take the rows and counted quantities from the sheet.
 Inactive,Inactive
+Include images,Include images
 Increase,Increase
 Initial Password,Initial Password
 Input Tax,Input Tax
@@ -1755,6 +1756,7 @@ The entry could not be fully undone after a failed write. Check it in Express,Th
 The entry does not balance. Check the amounts,The entry does not balance. Check the amounts
 The file could not be saved. Please try again shortly.,The file could not be saved. Please try again shortly.
 The file is larger than 25 MB,The file is larger than 25 MB
+"The file is over {0} MB and cannot be added to this conversation. Choose one warehouse, or export it from the {1} page.","The file is over {0} MB and cannot be added to this conversation. Choose one warehouse, or export it from the {1} page."
 The first row must be the column headings; the sheet needs at least a product name column,The first row must be the column headings; the sheet needs at least a product name column
 The fiscal year start month must be between 1 and 12,The fiscal year start month must be between 1 and 12
 The invoice balance is less than the amount received,The invoice balance is less than the amount received
@@ -1779,6 +1781,7 @@ The password must be at least {0} characters,The password must be at least {0} c
 The payment details are invalid,The payment details are invalid
 The payment is more than the net payable,The payment is more than the net payable
 The payment method is invalid,The payment method is invalid
+The pictures could not be read. Please try again shortly.,The pictures could not be read. Please try again shortly.
 The printed total is missing,The printed total is missing
 The product code cannot be changed,The product code cannot be changed
 The product identifiers refer to different products,The product identifiers refer to different products

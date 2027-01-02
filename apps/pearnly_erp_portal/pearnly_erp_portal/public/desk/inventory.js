@@ -189,12 +189,23 @@
 				// （`base_input.js` 的 `me.value || null`），「<= 0」就填不进去；是不是数字由服务端核
 				{ fieldtype: "Data", fieldname: "qty_value", label: t("stock.count.qty"), depends_on: "eval:doc.qty_op!=='all'",
 					mandatory_depends_on: "eval:doc.qty_op!=='all'" },
+				{ fieldtype: "Section Break" },
+				{ fieldtype: "Check", fieldname: "pictures", label: __("Include images"), default: 1 },
 			] }));
 		if (can_open()) page.add_inner_button(t("stock.opening.title"), () =>
 			frappe.set_route(root, "opening"));
 
 		if (current()) await refresh_totals();
 		}
+		// 导出的 Excel 里点一张图（`inventory/stock_sheet.py`）：打开这一页看大图；看不看得到由文件自己的权限定
+		const linked_photo = () => {
+			const url = new URLSearchParams(location.search).get("photo") || "";
+			if (!url) return;
+			delete frappe.route_options?.photo;  // 框架把网址里的参数都当列表条件
+			history.replaceState(history.state, "", location.pathname);
+			if (/^\/(private\/)?files\/[^?#]+$/.test(url)) void p.photo_view(url);
+		};
+		linked_photo();
 		const show = p.routed_page({ wrapper, root, render: async (rest, current) => {
 			list?.destroy(); list = null;
 			p.clear_page(page);

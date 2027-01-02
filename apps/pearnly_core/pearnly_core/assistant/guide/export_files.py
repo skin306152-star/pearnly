@@ -28,6 +28,15 @@ def deliver(*, count, build, args, filename, content_type) -> Dict[str, Any]:
     return {"status": form_result.ENTERED, "files": [_put(name, content, content_type)]}
 
 
+def deliver_stepped(*, count, step, args, filename, content_type) -> Dict[str, Any]:
+    """要取很多文件的（带图的）：不管几行都在后台分段做（`exports.stepped`），等法与取法同上。"""
+    from pearnly_core.exports import stepped
+
+    frappe.get_attr(count)(**args)  # 没权限、筛选不对在这里就抛
+    return {"status": "queued", "wait": True,
+            JOB: stepped.enqueue(count=count, step=step, args=args, filename=filename, content_type=content_type)}
+
+
 def _put(name, content, content_type) -> Dict[str, str]:
     from pearnly_core.assistant import files as chat_files
 
@@ -87,4 +96,4 @@ def result(ctx: Mapping[str, Any], draft: str = "") -> Optional[Dict[str, Any]]:
     return done if done.get("wait") else form_result.result({**ctx, "done": done}, draft)
 
 
-__all__ = ["JOB", "collect", "deliver", "result", "settled"]
+__all__ = ["JOB", "collect", "deliver", "deliver_stepped", "result", "settled"]

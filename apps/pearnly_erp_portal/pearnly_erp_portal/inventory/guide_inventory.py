@@ -2,7 +2,7 @@
 
 同库存页（`public/desk/inventory.js`）：显示方式（按仓库 / 按物料，默认按仓库）、仓库（第一项「全部」）、物料（只在按仓库看时）→ 确定 → 在库一览放进对话。
 仓库、物料的选项沿用收发存报表引导的两个函数（`inventory.guide_card`：本公司的仓、按本人权限服务端分页的物料，打字字段同全部物料搜索框）。
-出文件只调库存页导出同一个 `api.stock_export_file`（同 `api_stock_export` 的取数：`stock.stock_overview(limit=0)`，权限、本公司的仓、
+出文件只调库存页导出带图的同一个 `stock_sheet.step`（用户 2027-01-02：对话那份也带图；同 `api_stock_export` 的取数：`stock.stock_overview(limit=0)`，权限、本公司的仓、
 成本按岗位遮蔽都由它判；零库存照页面默认不列），在本对话公司下执行（`masters.company.acting`）。只读：不写账本、不动库存。
 """
 from __future__ import annotations
@@ -14,8 +14,6 @@ from pearnly_core.assistant.guide import reasons
 ALL = "all"                                 # 仓库题第一项「全部」= 本公司全部仓（同页面仓库筛选留空）
 POSITION, PRODUCT = "position", "product"   # 同页面「显示方式」两项（`stock.view.*`）；按物料 = `contracts.PRODUCT_VIEW`
 VIEWS = ((POSITION, "stock.view.position"), (PRODUCT, "stock.view.product"))
-FILENAME = "stock.csv"                      # 同库存页导出的文件名（`api.api_stock_export`）
-CONTENT_TYPE = "text/csv"
 
 
 def allowed(user) -> bool:
@@ -67,15 +65,15 @@ def draft(ctx, values) -> dict:
 
 
 def confirm(ctx, values, draft, consent) -> dict:
-    """出在库一览（`api.stock_export_file`）放进对话，行数多的同网页转后台（12-22）；业务拒绝（没权限、仓不是本公司的）退回仓库那一步、带原因。"""
-    from pearnly_erp_portal.inventory import guide_card
+    """出在库一览（`stock_sheet.step`）放进对话，同网页在后台做；超过对话收得下的大小就说明、请人选一个仓；业务拒绝（没权限、仓不是本公司的）退回仓库那一步、带原因。"""
+    from pearnly_erp_portal.inventory import guide_card, stock_sheet
     from pearnly_erp_portal.masters import company_export
 
     with guide_card._acting(ctx), guide_card._conversation(ctx):
         try:
-            return company_export.deliver(ctx.get("company"), count="pearnly_erp_portal.inventory.api.stock_export_size",
-                                          build="pearnly_erp_portal.inventory.api.stock_export_file", args=_args(values),
-                                          filename=FILENAME, content_type=CONTENT_TYPE)
+            return company_export.deliver_stepped(ctx.get("company"), count="pearnly_erp_portal.inventory.api.stock_export_size",
+                                                  step=stock_sheet.HERE + "step", args=_args(values),
+                                                  filename=stock_sheet.FILENAME, content_type=stock_sheet.CONTENT_TYPE)
         except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
             frappe.clear_messages()
             return {"returned": {"warehouse": {"reason": "inventory_refused", "text": reasons.said(error)}}}

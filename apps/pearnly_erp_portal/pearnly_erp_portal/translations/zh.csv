@@ -830,6 +830,7 @@ In stock,正常
 In-stock,盘点在库
 In-stock: freeze the current balances. Import: take the rows and counted quantities from the sheet.,盘点在库：按当前库存生成快照。上传导入：按表格登记行与实盘数。
 Inactive,已停用
+Include images,包含图片
 Increase,增加
 Initial Password,初始密码
 Input Tax,进项税额
@@ -1755,6 +1756,7 @@ The entry could not be fully undone after a failed write. Check it in Express,�
 The entry does not balance. Check the amounts,分录借贷不平，请核对金额
 The file could not be saved. Please try again shortly.,文件保存失败，请稍后重试
 The file is larger than 25 MB,文件超过 25 MB
+"The file is over {0} MB and cannot be added to this conversation. Choose one warehouse, or export it from the {1} page.",文件超过 {0} MB，无法放入对话。请选择一个仓库，或在「{1}」页导出。
 The first row must be the column headings; the sheet needs at least a product name column,第一行须为表头，且表格中至少包含物料名称列
 The fiscal year start month must be between 1 and 12,会计年度的起始月份必须在 1 到 12 之间
 The invoice balance is less than the amount received,发票余额少于本次收款
@@ -1779,6 +1781,7 @@ The password must be at least {0} characters,密码至少 {0} 位
 The payment details are invalid,付款信息无效
 The payment is more than the net payable,付款金额超过应付金额
 The payment method is invalid,付款方式无效
+The pictures could not be read. Please try again shortly.,图片暂时无法读取，请稍后再试。
 The printed total is missing,没有票面合计
 The product code cannot be changed,物料编码不可修改
 The product identifiers refer to different products,该行的物料标识、编码或条码对应不同物料

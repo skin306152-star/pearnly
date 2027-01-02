@@ -279,7 +279,7 @@ def api_stock_count(**kwargs):
     return stock.stock_count(**_clean(kwargs))
 
 
-# 导出 CSV 的列：字段 → 语言包里的键（与页面用的是同一批键，措辞就不会两样）。
+# 导出的列：字段 → 语言包里的键（与页面用的是同一批键，措辞就不会两样）。
 EXPORT_COLUMNS = (
     ("product_name", "stock.col.name"),
     ("code", "stock.col.code"),
@@ -300,18 +300,6 @@ STATUS_LABELS = {"ok": "stock.status.ok", "low": "stock.status.low", "out": "sto
 EXPORT_NUMBERS = {"qty_on_hand": 3, "unit_cost": 2, "value": 2}
 
 
-def _num(value, decimals=3) -> str:
-    """数字按实际值写成文本：8.000 → 8，3.500 → 3.5。空值仍然是空（不是 0）。"""
-    if value is None or value == "":
-        return ""
-    try:
-        number = flt(value, decimals)
-    except (TypeError, ValueError):
-        return str(value)
-    text = f"{number:.{decimals}f}".rstrip("0").rstrip(".")
-    return text if text not in ("", "-0") else "0"
-
-
 def _label(key) -> str:
     """取本站语言的那一句。**不走 `_()`**：短词（Code/Value/Status）会被框架自带的译文
     抢走（"Code" 会变成"代码"），导出与页面对不上；页面本来就是按**键**取包的。
@@ -323,36 +311,30 @@ def _label(key) -> str:
     return texts.get(lang) or texts.get("en") or key
 
 
-def _csv(rows) -> bytes:
-    """在库一览的 CSV。表头与状态都走语言包；成本没权限时那两列留空（不是 0）。"""
-    import csv as csvlib
-    import io
-
-    buffer = io.StringIO()
-    writer = csvlib.writer(buffer)
-    writer.writerow([_label(key) for _field, key in EXPORT_COLUMNS])
-    for row in rows:
-        line = []
-        for field, _key in EXPORT_COLUMNS:
-            if field == "status":
-                key = STATUS_LABELS.get(row.get(field))
-                line.append(_label(key) if key else (row.get(field) or ""))
-            elif field in EXPORT_NUMBERS:
-                line.append(_num(row.get(field), EXPORT_NUMBERS[field]))
-            else:
-                value = row.get(field)
-                line.append("" if value is None else value)
-        writer.writerow(line)
-    # BOM：Excel 打开泰文/中文不乱码。
-    return buffer.getvalue().encode("utf-8-sig")
+def column_label(key) -> str:
+    return _label(key)
 
 
-# 导出弹窗里的几格：看法（按仓库 / 按物料）、仓库、物料、在库数量
+def stock_export_line(row) -> list:
+    """一行的值，次序同 :data:`EXPORT_COLUMNS`：状态写成字，数字按实际值（8、3.5），没有成本权限的那两列空着（不是 0）。"""
+    line = []
+    for field, _key in EXPORT_COLUMNS:
+        value = row.get(field)
+        if field == "status":
+            value = _label(STATUS_LABELS[value]) if value in STATUS_LABELS else value
+        elif field in EXPORT_NUMBERS and value not in (None, ""):
+            value = flt(value, EXPORT_NUMBERS[field])
+            value = int(value) if value == int(value) else value
+        line.append(value)
+    return line
+
+
+# 导出弹窗里的几格：看法（按仓库 / 按物料）、仓库、物料、在库数量、包含图片
 EXPORT_CHOICES = {"view": ("position", "product"), "warehouse": "text", "product": "text",
-                  "qty_op": ("=", "!=", ">", "<", ">=", "<="), "qty_value": "number"}
+                  "qty_op": ("=", "!=", ">", "<", ">=", "<="), "qty_value": "number", "pictures": "number"}
 
 
-def _stock_export_rows(warehouse=None, q=None, include_zero=None, only_low=None, conditions=None,
+def stock_export_rows(warehouse=None, q=None, include_zero=None, only_low=None, conditions=None,
                        qty_op=None, qty_value=None, view=None, product=None):
     return stock.stock_overview(warehouse=warehouse, q=q, include_zero=bool(include_zero),
                                 only_low=bool(only_low), qty_op=qty_op, qty_value=qty_value, limit=0, conditions=conditions,
@@ -361,27 +343,34 @@ def _stock_export_rows(warehouse=None, q=None, include_zero=None, only_low=None,
 
 def stock_export_size(**kwargs):
     """在库一览导出的行数（权限检查在 `stock_overview` 里，与生成同一道）。"""
-    return len(_stock_export_rows(**kwargs))
+    return len(stock_export_rows(**kwargs))
 
 
 def stock_export_file(**kwargs):
-    return _csv(_stock_export_rows(**kwargs))
+    """换版那一刻还排着的旧任务名：照现在的出。没有别的调用方。"""
+    from pearnly_erp_portal.inventory import stock_sheet
+
+    return {"filename": stock_sheet.FILENAME, "content": stock_sheet.file(**kwargs)}
 
 
 @frappe.whitelist(methods=["POST"])
 def api_stock_export(**kwargs):
     """导出在库一览：范围只由导出弹窗里的几格定（:data:`EXPORT_CHOICES`，用户 12-27），不带列表上的搜索与筛选。
-    小的当场回文件，大的排后台、做完推送下载（`pearnly_core.exports`）。"""
+    带图的一律在后台分段做，不带的小的当场回文件、大的排后台，做完推送下载（`inventory.stock_sheet`、`pearnly_core.exports`）。"""
     from pearnly_core.exports import choices
 
+    from pearnly_erp_portal.inventory import stock_sheet
     from pearnly_erp_portal.masters import company_export
 
     args = choices.chosen(_clean(kwargs), EXPORT_CHOICES)
+    pictures = args.pop("pictures", 0)
     if "qty_op" in args and "qty_value" not in args:  # 只有比较符没有数，出来的会是全部
         frappe.throw(_("Invalid value"))
-    return company_export.web(refuse_empty=True, count="pearnly_erp_portal.inventory.api.stock_export_size",
-                              build="pearnly_erp_portal.inventory.api.stock_export_file", args=args,
-                              filename="stock.csv", content_type="text/csv; charset=utf-8")
+    found = {"count": "pearnly_erp_portal.inventory.api.stock_export_size", "args": args, "filename": stock_sheet.FILENAME,
+             "content_type": stock_sheet.CONTENT_TYPE}
+    if pictures:
+        return company_export.web_stepped(step=stock_sheet.HERE + "step", **found)
+    return company_export.web(refuse_empty=True, build=stock_sheet.HERE + "file", **found)
 
 
 @frappe.whitelist()

@@ -830,6 +830,7 @@ In stock,มีสินค้า
 In-stock,ตรวจนับในคลัง
 In-stock: freeze the current balances. Import: take the rows and counted quantities from the sheet.,ตรวจนับในคลัง: สร้างจากยอดคงเหลือปัจจุบัน อัปโหลดไฟล์: ใช้แถวและจำนวนที่นับได้จากไฟล์
 Inactive,ปิดใช้งาน
+Include images,รวมรูปภาพ
 Increase,เพิ่ม
 Initial Password,รหัสผ่านเริ่มต้น
 Input Tax,ภาษีซื้อ
@@ -1755,6 +1756,7 @@ The entry could not be fully undone after a failed write. Check it in Express,�
 The entry does not balance. Check the amounts,ยอดเดบิตและเครดิตไม่เท่ากัน กรุณาตรวจสอบยอดเงิน
 The file could not be saved. Please try again shortly.,บันทึกไฟล์ไม่สำเร็จ กรุณาลองใหม่ภายหลัง
 The file is larger than 25 MB,ไฟล์ใหญ่เกิน 25 MB
+"The file is over {0} MB and cannot be added to this conversation. Choose one warehouse, or export it from the {1} page.","ไฟล์มีขนาดเกิน {0} MB จึงเพิ่มในการสนทนานี้ไม่ได้ กรุณาเลือกหนึ่งคลัง หรือส่งออกจากหน้า ""{1}"""
 The first row must be the column headings; the sheet needs at least a product name column,แถวแรกต้องเป็นหัวคอลัมน์ และต้องมีคอลัมน์ชื่อสินค้าอย่างน้อยหนึ่งคอลัมน์
 The fiscal year start month must be between 1 and 12,เดือนเริ่มต้นปีบัญชีต้องอยู่ระหว่าง 1 ถึง 12
 The invoice balance is less than the amount received,ยอดคงค้างของใบกำกับน้อยกว่ายอดรับชำระ
@@ -1779,6 +1781,7 @@ The password must be at least {0} characters,รหัสผ่านต้อ�
 The payment details are invalid,ข้อมูลการชำระเงินไม่ถูกต้อง
 The payment is more than the net payable,ยอดชำระเกินยอดที่ต้องชำระ
 The payment method is invalid,วิธีชำระเงินไม่ถูกต้อง
+The pictures could not be read. Please try again shortly.,ไม่สามารถอ่านรูปภาพได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง
 The printed total is missing,ไม่มียอดรวมตามเอกสาร
 The product code cannot be changed,ไม่สามารถแก้ไขรหัสสินค้าได้
 The product identifiers refer to different products,รหัสในแถวนี้อ้างถึงสินค้าคนละรายการ

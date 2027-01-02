@@ -6519,7 +6519,7 @@ covers = [
 
 [[flow]]
 id = "erp.cc.guide.inventory"
-title = "ERP 版 CC 库存引导（直写）真页面：选一个仓 → 确定 → 结果卡成功带 stock.csv；对话里真有这份文件，行数同库存页（11-30）"
+title = "ERP 版 CC 库存引导（直写）真页面：选一个仓 → 确定 → 结果卡成功带 stock.xlsx；对话里真有这份文件，行数同库存页（11-30）"
 module = "scripts/flows/erp_cc_guide_inventory.py"
 product = "erp"
 start = "/assistant"

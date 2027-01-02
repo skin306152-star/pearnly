@@ -2,11 +2,9 @@
 Express 单号）和一份清单。清单一条收款一行，写明每条有没有凭证、没有的是现金还是缺，另两张表是各张发票与各种收款方式（原来单独的
 「导出」有的都在这里，用户 12-27）；取数与权限同列表（`records.query`）。
 """
-import base64
 import contextvars
 import os
 import re
-import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from copy import copy
@@ -17,14 +15,13 @@ import frappe
 from frappe import _
 
 from pearnly_core.account.names import display_name, display_names
-from pearnly_core.exports import choices, print_setup
+from pearnly_core.exports import choices, packing, print_setup
 
 from pearnly_erp_portal.collection import contracts, records, texts
 from pearnly_erp_portal.masters import company as companies
 
 READERS = 4  # 同时取几张：原件在甲骨文，等的是网络
 BATCH_FILES, BATCH_BYTES = 2 * READERS, 24 * 1024 ** 2  # 一批最多几张、多大：一张可到 40 MB，取回途中要占三四倍内存，大的单独一批
-GIVE_UP_SECONDS = 15  # 一张已经等了这么久还取不到就不再试：后面排着写账
 # 一条收款的凭证情况：汇总表最上面的数量与每行的「凭证说明」
 ATTACHED, PARTLY_CASH, CASH_ONLY, MISSING, NOTHING = ("Transfer, {0} slips", "Transfer, {0} slips; cash part has none", "Cash, no slip",
                                                       "Transfer without a slip", "No amount received, no slip")
@@ -336,7 +333,7 @@ def step(args, state, path, more):
     if not state:
         with companies.acting(args.get("company")):
             return _begin(args.get("params"), path), False
-    _rewind(path, state)
+    packing.rewind(path, state)
     with zipfile.ZipFile(path, "a", zipfile.ZIP_STORED) as pack:
         while state["at"] < len(state["files"]) and more(state["at"]):
             chunk = _batch(state["files"], state["at"])
@@ -344,28 +341,8 @@ def step(args, state, path, more):
                 pack.writestr(f"{state['folder']}/{name}", content)
                 state["bytes"] = max(0, state["bytes"] - len(content))
             state["at"] += len(chunk)
-        cut = _end(pack)
-    return _remember(path, state, cut), state["at"] >= len(state["files"])
-
-
-def _end(pack) -> int:
-    """最后一张图写完的位置：目录从这里开始。"""
-    return pack.start_dir
-
-
-def _remember(path, state, cut) -> dict:
-    """记下目录从哪里开始、目录本身：接着写的那一段会盖掉目录，写到一半进程没了就靠它退回这一段做完时的样子。"""
-    with open(path, "rb") as handle:
-        handle.seek(cut)
-        state.update(cut=cut, tail=base64.b64encode(handle.read()).decode("ascii"))
-    return state
-
-
-def _rewind(path, state):
-    with open(path, "r+b") as handle:
-        handle.truncate(state["cut"])
-        handle.seek(state["cut"])
-        handle.write(base64.b64decode(state["tail"]))
+        cut = packing.end(pack)
+    return packing.remember(path, state, cut), state["at"] >= len(state["files"])
 
 
 def _batch(files, start) -> list:
@@ -392,8 +369,8 @@ def _begin(params, path) -> dict:
     folder = _label(params)
     with zipfile.ZipFile(path, "a", zipfile.ZIP_STORED) as pack:
         pack.writestr(f"{folder}/00_{_safe(_('Collection List'))}.xlsx", workbook(params, rows, payments, names))
-        cut = _end(pack)
-    return _remember(path, {"at": 0, "total": len(names), "folder": folder, "filename": folder + ".zip",
+        cut = packing.end(pack)
+    return packing.remember(path, {"at": 0, "total": len(names), "folder": folder, "filename": folder + ".zip",
                             "files": [[file, name, owners[file].docnum or owners[file].name, found[file]["byte_size"]]
                                       for file, name in names.items()],
                             "bytes": sum(item["byte_size"] for item in found.values())}, cut)
@@ -411,15 +388,11 @@ def _read(chunk) -> list:
     refs = [(found.get(file) or {}).get("ref") for file, *_rest in chunk]
 
     def fetch(ref):
-        started = time.monotonic()
-        for wait in (1, 3, None):
-            try:
-                return store.read(ref)
-            except Exception:
-                if wait is None or time.monotonic() - started > GIVE_UP_SECONDS:
-                    frappe.logger("pearnly.exports").warning("collection slip unreadable", exc_info=True)
-                    return None
-                time.sleep(wait)
+        try:
+            return packing.patiently(lambda: store.read(ref))
+        except Exception:
+            frappe.logger("pearnly.exports").warning("collection slip unreadable", exc_info=True)
+            return None
 
     with ThreadPoolExecutor(READERS) as pool:
         # 每个线程带上当前站点的上下文（取图通道写日志要它）

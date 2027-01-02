@@ -64,7 +64,7 @@ class Slips(unittest.TestCase):
                 (V.frappe, "session", frappe._dict(user="me@x")), (V.frappe, "db", frappe._dict(get_value=lambda *a, **k: "ACME")),
                 (V.frappe.utils, "now_datetime", lambda: datetime(2026, 12, 23, 16, 0)),
                 (V.frappe.utils, "format_datetime", lambda value, form: str(value)[:16]),
-                (V.frappe.utils, "nowdate", lambda: "2026-12-23"), (V.time, "sleep", lambda seconds: None),
+                (V.frappe.utils, "nowdate", lambda: "2026-12-23"), (V.packing.time, "sleep", lambda seconds: None),
                 (registered, "entries", lambda files: {file: {"filename": "slip.JPG", "byte_size": 3, "ref": file, "attached_to": (
                     records.DOCTYPE, next((name for name, items in PAYMENTS.items() if any(i.voucher == file for i in items)), None))}
                                                        for file in files})):
@@ -300,7 +300,7 @@ class Slips(unittest.TestCase):
             tries.append(ref)
             clock[0] += 100
             raise OSError("timed out")
-        with patch.object(V.time, "monotonic", lambda: clock[0]), patch.object(V, "selected", lambda params=None: ([ROWS[0]], {"COL1": PAYMENTS["COL1"]})), \
+        with patch.object(V.packing.time, "monotonic", lambda: clock[0]), patch.object(V, "selected", lambda params=None: ([ROWS[0]], {"COL1": PAYMENTS["COL1"]})), \
                 patch.object(store, "read", read), self.assertRaises(frappe.ValidationError):
             self.pack()
         self.assertEqual(len(tries), 1)

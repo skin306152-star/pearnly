@@ -1,12 +1,12 @@
 """流程用例：ERP 版 CC「库存」引导（直写，评估 docs/work/2026-11-30-cc-erp-parity-stock.md 第 1 期）真页面：点业务菜单「库存」→
-先在这个仓入库一笔；显示方式照「已定」（按仓库）、仓库选这家公司的第一个仓（第一项是「全部」）、物料跳过 → 确定 → 结果卡「成功」带一份 stock.csv；
+先在这个仓入库一笔；显示方式照「已定」（按仓库）、仓库选这家公司的第一个仓（第一项是「全部」）、物料跳过 → 确定 → 结果卡「成功」带一份 stock.xlsx；
 这份文件真放进了这段对话，行与库存页同一筛选（`stock.stock_overview`，本对话公司、这个仓）一样。卡本身只读；cleanup 作废造数那张。"""
 from __future__ import annotations
 
 import erp_cc_guide_form_lib as lib
 from erp_lib import codes
 
-TITLE = "ERP 版 CC 库存引导（直写）：选一个仓 → 确定 → 结果卡成功带 stock.csv；对话里真有这份文件，行数同库存页"
+TITLE = "ERP 版 CC 库存引导（直写）：选一个仓 → 确定 → 结果卡成功带 stock.xlsx；对话里真有这份文件，行数同库存页"
 
 
 def prepare(lab, manifest):
@@ -39,9 +39,9 @@ def judge(params, results, camera_code=None):
         {"case": "业务菜单有「库存」，点了出引导卡、先问仓库（显示方式已定）", "seen": opened,
          "ok": bool(opened.get("clicked")) and opened.get("business") == "inventory" and (opened.get("keys") or [""])[0] == "warehouse"},
         {"case": "仓库按码选中这家公司的仓", "seen": picked, "ok": bool(picked) and picked[0].get("did") == "pick:" + params["warehouse"]},
-        {"case": "确定 → 结果卡「成功」、一份 stock.csv", "seen": done,
+        {"case": "确定 → 结果卡「成功」、一份 stock.xlsx", "seen": done,
          "ok": done.get("status") == "done" and done.get("result") == "entered" and "成功" in (done.get("text") or "")
-         and done.get("files") == ["stock.csv"]},
+         and done.get("files") == ["stock.xlsx"]},
         lib.no_internal_case(done),
     ]
 
@@ -49,19 +49,20 @@ def judge(params, results, camera_code=None):
 def verify(lab, manifest, params, camera_code=None):
     runs = lib.run_row(lab, manifest, params, "inventory")
     found = lab.python(manifest["site"], f"""
-import csv, io
+import io
+from openpyxl import load_workbook
 from pearnly_core.assistant import files
 frappe.set_user({lib.USER!r})
 frappe.local.pearnly_assistant = {{"session_id": {params['session']!r}}}
 names = None
 for entry, read, origin in files._kept():
-    if entry.endswith("--stock.csv"):
-        rows = list(csv.reader(io.StringIO(read().decode("utf-8-sig"))))
-        names = sorted(row[0] for row in rows[1:] if row)
+    if entry.endswith("--stock.xlsx"):
+        sheet = load_workbook(io.BytesIO(read())).active
+        names = sorted(str(row[2] or "") for row in sheet.iter_rows(min_row=2, values_only=True))  # 前两列是物料图片、库存卡
 print(json.dumps({{"names": names}}))
 """)
     return [lib.done_case(runs),
-            {"case": "闭环：对话里服务端真放了 stock.csv，行与库存页这个仓的列表一样（同一批物料、同样行数，含刚入库那一件）",
+            {"case": "闭环：对话里服务端真放了 stock.xlsx，行与库存页这个仓的列表一样（同一批物料、同样行数，含刚入库那一件）",
              "seen": {**found, "expected": params["names"]},
              "ok": params["expected"] > 0 and found.get("names") == params["names"]}]
 
