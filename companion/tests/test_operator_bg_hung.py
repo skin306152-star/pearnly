@@ -318,3 +318,15 @@ def test_an_express_that_does_not_answer_is_not_taken_as_done(u, monkeypatch):
     desk.settle(1000)
     now[0] += 1
     assert tab() == [OTHER, OTHER]   # 真回应过、处理完了：一秒后冒出来的与我们无关
+
+
+def test_the_cancel_button_of_a_lock_box_is_found_when_express_does_not_send_its_text(u, monkeypatch):
+    """01-02 真机（D-310）：Express 重试别人的锁时应得了空消息、却不回读字消息，钮上的字读成空串，就当没有这个钮、框留在那里。
+    改用不发消息的读法认出它，再投递点击。"""
+    monkeypatch.setattr(u, "IsWindowEnabled", lambda hwnd: True, raising=False)
+    monkeypatch.setattr(bg_desk, "button_command", lambda button: (BOX, button, 0))
+    u.send_ok = False
+    assert Desk().dialog_button("ยกเลิกการทำงาน") == {"pressed": "ยกเลิกการทำงาน"}
+    assert ("post", BOX, win32_desk.WM_COMMAND, 206) in u.calls
+    with pytest.raises(Refused):
+        Desk().dialog_button("ตกลง")
