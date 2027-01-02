@@ -15,6 +15,7 @@ import json
 
 import cowork_cc_guide_form_lib as form
 import erp_cc_guide_form_lib as lib
+from erp_cc_guide_stock_entries import PHOTOS
 from cc_lib import JS
 
 TITLE = "ERP 版 CC 物料引导（真页面点）：新建分类 → 新建物料（带分类）→ 停用一件；物料页列表与入库单选择框读回一致"
@@ -22,7 +23,7 @@ USER = lib.USER
 
 # 一页一题点到卡离开问题页：单选按码点（给 {find, code} 的先在搜索框搜）；子题组按子题 key 填值 / 点单选；文字填值；
 # 没给的：可跳过的跳过，单选照推荐或第一项
-PAGES = form.HELP + (
+PAGES = form.HELP + PHOTOS + (
     "const pickIn=async(qn,w)=>{const code=typeof w==='object'?w.code:w; const box=qn.querySelector('[data-slot=\"cc-guide-search\"]');"
     " if(box&&typeof w==='object'&&w.find){ setVal(box,w.find); await sleep(1200); }"
     " const os=()=>[...qn.querySelectorAll('[data-slot=\"cc-guide-option\"]')]; const match=o=>code==='@first'||o.dataset.code===code; let hit=os().find(match);"
@@ -37,7 +38,7 @@ PAGES = form.HELP + (
     " if(!qn) break; const key=qn.dataset.key, input=qn.dataset.input; let did='';"
     " const opts=()=>[...qn.querySelectorAll('[data-slot=\"cc-guide-option\"]')];"
     " if(key in WANT){ const w=WANT[key];"
-    "  if(input==='questions') did=(await fillSubs(qn,w)).join(',');"
+    "  if(input==='questions'){ const {photos,...subs}=w; did=(await fillSubs(qn,subs)).join(','); if(photos) did+=','+await addPhotos(qn,photos); }"
     "  else if(input==='file'){ await until(()=>opts().length,40); for(const n of [].concat(w)){ const o=opts().find(x=>x.dataset.fileName===n); if(o&&!o.hasAttribute('data-checked')) o.click(); await sleep(200);} did='file:'+opts().filter(o=>o.hasAttribute('data-checked')).map(o=>o.dataset.fileName).join(','); }"
     "  else if(input==='choice') did=await pickIn(qn,w);"
     "  else { const inp=qn.querySelector('[data-slot=\"cc-guide-value\"]')||qn.querySelector('textarea,input'); if(inp) setVal(inp,String(w)); did='value'; } }"
@@ -83,7 +84,8 @@ def steps(params, camera_code=None):
         _walk("新建分类", {"action": "category_new", "group_name": params["category"]}, "1-category"),
         {**form.open_business("products"), "name": "点菜单 新建"},
         _walk("新建物料", {"action": "new", "fields": {"product_name": params["name"], "code_value": params["barcode"],
-                                                     "unit": params["unit"], "unit_price": params["price"]},
+                                                     "unit": params["unit"], "unit_price": params["price"],
+                                                     "photos": {"image_url": "#806020", "stock_card": "#2040c0"}},
                          "category": {"find": params["category"], "code": category_code}}, "2-new"),
         {**form.open_business("products"), "name": "点菜单 停用"},
         _walk("停用物料", {"action": "edit", "product": {"find": params["off_name"], "code": params["off"]}, "status": "inactive"},
@@ -107,10 +109,11 @@ def judge(params, results, camera_code=None):
         {"case": "新建分类：填名称 → 复核（名称一行）→ 确定 → 结果卡成功带分类名", "seen": group,
          "ok": params["category"] in (group.get("reviewed") or "") and group.get("result") == "entered"
          and params["category"] in (group.get("text") or "")},
-        {"case": "新建物料：各格是一组子题（名称、条码、单位、售价都找到并填上），分类在搜索框搜到新分类 → 复核列出 → 确定成功带名称", "seen": new,
+        {"case": "新建物料：各格是一组子题（名称、条码、单位、售价都找到并填上，物料图片、库存卡各传一张、出文件名），分类在搜索框搜到新分类 → 复核列出 → 确定成功带名称", "seen": new,
          "ok": any(page.get("input") == "questions" and "missing" not in str(page.get("did")) and page.get("did")
                    for page in _pages(new, "fields"))
-         and params["name"] in (new.get("reviewed") or "") and params["category"] in (new.get("reviewed") or "")
+         and "image_url:true" in str(_pages(new, "fields")[0].get("did")) and "stock_card:true" in str(_pages(new, "fields")[0].get("did"))
+         and "item.png" in (new.get("reviewed") or "") and params["name"] in (new.get("reviewed") or "") and params["category"] in (new.get("reviewed") or "")
          and new.get("result") == "entered" and params["name"] in (new.get("text") or "")},
         {"case": "停用：搜到造数那件按码点中 → 状态停用 → 允许卡（按钮「允许」）→ 结果卡成功", "seen": off,
          "ok": (_pages(off, "product") or [{}])[0].get("did") == "pick:" + params["off"] and off.get("label") in ("允许", "Allow")
@@ -140,9 +143,17 @@ with companies.acting(params["company"]):
     new_picks, off_picks = picks(params["name"]), picks(params["off_name"])
     cat_picks = picks(params["category"], "ERP Product Category")
 row = listed[0] if listed else {{}}
+import io
+from PIL import Image
+from pearnly_core.originals import registered
+def picture(field):
+    url = frappe.db.get_value("ERP Product", row.get("name"), field)
+    name = url and frappe.db.get_value("File", {{"file_url": url, "attached_to_doctype": "ERP Product", "attached_to_name": row["name"], "attached_to_field": field}}, "name")
+    if not name: return None
+    with Image.open(io.BytesIO(registered.content(name))) as image: return [image.format, max(image.size), max(zip(image.convert("RGB").getpixel((5, 5)), "rgb"))[1]]
 print(json.dumps({{"category": category, "listed": [{{k: r.get(k) for k in ("name", "product_name", "barcode", "unit", "unit_price",
     "price_set", "category", "origin", "is_active")}} for r in listed], "new_picks": new_picks, "off_default": off_default,
-    "off_all": off_all, "off_picks": off_picks, "cat_picks": cat_picks}}, default=str))
+    "off_all": off_all, "off_picks": off_picks, "cat_picks": cat_picks, "pictures": [picture("image_url"), picture("stock_card")]}}, default=str))
 """)
     listed = (seen.get("listed") or [{}])
     row = listed[0] if listed else {}
@@ -156,6 +167,8 @@ print(json.dumps({{"category": category, "listed": [{{k: r.get(k) for k in ("nam
              "ok": len(listed) == 1 and row.get("barcode") == params["barcode"] and row.get("unit") == params["unit"]
              and float(row.get("unit_price") or 0) == float(params["price"]) and int(row.get("price_set") or 0) == 1
              and row.get("category") == category.get("name") and row.get("origin") == "manual" and int(row.get("is_active") or 0) == 1},
+            {"case": "卡上传的两张图各归各格、挂在这件物料名下，规格同网页（长边 1024 的 JPEG）", "seen": seen.get("pictures"),
+             "ok": seen.get("pictures") == [["JPEG", 1024, "r"], ["JPEG", 1024, "b"]]},
             {"case": "闭环：新物料在入库单物料选择框（is_active=1）里选得到", "seen": seen.get("new_picks"),
              "ok": row.get("name") in (seen.get("new_picks") or [])},
             {"case": "闭环：停用的那件物料页默认列表没有、勾已停用才有，入库单物料选择框选不到", "seen": seen,
