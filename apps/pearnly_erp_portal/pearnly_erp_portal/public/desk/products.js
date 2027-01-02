@@ -837,8 +837,12 @@
 				t("product.action.submit"),
 				async (values, d) => {
 					const payload = normalize({ ...values, ...code_changes(state, values) });
-					// 没换过的不交：打开以后库存单那边可能已经换了新的，别拿旧的盖回去
-					if (payload.stock_card === (existing.stock_card || "")) delete payload.stock_card;
+					// 没换过的不交：打开以后库存单那边可能已经换了新的，别拿旧的盖回去。清掉的要交空的（取值时空格子会被丢掉）
+					for (const key of ["image_url", "stock_card"]) {
+						const now = dialog.fields_dict[key]?.get_value() || "", before = existing[key] || "";
+						if (!dialog.fields_dict[key] || values.track_serial && key === "stock_card" || now === before) delete payload[key];
+						else payload[key] = now;
+					}
 					await p.call(api + "api_update_product", { name: existing.name, ...payload }, "POST");
 					if (p.unit_tracking() && !await toggle_serial(existing.name, existing.track_serial, values.track_serial, values.serial_kind)) return;
 					d.hide();
@@ -855,8 +859,13 @@
 			if (existing.track_serial && p.unit_tracking()) dialog.add_custom_action(__("serial.units"), () => open_units(existing));
 			origin_link(dialog, existing);
 			if (can_write) {
+				// 填回的两格图片：那时没动过的照现在的（这期间库存单可能刚加了一张），不然会当成人清掉、换掉的
+				const pictures = { image_url: existing.image_url || "", stock_card: existing.stock_card || "" };
+				if (lost?.pictures) Object.keys(pictures).forEach(key => {
+					if (key in lost.values && (lost.values[key] || "") === lost.pictures[key]) lost.values[key] = pictures[key];
+				});
 				const placed = lost && put_back(dialog, state, lost);
-				keep(dialog, () => ({ kind: "edit", name: existing.name, values: p.form_draft.values(dialog), scanned: state.scanned }), lost);
+				keep(dialog, () => ({ kind: "edit", name: existing.name, values: p.form_draft.values(dialog), scanned: state.scanned, pictures }), lost);
 				await placed;
 			}
 			if (!can_write) dialog.get_primary_btn().prop("disabled", true);

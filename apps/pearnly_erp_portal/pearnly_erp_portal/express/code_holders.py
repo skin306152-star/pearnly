@@ -191,6 +191,9 @@ class Receipt:
             frappe.db.set_value(PRODUCT, row["name"], {"express_code": None, "is_active": 0, CLAIMED_FROM: book_switch.gave_away(row["book"], self.code),  # loop-query: 同一个编码的一两条
                                                        **({"code": None, "code_key": None} if row["code"] == self.code else {})}, update_modified=False)
         if copy:
+            from pearnly_erp_portal.products import stock_card
+
+            stock_card.queue_merged(copy["name"], self.product["name"])
             self._settle(copy["name"], self.product["name"])
 
     def apart(self) -> None:
@@ -201,7 +204,7 @@ class Receipt:
 
     def merge(self, keeper, repoint, moves) -> None:
         """单上这件并进 ``keeper``。``repoint(档名)``：把这一行改指过去；``moves``：这张单在单上这件身上记的流水的来源（`ref_type`），没有的不搬。"""
-        from pearnly_erp_portal.products import line_memory
+        from pearnly_erp_portal.products import line_memory, stock_card
 
         own, new = self.product["name"], keeper["name"]
         if not keeper["is_active"]:   # 停用着的又用上了：换本时停用的改记成写进的这本认领的，下一次同步不再停用（同 `masters.claim`）
@@ -219,6 +222,7 @@ class Receipt:
             self.apart()
             return
         line_memory.moved(self.company, own, new)
+        stock_card.queue_merged(own, new)
         frappe.db.set_value(PRODUCT, own, {master_access.OWNER: self.company, "express_stock": 1, "is_active": 0,
                                            CLAIMED_FROM: book_switch.gave_away(self.book, self.code)}, update_modified=False)
         if copy:
