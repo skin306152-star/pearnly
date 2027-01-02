@@ -138,20 +138,84 @@ const
   保证覆盖安装能替换正在运行的 companion.exe / cdx_reindex_runner.exe。不加 /T:自动更新时安装包本身就是 companion.exe
   拉起的子进程,连进程树一起结束会把安装包也杀掉;CC 窗口的网页内核子进程在 companion.exe 退出后自己退出(旧目录删除另有重试)。
   不在向导一打开(InitializeSetup)就关:点「取消」时小助手已被关掉又不会重启(2026-09-28 录制实测)。 }
+var
+  WasRunning: Boolean;  { 这次真关掉了在跑的 CC(taskkill 回 0);没在跑回 128 }
+
 procedure KillRunning;
 var
   ResultCode: Integer;
 begin
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM companion.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  WasRunning := Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM companion.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0);
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM cdx_reindex_runner.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   { 给网页内核子进程一秒钟跟着退出,免得重启管理器又把它们当成占用文件的程序、弹出「准备安装」页 }
   Sleep(1000);
 end;
 
+function CreateFile(lpFileName: String; dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwCreationDisposition,
+  dwFlagsAndAttributes: LongWord; hTemplateFile: THandle): THandle;
+  external 'CreateFileW@kernel32.dll stdcall';
+function CloseHandle(hObject: THandle): BOOL;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+{ 这个文件现在换不换得掉:以读、写、删除的权限、允许别人同时用地打开一次(不改内容)。正在运行的程序、别人打开着不许写或不许删的
+  文件打不开。 }
+function CanReplace(const Path: String): Boolean;
+var
+  Handle: THandle;
+begin
+  Handle := CreateFile(Path, $C0010000, 7, 0, 3, 0, 0);
+  Result := Handle <> THandle(-1);
+  if Result then
+    CloseHandle(Handle);
+end;
+
+{ 程序目录里第一个换不掉的文件;都能换回空串。只读属性的文件打不开不等于被占用,不算。 }
+function BusyFile(const Folder: String): String;
+var
+  FindRec: TFindRec;
+  Path: String;
+begin
+  Result := '';
+  if not FindFirst(Folder + '\*', FindRec) then
+    Exit;
+  try
+    repeat
+      Path := Folder + '\' + FindRec.Name;
+      if FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0 then
+      begin
+        if (FindRec.Name <> '.') and (FindRec.Name <> '..') then
+          Result := BusyFile(Path);
+      end
+      else if (FindRec.Attributes and FILE_ATTRIBUTE_READONLY = 0) and not CanReplace(Path) then
+        Result := Path;
+    until (Result <> '') or not FindNext(FindRec);
+  finally
+    FindClose(FindRec);
+  end;
+end;
+
+{ 删旧文件之前先确认每个文件都换得掉(D-328,2027-01-02):安装是先删整个 _internal、写新文件、最后才换 unins000.exe,中途有一个文件被占着
+  就整次回退,旧程序已经删了、新程序也退掉,CC 起不来。实测的占用者是卸载 CC 时没人点的「是否允许」框。这里是任何改动之前的最后一步:
+  等十秒还被占着就不装,旧版原样留着,刚才关掉的 CC 重新在后台打开。自动更新那边按「没装上」退避再试(auto_update.py)。 }
 function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Attempt, ResultCode: Integer;
+  Busy: String;
 begin
   KillRunning;
   Result := '';
+  for Attempt := 1 to 10 do
+  begin
+    Busy := BusyFile(ExpandConstant('{app}'));
+    if Busy = '' then
+      Exit;
+    Log('In use, waiting: ' + Busy);
+    Sleep(1000);
+  end;
+  Log('Not installing, a file is still in use: ' + Busy);
+  if WasRunning then
+    ExecAsOriginalUser(ExpandConstant('{app}\companion.exe'), '--background', '', SW_SHOWNORMAL, ewNoWait, ResultCode);
+  Result := SetupMessage(msgCannotContinue);
 end;
 
 { 2026-10-20 前的按用户安装目录 %LOCALAPPDATA%\Programs\Pearnly Companion。

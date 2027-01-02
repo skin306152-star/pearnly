@@ -285,3 +285,17 @@ def test_code_comments_do_not_nest_braces():
         elif char == "}":
             depth = max(0, depth - 1)
     assert not nested
+
+
+def test_a_file_in_use_stops_the_install_before_anything_is_removed():
+    # D-328（2027-01-02）：旧 _internal 先删掉，最后换 unins000.exe 时被占着就整次回退，CC 装没。真装在 packaging/install_check.py
+    code = INSTALLER_SCRIPT.read_text(encoding="utf-8").split("[Code]", 1)[1]
+    prepare = code.split("function PrepareToInstall", 1)[1].split("{ 2026-10-20 前的按用户安装目录", 1)[0]
+    assert prepare.index("KillRunning") < prepare.index("BusyFile(ExpandConstant('{app}'))") < prepare.index("SetupMessage(msgCannotContinue)")
+    assert "if WasRunning then" in prepare and "'--background'" in prepare   # 刚关掉的 CC 重新打开
+    can = code.split("function CanReplace", 1)[1].split("function BusyFile", 1)[0]
+    assert "$C0010000" in can   # 读 + 写 + 删除：少了删除，别人打开着不许删的文件看不出来
+    check = (COMPANION / "packaging" / "install_check.py").read_text(encoding="utf-8")
+    updater = (COMPANION / "src" / "companion" / "updater.py").read_text(encoding="utf-8")
+    for flag in ("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"):
+        assert f'"{flag}"' in check and f'"{flag}"' in updater
