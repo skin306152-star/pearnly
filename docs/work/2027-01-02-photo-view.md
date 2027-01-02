@@ -19,3 +19,5 @@
 真机记录 | erp.desk.pearnly-stock-in | 2027-01-02 | 454ab85a21b9a3c1dd9e1ad193a11ac7b6253893 | 三星 SM-A146P · ERP-TEST · 测试机 1 | 通过 | LINE 富菜单进网页 → 入库 → 点开已提交的单 → 点库存卡、点附件图片：都在本页出大图，关掉后单据还开着
 真机记录 | erp.desk.pearnly-stock-count | 2027-01-02 | 454ab85a21b9a3c1dd9e1ad193a11ac7b6253893 | 三星 SM-A146P · ERP-TEST · 测试机 1 | 通过 | LINE 富菜单「盘点」→ 点开盘点 → 点一件的记录 → 点照片：本页出大图，关掉后记录弹窗还开着
 真机记录 | cowork.desk.pearnly-stocktake | 2027-01-02 | 454ab85a21b9a3c1dd9e1ad193a11ac7b6253893 | 三星 SM-A146P · Cowork-test · 测试机 1 | 通过 | LINE 菜单卡「库存盘点」→ 点开盘点 → 点一件的记录 → 点照片：本页出大图
+真机记录 | erp.scan.line.stocktake.liff-camera | 2027-01-02 | 4166ace9c44ec138e0b001588a1574bc1b9cac08 | 三星 SM-A146P · ERP-TEST · 测试机 1 | 通过 | LINE 富菜单「盘点」→ 开始盘点 → 扫码图标 → LINE 弹原生相机授权，允许本次 → 真相机对着测试机屏幕的 EAN-13，4 秒内读出并带出物料，光标在数量
+真机记录 | cowork.scan.line.stocktake.liff-camera | 2027-01-02 | 4166ace9c44ec138e0b001588a1574bc1b9cac08 | 三星 SM-A146P · Cowork-test · 测试机 1 | 通过 | LINE 富菜单「库存盘点」→ 开始盘点 → 扫码图标 → LINE 弹原生相机授权，允许本次 → 同一张码，4 秒内读出并带出物料与仓位
