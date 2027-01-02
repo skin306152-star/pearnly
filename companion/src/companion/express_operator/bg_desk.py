@@ -346,7 +346,7 @@ class BackgroundDesk(WindowsDesk):
             if w["cls"] != "#32770" or not user32.IsWindowEnabled(HWND(w["hwnd"])):
                 continue  # 叠着几个弹窗时，下面那个是灰的：只按能用的那个
             found += [ch for ch in self._children(HWND(w["hwnd"])) if self._cls(ch) == "Button"
-                      and user32.IsWindowVisible(ch) and self._gettext(ch).replace("&", "").strip() == text]
+                      and user32.IsWindowVisible(ch) and self._button_text(ch) == text]
         if len(found) != 1:
             raise Refused(f"{len(found)} buttons named {text!r}")
         dialog, wparam, lparam = button_command(found[0])
