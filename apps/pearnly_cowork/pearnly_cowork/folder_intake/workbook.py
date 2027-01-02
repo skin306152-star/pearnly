@@ -28,8 +28,25 @@ def _filename(invoice_no, seller_tax, fallback):
     return contracts.workbook_name(invoice_no, seller_tax, fallback, "" if prefix == key else prefix)
 
 
+# 一份文件的状态要读的字段（同步一次查齐几百份，`statuses`）
+STATUS_FIELDS = ["name", "connection", "reader_device", "filename", "state", "last_code", "histories_json", "workbook_revision", "outcome_json"]
+
+
 def status(entry):
-    """给小助手的在途文件状态：到哪一步、失败原因，以及已经可以取表格的发票（带版本，变了重取）。"""
+    """一份在途文件的状态（形状见 :func:`statuses`）。"""
+    return statuses([entry])[entry.name]
+
+
+def statuses(entries):
+    """给小助手的在途文件状态：``{文件号: 到哪一步、失败原因，以及已经可以取表格的发票（带版本，变了重取）}``。票的单号一次查齐。"""
+    wanted = {name for entry in entries if entry.state == "done" and not contracts.is_table(entry.filename)
+              for name in json.loads(entry.histories_json or "[]")}
+    numbers = {row.name: row for row in frappe.get_all(HISTORY, filters={"name": ["in", sorted(wanted)]}, ignore_permissions=True,
+                                                       fields=["name", "invoice_no", "seller_tax"], limit_page_length=len(wanted))} if wanted else {}
+    return {entry.name: _status(entry, numbers) for entry in entries}
+
+
+def _status(entry, numbers):
     items = []
     histories = json.loads(entry.histories_json or "[]")
     if entry.state == "done" and contracts.is_table(entry.filename):
@@ -38,7 +55,7 @@ def status(entry):
                           "filename": contracts.pos_workbook_name(entry.filename)})
     elif entry.state == "done":
         for history in histories:
-            row = frappe.db.get_value(HISTORY, history, ["invoice_no", "seller_tax"], as_dict=True)
+            row = numbers.get(history)
             if row:
                 items.append({"history": history, "revision": int(entry.workbook_revision or 0),
                               "filename": _filename(row.invoice_no, row.seller_tax, entry.filename)})

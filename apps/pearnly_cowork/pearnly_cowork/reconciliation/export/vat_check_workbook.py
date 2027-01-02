@@ -214,8 +214,9 @@ def build_excel(
     period_year: Optional[int] = None,
     period_month: Optional[int] = None,
     lang: str = "th",
+    save: bool = True,
 ):
-    """v118.32.4.9.6 · 生成 4-sheet Excel · 返回 (xlsx bytes, task_summary)。"""
+    """v118.32.4.9.6 · 生成 4-sheet Excel · 返回 (xlsx bytes, task_summary)；``save=False`` 第一项是工作簿本身（结果页照它画）。"""
     if lang not in _I18N:
         lang = "th"
     L = _I18N[lang]
@@ -228,8 +229,6 @@ def build_excel(
     from pearnly_cowork.reconciliation.export import theme
 
     theme.apply(wb, "vat")  # Cowork 三种复核表统一外观（用户 2026-09-26）
-    bio = io.BytesIO()
-    wb.save(bio)
     task_summary = {
         "n_total": n_total,
         "n_ok": n_ok,
@@ -238,4 +237,8 @@ def build_excel(
         "diff_amount_total": round(diff_amount_total, 2),
         "rows": task_rows,
     }
+    if not save:
+        return wb, task_summary
+    bio = io.BytesIO()
+    wb.save(bio)
     return bio.getvalue(), task_summary

@@ -188,12 +188,12 @@ def _sync(context, body):
                       "run_request": int(rule.run_request or 0), "ready": owner_ready(rule)})
         if pending.get(rule.name) != before.get(rule.name):
             live.changed(rule.name)  # 待处理数变了：开着的定时任务页重拉
-    entries = {}
-    for name in contracts.watch(body.get("watch")):
-        if frappe.db.exists(FILE, name):
-            entry = read(FILE, name)
-            if _mine(entry, context, device):
-                entries[name] = workbook.status(entry)
+    # 在途的一次最多问 500 份：一次查齐，不逐份读（同步每分钟一次，原来 500 份要 1,800 多条查询）
+    watched = contracts.watch(body.get("watch"))
+    found_files = {row.name: row for row in frappe.get_all(FILE, filters={"name": ["in", watched]}, fields=workbook.STATUS_FIELDS,
+                                                           limit_page_length=len(watched), ignore_permissions=True)} if watched else {}
+    mine = [found_files[name] for name in dict.fromkeys(watched) if name in found_files and _mine(found_files[name], context, device)]
+    entries = workbook.statuses(mine) if mine else {}
     # 根目录上限（旧版 CC 桌面版不认这两个键，照旧封顶 20）与还被用着的根目录（ADR-020）
     reply = {"server_time": time.time(), "rules": rules, "entries": entries, "max_roots": contracts.MAX_ROOTS,
              **_in_use(context.connection, device), **identity}

@@ -38,8 +38,24 @@ def _windows(day):
     return spans
 
 
+def _count(day, net, step):
+    """一天的三本小账各记一笔（``step`` = 1 加、-1 减）：全部、存入方向、支出方向（净额 0 的算支出方向，与比方向的写法一致）。"""
+    for which in (0, 1 if net > 0 else 2):
+        day[which][0] += step
+        day[which][1] += step * round(net * 100)
+
+
 def _one_side(anchors, others, anchor_net, anchor_day, other_net, other_day, used):
     groups = []
+    # 另一边的行按天归好（带原来的先后）；每天还没用掉的笔数与净额（分）按「全部 / 存入方向 / 支出方向」记着：窗口凑不上的
+    # 只看合计就知道，不用把几天的行逐行翻一遍（一万行的账原来每一笔、每个窗口都要把另一边整边翻一遍）。
+    days, left = {}, {}
+    for index, row in enumerate(others):
+        day, net = other_day(row), other_net(row)
+        if day is None or id(row) in used:
+            continue
+        days.setdefault(day, []).append((index, row, net))
+        _count(left.setdefault(day, [[0, 0], [0, 0], [0, 0]]), net, 1)
     for anchor in sorted(anchors, key=anchor_day):
         day = anchor_day(anchor)
         if day is None or id(anchor) in used:
@@ -49,14 +65,16 @@ def _one_side(anchors, others, anchor_net, anchor_day, other_net, other_day, use
             continue
         hits = []
         for start, end in _windows(day):
-            inside = [row for row in others if id(row) not in used and other_day(row)
-                      and start <= other_day(row) <= end]
+            span = [start + timedelta(days=step) for step in range((end - start).days + 1)]
+            span = [each for each in span if each in days]
             # 两种成员：只取同方向的（批量入账、信用卡合计）；或窗口里全部（刷卡净额：手续费记在反方向）。
-            same = [row for row in inside if (other_net(row) > 0) == (target > 0)]
-            for members in (same, inside):
-                if len(members) < 2 or len(members) > MAX_ROWS:
+            for which in (1 if target > 0 else 2, 0):
+                count = sum(left[each][which][0] for each in span)
+                if count < 2 or count > MAX_ROWS:
                     continue
-                if abs(round(sum(other_net(row) for row in members), 2) - target) <= TOLERANCE:
+                if abs(round(sum(left[each][which][1] for each in span) / 100, 2) - target) <= TOLERANCE:
+                    members = [row for _index, row, net in sorted((item for each in span for item in days[each]), key=lambda item: item[0])
+                               if id(row) not in used and (which == 0 or (net > 0) == (target > 0))]
                     key = frozenset(id(row) for row in members)
                     if all(key != found[0] for found in hits):
                         hits.append((key, members, start, end))
@@ -64,6 +82,8 @@ def _one_side(anchors, others, anchor_net, anchor_day, other_net, other_day, use
             _key, members, start, end = hits[0]
             used.add(id(anchor))
             used.update(id(row) for row in members)
+            for row in members:
+                _count(left[other_day(row)], other_net(row), -1)
             groups.append({"anchor": anchor, "members": members, "start": start, "end": end})
     return groups
 

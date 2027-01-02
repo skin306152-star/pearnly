@@ -415,8 +415,8 @@ def _money(value):
 	return f"{abs(value):,.2f}"
 
 
-def bank_workbook_bytes(doc, results, summary, lang):
-	return bank_workbook(results, bank_matching.BankReconSummary(**summary), lang=lang,
+def bank_workbook_bytes(doc, results, summary, lang, save=True):
+	return bank_workbook(results, bank_matching.BankReconSummary(**summary), lang=lang, save=save,
 		parse_info=bank_recon_contracts.json_loads(doc.parse_info_json) or None,
 		bank_label=bank_recon_service.task_bank(doc), **bank_recon_service._stored_run_records(doc))
 
@@ -672,8 +672,8 @@ def income_preset_notes(doc, rows):
 	return [_("reconciliation.preset.excluded_applied").format("、".join(present))] if present else []
 
 
-def income_workbook_bytes(results, summary, lang):
-	return income_workbook.export_gl_vat_excel(results, summary, lang=lang)
+def income_workbook_bytes(results, summary, lang, save=True):
+	return income_workbook.export_gl_vat_excel(results, summary, lang=lang, save=save)
 
 
 def income_save(doc, inputs):

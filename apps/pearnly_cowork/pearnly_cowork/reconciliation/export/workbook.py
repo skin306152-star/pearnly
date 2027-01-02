@@ -25,6 +25,7 @@ from pearnly_cowork.reconciliation.export.styles import (
     COLOR_MATCHED,
     COLOR_ST_ONLY,
     border_range,
+    fill_row,
     fmt_date,
     hdr_style,
 )
@@ -86,6 +87,16 @@ def build_match_results_sheet(wb, recon_rows: List[BankReconRow], lang: str) -> 
     )
 
     _DASH = "—"
+    done, color = {}, None
+
+    def paint(cell, _column, val):
+        cell.fill = PatternFill("solid", fgColor=color)
+        if isinstance(val, float):
+            cell.number_format = "#,##0.00"
+            cell.alignment = Alignment(horizontal="right")
+        else:
+            cell.alignment = Alignment(vertical="center")
+        cell.font = Font(size=9)
 
     ri = 2
     # Matched block (tinted by match layer)
@@ -95,7 +106,7 @@ def build_match_results_sheet(wb, recon_rows: List[BankReconRow], lang: str) -> 
             if row.match_layer == 1
             else COLOR_L2 if row.match_layer == 2 else COLOR_L4 if row.match_layer in (4, 5) else COLOR_L3
         )
-        fill = PatternFill("solid", fgColor=layer_fill_color)
+        color = layer_fill_color
         vals = [
             t("status_matched", lang),
             layer_label(row.match_layer, lang) + (f" #{row.group_no}" if row.group_no else ""),
@@ -114,20 +125,12 @@ def build_match_results_sheet(wb, recon_rows: List[BankReconRow], lang: str) -> 
             row.source_stmt_file,
             row.source_gl_file,
         ]
-        for ci, val in enumerate(vals, 1):
-            cell = ws2.cell(ri, ci, val)
-            cell.fill = fill
-            if isinstance(val, float) and val != "":
-                cell.number_format = "#,##0.00"
-                cell.alignment = Alignment(horizontal="right")
-            else:
-                cell.alignment = Alignment(vertical="center")
-            cell.font = Font(size=9)
+        fill_row(ws2, ri, vals, done, lambda ci, val: (color, isinstance(val, float)), paint)
         ri += 1
 
     # GL-only block (purple tint)
     for row in gl_only_rows_for_export:
-        fill = PatternFill("solid", fgColor=COLOR_GL_ONLY if ri % 2 == 0 else "F3E8FF")
+        color = COLOR_GL_ONLY if ri % 2 == 0 else "F3E8FF"
         vals = [
             status_label(row.match_status, lang),
             _DASH,
@@ -146,20 +149,12 @@ def build_match_results_sheet(wb, recon_rows: List[BankReconRow], lang: str) -> 
             "",  # source stmt
             row.source_gl_file,
         ]
-        for ci, val in enumerate(vals, 1):
-            cell = ws2.cell(ri, ci, val)
-            cell.fill = fill
-            if isinstance(val, float) and val != "":
-                cell.number_format = "#,##0.00"
-                cell.alignment = Alignment(horizontal="right")
-            else:
-                cell.alignment = Alignment(vertical="center")
-            cell.font = Font(size=9)
+        fill_row(ws2, ri, vals, done, lambda ci, val: (color, isinstance(val, float)), paint)
         ri += 1
 
     # Stmt-only block (blue tint)
     for row in stmt_only_rows_for_export:
-        fill = PatternFill("solid", fgColor=COLOR_ST_ONLY if ri % 2 == 0 else "EBF5FB")
+        color = COLOR_ST_ONLY if ri % 2 == 0 else "EBF5FB"
         vals = [
             status_label(row.match_status, lang),
             _DASH,
@@ -178,15 +173,7 @@ def build_match_results_sheet(wb, recon_rows: List[BankReconRow], lang: str) -> 
             row.source_stmt_file,
             "",  # source gl
         ]
-        for ci, val in enumerate(vals, 1):
-            cell = ws2.cell(ri, ci, val)
-            cell.fill = fill
-            if isinstance(val, float) and val != "":
-                cell.number_format = "#,##0.00"
-                cell.alignment = Alignment(horizontal="right")
-            else:
-                cell.alignment = Alignment(vertical="center")
-            cell.font = Font(size=9)
+        fill_row(ws2, ri, vals, done, lambda ci, val: (color, isinstance(val, float)), paint)
         ri += 1
 
     border_range(ws2, 1, max(1, ri - 1), 1, len(match_cols))
@@ -238,6 +225,7 @@ def build_stmt_detail_sheet(wb, recon_rows: List[BankReconRow], lang: str) -> No
     ]
     # Sort by stmt_date
     stmt_side_rows.sort(key=lambda x: (x.stmt_date or date.min, x.stmt_desc))
+    done = {}
 
     for ri, row in enumerate(stmt_side_rows, 2):
         conf = (row.stmt_confidence or "high").lower()
@@ -264,8 +252,7 @@ def build_stmt_detail_sheet(wb, recon_rows: List[BankReconRow], lang: str) -> No
             bal_str,
             row.source_stmt_file,
         ]
-        for ci, val in enumerate(vals, 1):
-            cell = ws5.cell(ri, ci, val)
+        def paint(cell, ci, val):
             cell.font = Font(size=9)
             if isinstance(val, float) and val:
                 cell.number_format = "#,##0.00"
@@ -277,6 +264,9 @@ def build_stmt_detail_sheet(wb, recon_rows: List[BankReconRow], lang: str) -> No
             if ci == 7 and bal_fill:
                 cell.fill = PatternFill("solid", fgColor=bal_fill)
                 cell.alignment = Alignment(horizontal="center")
+
+        fill_row(ws5, ri, vals, done,
+                 lambda ci, val: (ci in (6, 7) and (ci, conf, bal_fill), isinstance(val, float) and bool(val)), paint)
         # Tint the whole row red if balance check failed
         if row.stmt_balance_ok is False:
             for ci in range(1, len(vals) + 1):
@@ -328,9 +318,19 @@ def build_gl_detail_sheet(
     # 用借贷+期初按当前顺序现算运行余额兜底 · 让旧任务重导出也有余额 · 不必重跑对账。
     _has_bal = any(r.gl_balance for r in gl_data_rows)
     _run_bal = gl_opening
+    done, ri = {}, 0
+
+    def paint(cell, _column, val):
+        cell.font = Font(size=9)
+        if isinstance(val, float) and val:
+            cell.number_format = "#,##0.00"
+            cell.alignment = Alignment(horizontal="right")
+        else:
+            cell.alignment = Alignment(vertical="center")
+        if ri % 2 == 0:
+            cell.fill = PatternFill("solid", fgColor="F8F9FA")
 
     for ri, row in enumerate(gl_data_rows, 2):
-        alt_fill = "F8F9FA" if ri % 2 == 0 else None
         if _has_bal:
             bal_val = row.gl_balance if row.gl_balance else ""
         else:
@@ -346,16 +346,7 @@ def build_gl_detail_sheet(
             bal_val,
             row.source_gl_file,
         ]
-        for ci, val in enumerate(vals, 1):
-            cell = ws_gl.cell(ri, ci, val)
-            cell.font = Font(size=9)
-            if isinstance(val, float) and val:
-                cell.number_format = "#,##0.00"
-                cell.alignment = Alignment(horizontal="right")
-            else:
-                cell.alignment = Alignment(vertical="center")
-            if alt_fill:
-                cell.fill = PatternFill("solid", fgColor=alt_fill)
+        fill_row(ws_gl, ri, vals, done, lambda ci, val: (ri % 2, isinstance(val, float) and bool(val)), paint)
 
     border_range(ws_gl, 1, max(1, len(gl_data_rows) + 1), 1, len(gld_cols))
     ws_gl.freeze_panes = "A2"
@@ -371,8 +362,11 @@ def workbook(
     anchor_ocr: Optional[Dict[str, float]] = None,
     warnings: Optional[List[str]] = None,
     bank_label: Optional[str] = None,
-) -> bytes:
+    save: bool = True,
+):
     """Generate Excel report with File Info + 4 data sheets, all headers i18n.
+
+    回 xlsx 的字节；``save=False`` 回工作簿本身（结果页照它画，不用存成文件再读回来）。
 
     P0.2 BUG-B-T2 v118.35.0.38 · anchor_overrides + anchor_ocr 来自 summary_json
     · anchor_overrides 非空时 · sheet 1 顶部加警示行 + 末尾加 "手动录入痕迹" section
@@ -394,6 +388,8 @@ def workbook(
     from pearnly_cowork.reconciliation.export import theme
 
     theme.apply(wb, "bank")  # Cowork 三种复核表统一外观（用户 2026-09-26）
+    if not save:
+        return wb
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()

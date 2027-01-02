@@ -45,10 +45,10 @@ def _inputs(value):
 		"report_notes": [str(note) for note in value.get("report_notes") or []][:10]}
 
 
-def compute(inputs, lang):
-	"""同一个 build_excel：返回 (工作簿字节, 汇总)。汇总里的 rows 是逐张对照的结果。"""
+def compute(inputs, lang, save=True):
+	"""同一个 build_excel：返回 (工作簿字节, 汇总)；``save=False`` 是工作簿本身。汇总里的 rows 是逐张对照的结果。"""
 	return build_excel(inputs["invoices"], inputs["report_rows"], inputs["seller_name"], inputs["seller_tax_id"],
-		inputs["period_year"], inputs["period_month"], _lang(lang))
+		inputs["period_year"], inputs["period_month"], _lang(lang), save=save)
 
 
 def _counts(summary):

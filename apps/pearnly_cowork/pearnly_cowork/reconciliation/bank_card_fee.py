@@ -8,9 +8,11 @@
 
 纯逻辑：只读对账结果行，不打数据库、不调模型。
 """
+from bisect import bisect_left, bisect_right
 from dataclasses import replace
+from datetime import timedelta
 from decimal import Decimal, InvalidOperation
-from itertools import combinations
+from itertools import combinations, islice
 from typing import List, Optional, Tuple
 
 CARD_FEE_LAYER = 5
@@ -45,16 +47,31 @@ def _gl_only(results):
     return [row for row in results if row.match_status == "gl_debit_only" and row.gl_date and row.gl_debit > 0]
 
 
-def _hits(stmt, slips, rate_percent, used):
-    """这笔到账在窗口内所有凑得上的（刷卡组合, 含不含增值税）：只合同一刷卡日的一到三笔。"""
-    by_day = {}
+def _by_day(slips) -> dict:
+    """刷卡行按天归好：``{日期: (原来先后的行, 按金额从小到大的行, 那些金额)}``。"""
+    days = {}
     for slip in slips:
-        if id(slip) not in used and 0 <= (stmt.stmt_date - slip.gl_date).days <= WINDOW_DAYS:
-            by_day.setdefault(slip.gl_date, []).append(slip)
+        days.setdefault(slip.gl_date, []).append(slip)
+    for day, rows in days.items():
+        ranked = sorted(rows, key=lambda slip: slip.gl_debit)
+        days[day] = (rows, ranked, [slip.gl_debit for slip in ranked])
+    return days
+
+
+def _hits(stmt, days, rate_percent, used):
+    """这笔到账在窗口内凑得上的（刷卡组合, 含不含增值税）：只合同一刷卡日的一到三笔。凑出两种就停（不唯一，调用方不收）。"""
     found = []
-    for day_slips in by_day.values():
+    # 单笔配时毛额只可能在这个范围里（扣的手续费不少于 0、不多于含增值税的费率），范围外的不用逐笔算
+    lowest = stmt.stmt_deposit - 1
+    highest = (stmt.stmt_deposit + 1) / (1 - rate_percent / 100 * VAT)
+    for back in range(WINDOW_DAYS + 1):
+        rows, ranked, amounts = days.get(stmt.stmt_date - timedelta(days=back), ((), (), ()))
+        day_slips = list(islice((slip for slip in rows if id(slip) not in used), BUSY_DAY + 1))  # 多过一笔就知道是忙的一天
+        singles = len(day_slips) > BUSY_DAY
+        if singles:
+            day_slips = [slip for slip in ranked[bisect_left(amounts, lowest):bisect_right(amounts, highest)] if id(slip) not in used]
         for count in range(1, min(MAX_SLIPS, len(day_slips)) + 1):
-            if count > 1 and len(day_slips) > BUSY_DAY:
+            if count > 1 and singles:
                 break
             for combo in combinations(day_slips, count):
                 gross = round(sum(slip.gl_debit for slip in combo), 2)
@@ -63,15 +80,20 @@ def _hits(stmt, slips, rate_percent, used):
                     if abs(round(gross - charged, 2) - stmt.stmt_deposit) <= SLIP_TOLERANCE * count:
                         found.append((combo, vat))
                         break
+                if len(found) > 1:
+                    return found
     return found
 
 
 def pairings(results, rate_percent) -> List[tuple]:
     """按费率配上的（到账行, 刷卡行们, 含不含增值税）：每笔到账只收唯一的凑法，每笔刷卡只进一组。"""
-    stmts, slips = _stmt_only(results), _gl_only(results)
+    return _paired(sorted(_stmt_only(results), key=lambda row: row.stmt_date), _by_day(_gl_only(results)), rate_percent)
+
+
+def _paired(stmts, days, rate_percent) -> List[tuple]:
     used, out = set(), []
-    for stmt in sorted(stmts, key=lambda row: row.stmt_date):
-        hits = _hits(stmt, slips, rate_percent, used)
+    for stmt in stmts:
+        hits = _hits(stmt, days, rate_percent, used)
         if len(hits) != 1:
             continue
         combo, vat = hits[0]
@@ -82,11 +104,12 @@ def pairings(results, rate_percent) -> List[tuple]:
 
 def suggest(results) -> Optional[Tuple[float, int, list]]:
     """按数据推一个费率：0.50%–3.50% 逐档试，能配上最多笔到账的那一档（至少 2 笔）。回 ``(费率, 笔数, 配对)``。"""
-    if not _stmt_only(results) or not _gl_only(results):
+    stmts, days = sorted(_stmt_only(results), key=lambda row: row.stmt_date), _by_day(_gl_only(results))
+    if not stmts or not days:
         return None
     best = None
     for rate in SCAN_RATES:
-        found = pairings(results, rate)
+        found = _paired(stmts, days, rate)
         if len(found) >= 2 and (best is None or len(found) > best[1]):
             best = (rate, len(found), found)
     return best

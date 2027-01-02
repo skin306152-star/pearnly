@@ -13,7 +13,6 @@
 总账金额；销项税：发票明细、VAT 报告明细），每格带着它对应的输入位置。改了就用建任务时同一套比对重算，
 重新出表。保存整份替换结果，并用任务的修改时间防止两个人同时改。
 """
-import io
 import re
 from datetime import date, datetime
 
@@ -302,10 +301,8 @@ def _sheet(sheet, index, edits, inputs, styles, style_ids):
             "freeze": [frozen_rows, frozen_columns]}
 
 
-def _render(kind, content, inputs):
-    from openpyxl import load_workbook
-
-    book = load_workbook(io.BytesIO(content))
+def _render(kind, book, inputs):
+    """``book`` 就是导出写文件前的那本工作簿：页面与下载的 Excel 同一本，不必存成文件再读回来（一万行要十几秒）。"""
     edits = EDITS[kind](book, inputs)
     styles, style_ids = [], {}
     sheets = [_sheet(sheet, index, edits, inputs, styles, style_ids)
@@ -448,14 +445,14 @@ def _for_page(view, lang):
 
 def _view(kind, doc, inputs, lang):
     if kind == "vat":
-        content, _summary = vat_check_service.compute(vat_check_service._inputs(inputs), lang)
+        book, _summary = vat_check_service.compute(vat_check_service._inputs(inputs), lang, save=False)
     elif kind == "bank":
         _rows, _header, results, summary = revision.bank_compute(doc, inputs)
-        content = revision.bank_workbook_bytes(doc, results, summary, lang)
+        book = revision.bank_workbook_bytes(doc, results, summary, lang, save=False)
     else:
         _rows, results, summary = revision.income_compute(doc, inputs)
-        content = revision.income_workbook_bytes(results, summary, lang)
-    return {**_for_page(_render(kind, content, inputs), lang), "inputs": inputs}
+        book = revision.income_workbook_bytes(results, summary, lang, save=False)
+    return {**_for_page(_render(kind, book, inputs), lang), "inputs": inputs}
 
 
 def _parse(kind, inputs):

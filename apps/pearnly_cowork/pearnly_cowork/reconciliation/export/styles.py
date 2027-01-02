@@ -33,6 +33,19 @@ def hdr_style(ws, row, col, text, color=COLOR_HEADER, bold=True, size=10):
     return cell
 
 
+def fill_row(ws, row, values, done, key, paint):
+    """写一行，每格的样式由 ``paint(cell, 列, 值)`` 定。``key(列, 值)`` 相同的格子样式一定相同：同一种只算一次，其余直接用算好的
+    样式下标（``done``，整本工作簿共用一份；逐格新建字体、底色、对齐，一万行要十几秒）。"""
+    for column, value in enumerate(values, 1):
+        cell = ws.cell(row, column, value)
+        same = key(column, value)
+        if same in done:
+            cell._style = copy(done[same])
+            continue
+        paint(cell, column, value)
+        done[same] = copy(cell._style)
+
+
 def border_range(ws, min_row, max_row, min_col, max_col):
     thin = Side(style="thin", color="CCCCCC")
     border = Border(left=thin, right=thin, top=thin, bottom=thin)

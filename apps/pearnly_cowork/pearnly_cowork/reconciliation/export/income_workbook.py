@@ -172,8 +172,9 @@ def export_gl_vat_excel(
 	detail: List[ReconRow],
 	summary: GlVatSummary,
 	lang: str = "th",
-) -> bytes:
-	"""生成 2 Sheet Excel（Cowork 统一复核表，用户 2026-09-26 去掉 KPI 与使用说明）:
+	save: bool = True,
+):
+	"""生成 2 Sheet Excel（Cowork 统一复核表，用户 2026-09-26 去掉 KPI 与使用说明），回字节；``save=False`` 回工作簿本身:
 	Sheet1 = 状态列明细
 	Sheet2 = 对账汇总
 	"""
@@ -393,6 +394,8 @@ def export_gl_vat_excel(
 	from pearnly_cowork.reconciliation.export import theme
 
 	theme.apply(wb, "income")  # Cowork 三种复核表统一外观（用户 2026-09-26）
+	if not save:
+		return wb
 	buf = io.BytesIO()
 	wb.save(buf)
 	return buf.getvalue()

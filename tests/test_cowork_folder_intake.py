@@ -1545,6 +1545,40 @@ class LiveAndNotify(unittest.TestCase):
                          datetime(2026, 10, 14, 22, 0, tzinfo=contracts.BANGKOK).timestamp())
 
 
+class WatchedStates(unittest.TestCase):
+    """在途文件的状态一次查齐：几百份只查一次单号，单份的写法与它同一条路。"""
+
+    def _workbook(self, asked):
+        rows = [Row(name=f"H{n}", invoice_no=f"INV-{n}", seller_tax="0105561000013") for n in range(3)]
+
+        def get_all(doctype, filters=None, **kwargs):
+            asked.append((doctype, filters["name"][1]))
+            return [row for row in rows if row["name"] in filters["name"][1]]
+
+        frappe = types.SimpleNamespace(get_all=get_all, _=lambda key: key)
+        stub = types.SimpleNamespace
+        modules = {"frappe": frappe, "pearnly_cowork": types.ModuleType("pearnly_cowork"),
+                   "pearnly_cowork.folder_intake": stub(contracts=contracts), "pearnly_cowork.history": stub(storage=stub()),
+                   "pearnly_cowork.push": stub(export_facts=stub()),
+                   "pearnly_cowork.roundtrip.export": stub(ExportError=ValueError, build_review_workbook=None),
+                   "pearnly_cowork.roundtrip.service": stub(merge_pages=None)}
+        with mock.patch.dict(sys.modules, modules):
+            return _load("folder_workbook_under_test", APP / "folder_intake/workbook.py")
+
+    def test_many_files_ask_for_their_numbers_once(self):
+        asked = []
+        workbook = self._workbook(asked)
+        entries = [Row(name=f"F{n}", state="done", filename=f"{n}.pdf", histories_json=json.dumps([f"H{n % 4}"]), last_code="",
+                       workbook_revision=2, outcome_json="{}") for n in range(200)]
+        entries.append(Row(name="FX", state="failed", filename="x.pdf", histories_json=None, last_code="bad", workbook_revision=0, outcome_json=None))
+        found = workbook.statuses(entries)
+        self.assertEqual(asked, [("Cowork OCR History", ["H0", "H1", "H2", "H3"])])
+        self.assertEqual(found["F1"]["items"][0]["history"], "H1")
+        self.assertEqual(found["F3"]["items"], [])  # 票删了：不列
+        self.assertEqual((found["FX"]["state"], found["FX"]["code"], found["FX"]["settled"]), ("failed", "bad", True))
+        self.assertEqual(found["F2"], workbook.status(entries[2]))
+
+
 class MachineSync(unittest.TestCase):
     """同步：下发 existing、进货任务在前、收待处理数、新版提示与提醒；运行记录归属简报（`_record_run`）。"""
     NOW = 1_760_000_000.0  # 2025-10-09 15:53 曼谷
