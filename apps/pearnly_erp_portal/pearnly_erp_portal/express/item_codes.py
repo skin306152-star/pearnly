@@ -35,7 +35,7 @@ def own(name, product) -> dict:
 
 def strip(items) -> None:
     for item in items:
-        for key in (*book_codes.KEYS, book_codes.FACTOR, *KEYS):
+        for key in (*book_codes.KEYS, book_codes.FACTOR, book_codes.FACE, *KEYS):
             item.pop(key, None)
 
 
