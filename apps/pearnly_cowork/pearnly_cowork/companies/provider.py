@@ -135,7 +135,7 @@ def ledgers(ref, period, work_scope, user, mode="") -> dict:
         # 先看它次年段的最后一个月（今年的账套还没建、记在去年那本次年段里的，选过哪本记在今年名下），再看本年段的（同 ERP）
         for own in dict.fromkeys(str((chosen or {}).get(name) or "")[:7] for name in ("next_end", "period_end")):
             if own and identity.covering(sets, own):   # 那个月真有账套覆盖才去问；期间没报全的哪个月都不算覆盖，不来回问
-                used = ledgers(ref, own, work_scope, user, mode)["default"]
+                used = ledgers(ref, own, work_scope, user, mode)["default"]   # loop-query: 一家公司一本账套的两个月末，查到就停，至多一次
                 chosen = next((item for item in usable if item["identity"] == used), None)
                 break
         else:

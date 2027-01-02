@@ -191,8 +191,8 @@ def ledgers(ref, period, work_scope, user, mode="") -> dict | None:
             # （D-315，同 Cowork `companies.provider.ledgers`）
             # 先看它次年段的最后一个月（今年的账套还没建、记在去年那本次年段里的，选过哪本记在今年名下），再看本年段的
             for own in dict.fromkeys(str((chosen or {}).get(name) or "")[:7] for name in ("next_end", "period_end")):
-                if own and _covering(ref, own, mode)[2]:   # 那个月真有账套覆盖才去问；期间没报全的哪个月都不算覆盖，不来回问
-                    used = ledgers(ref, own, work_scope, user, mode)["default"]
+                if own and _covering(ref, own, mode)[2]:   # loop-query: 一家公司一本账套的两个月末，至多两次。那个月真有账套覆盖才去问；期间没报全的哪个月都不算覆盖，不来回问
+                    used = ledgers(ref, own, work_scope, user, mode)["default"]   # loop-query: 同上，查到就停
                     chosen = next((item for item in real if item["key"] == used), None)
                     break
             else:
