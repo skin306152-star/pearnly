@@ -104,13 +104,14 @@ remembered = frappe.get_all(choices.CHOICE, filters={{"company": row.name, "kind
 picked = target.pick(row, nowdate())
 print(json.dumps({{"state": row.express_sync_state, "note": row.express_sync_note, "remembered": remembered,
                    "asked": target.masters_choice(row, nowdate()), "pick": (picked["book"] or {{}}).get("key"),
-                   "reason": picked["reason"]}}, default=str))
+                   "reason": picked["reason"], "today": nowdate()}}, default=str))
 """)
     year = f"same-{params['tag']}-year"
+    # 默认那两份的期间从 2026 年跨到今年年底：跨几年的按今天所在那一年记，不是期间起始日（D-332）
     return [
         {"case": "记进写单同一份按公司 × 会计年度的记忆", "saved": got["remembered"],
          "ok": [(r["subject"], r["value"]) for r in got["remembered"]]
-         == [("year:" + (params.get("period") or ["2026-01-01"])[0], year)]},
+         == [("year:" + (params["period"][0] if params.get("period") else f"{got['today'][:4]}-01-01"), year)]},
         {"case": "排回同步，不再停在「选择账套」", "saved": got,
          "ok": got["asked"] is None and got["note"] != "express.account_set_several"
          and got["state"] in ("queued", "reading", "offline", "outdated")},
