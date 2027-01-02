@@ -14,6 +14,22 @@
   },
   "records": [
     {
+      "eval": "slip-buyer",
+      "fingerprint": "f741907e0618ce30",
+      "status": "passed",
+      "evidence": "2027-01-02 用测试密钥直连真读 3 遍，18 份 32 张，每遍漏读买方、票种错、漏票都是 0，花费 0.1181 美元；真读的代码是集成头 310f41198（第三批）。与上一次相比只有 claude_ocr/server.py 变了（按调用令牌分密钥），模型、提示词、读法没动；评测不经识别服务，所以没走到这个文件。记录 docs/work/2027-01-02-ocr-slip-eval.md"
+    },
+    {
+      "eval": "load",
+      "fingerprint": "f741907e0618ce30",
+      "status": "waived",
+      "by": "用户",
+      "date": "2027-01-02",
+      "quote": "免，不用跑",
+      "scope": "只限 2027-01-02 夜这次发版：claude_ocr/server.py 只加按调用方分密钥，模型、提示词、读法没动",
+      "todo": "没测：上线首日留意识别排队与超时"
+    },
+    {
       "eval": "load",
       "fingerprint": "8652547078e3d73b",
       "status": "waived",
