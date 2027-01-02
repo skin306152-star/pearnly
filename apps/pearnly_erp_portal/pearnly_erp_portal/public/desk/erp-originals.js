@@ -264,6 +264,8 @@
 				if (!file?.name) return;
 				this.photo_name = file.file_name;
 				done(file);
+				// 没记 `file_uploader` 时框架按「来回翻」显示这颗（`toggle(undefined)`），会冒出一颗点了没反应的
+				this.$value.find('[data-action="reload_attachment"]').hide();
 			}, () => shrink_item_photos(uploader), true);
 		};
 	}

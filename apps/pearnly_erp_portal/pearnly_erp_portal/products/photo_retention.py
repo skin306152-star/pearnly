@@ -1,7 +1,7 @@
 """库存卡与物料图片只留最近几张，更早的真删（用户 2027-01-01：覆盖式，新的盖旧的）。
 
-- 库存卡：每件物料留最近 :data:`CARDS` 张，按单据提交时间、同一张单按行号从新到旧数；作废的单也算，草稿不算。张数以**单据行**为准：
-  物料名下只有当前那一条登记（与单据行共用同一份原件），换下来的不另存。
+- 库存卡：每件物料留最近 :data:`CARDS` 张，单据行上附的（按提交时间、同一张单按行号）与物料页直接传的（按换上的时刻）合在一起从新到旧数；
+  作废的单也算，草稿不算。给物料当前用的只有一条复制登记（与来源共用同一份原件），换下来的复制不另存。
 - 物料图片：当前 1 张加换下来的 :data:`IMAGES` 张。
 - 真删走 `registered.discard`：先删存放处的原图与小图、再删登记；别的登记还指着同一份时只删这条登记。
 - 单据行上的编号留着：查不到文件就是清理过的，页面写「已清理」（`inventory.documents`）。
@@ -15,6 +15,7 @@ from pearnly_core.transaction.queue import enqueue_latest
 
 PRODUCT = "ERP Product"
 IMAGE, CARD = "image_url", "stock_card"
+DIRECT = "stock_card_item"  # 物料页直接传的库存卡（`stock_card.DIRECT`）
 ENTRY, LINE = "ERP Stock Entry", "ERP Stock Entry Line"
 CARDS = 3
 IMAGES = 1  # 当前那张之外再留几张
@@ -61,21 +62,26 @@ def _unused(names) -> list:
 
 
 def _cards(product) -> list:
-    """已提交过的单据行上附的库存卡（还有文件的），新的在前。"""
-    return frappe.db.sql(f"""SELECT f.name FROM `tab{LINE}` l JOIN `tab{ENTRY}` e ON e.name = l.parent
+    """这件物料的库存卡来源（已提交过的单据行上附的、物料页直接传的；还有文件的），新的在前。"""
+    lines = frappe.db.sql(f"""SELECT f.name, e.submitted_at FROM `tab{LINE}` l JOIN `tab{ENTRY}` e ON e.name = l.parent
         JOIN `tabFile` f ON f.name = l.{CARD} AND f.attached_to_doctype = %s AND f.attached_to_name = e.name
         WHERE l.product = %s AND l.parenttype = %s AND e.submitted_at IS NOT NULL
-        ORDER BY e.submitted_at DESC, e.creation DESC, l.idx DESC""", (ENTRY, product, ENTRY), pluck=True)
+        ORDER BY e.submitted_at DESC, e.creation DESC, l.idx DESC""", (ENTRY, product, ENTRY))
+    direct = frappe.get_all("File", filters={"attached_to_doctype": PRODUCT, "attached_to_name": product, "attached_to_field": DIRECT},
+                            fields=["name", "modified"], order_by="modified desc, creation desc", limit_page_length=1000, as_list=True)
+    return [name for name, _at in sorted([*direct, *lines], key=lambda row: row[1], reverse=True)]  # 稳定排序：同一时刻照各自的先后
 
 
 def over_limit() -> dict:
     """超出张数的物料 ``{物料: {"cards": 多几张, "images": 多几张}}``。从文件出发数（留下的有上限），不扫全部单据行。"""
     found = {}
-    for product, count in frappe.db.sql(f"""SELECT l.product, COUNT(*) FROM `tabFile` f
+    for product, count in frappe.db.sql(f"""SELECT product, COUNT(*) FROM (SELECT l.product FROM `tabFile` f
             JOIN `tab{ENTRY}` e ON e.name = f.attached_to_name AND e.submitted_at IS NOT NULL
             JOIN `tab{LINE}` l ON l.parent = e.name AND l.parenttype = %s AND l.{CARD} = f.name
             WHERE f.attached_to_doctype = %s AND f.attached_to_field = %s
-            GROUP BY l.product HAVING COUNT(*) > {CARDS}""", (ENTRY, ENTRY, CARD)):
+            UNION ALL SELECT p.name FROM `tabFile` d JOIN `tab{PRODUCT}` p ON p.name = d.attached_to_name
+            WHERE d.attached_to_doctype = %s AND d.attached_to_field = %s) cards
+            GROUP BY product HAVING COUNT(*) > {CARDS}""", (ENTRY, ENTRY, CARD, PRODUCT, DIRECT)):
         found.setdefault(product, {"cards": 0, "images": 0})["cards"] = count - CARDS
     for field, key, keep in ((CARD, "cards", 0), (IMAGE, "images", IMAGES)):
         statement = f"""SELECT p.name, COUNT(*) FROM `tabFile` f JOIN `tab{PRODUCT}` p ON p.name = f.attached_to_name

@@ -415,7 +415,7 @@ print(json.dumps(out))
         {"case": "更新失败单据照常提交、要求重试，再跑换上，记的还是提交单据的人", "seen": first,
          "ok": str(ok("failure")).startswith("RetryBackgroundJobError") and ok("failure_keeps_entry") and ok("retry") == [True, USER, True]
          and ok("queued_with_user") == [["pearnly_erp_portal.products.stock_card.update_from_entry", True, USER, True]]},
-        {"case": "整单附件、物料接口都改不了库存卡，物料图片不跟着变；单据的图不挪走", "seen": first, "ok": ok("only_from_lines") and ok("entry_keeps_its_file")},
+        {"case": "整单附件不更新库存卡，拿它的地址到物料接口也不算换，物料图片不跟着变；单据的图不挪走", "seen": first, "ok": ok("only_from_lines") and ok("entry_keeps_its_file")},
         {"case": "每件只留最近 3 张，物料名下只有当前一条；更早的单写已清理，留着的照常能看", "seen": first,
          "ok": ok("settled") and ok("newest_three") == [False, False, False, True, True, True] and ok("one_on_item")
          and ok("old_entry") == [[True, False, True], [False, False, False], [True, False, True], [True, True, False]]},

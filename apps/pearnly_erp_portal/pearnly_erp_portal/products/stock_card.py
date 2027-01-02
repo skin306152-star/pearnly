@@ -1,6 +1,7 @@
-"""物料的「库存卡」：货架上那张库存卡的照片，由库存单明细行上附的那一张同步来（岳父、用户 2027-01-01）。
+"""物料的「库存卡」：货架上那张库存卡的照片。来源有五个（用户 2027-01-02）：四种库存单明细行上附的，和物料页上直接传的；最新的一张是当前。
 
-- 每件物料一张（``ERP Product.stock_card``），物料弹窗与库存页只展示、不能在那里改；与物料图片（``image_url``，`products.photos`）互不读写。
+- 每件物料一张（``ERP Product.stock_card``），物料弹窗能换、库存页只展示；与物料图片（``image_url``，`products.photos`）互不读写。
+- 物料页传的那张留一条来源登记（:data:`DIRECT`，``modified`` = 成为当前的时刻），与单据行上的那张同一个地位：先后、留几张都合在一起算。
 - 单据提交成功后由后台任务逐行更新（:func:`update_from_entry`）：哪一行附了就换哪一行的物料，没附的行不动。提交单据的人不用有商品资料权限，
   改动记录里写明是谁、哪张单。更新失败不影响单据，框架自动重试。
 - 先后按单据**提交**时间：更晚提交的单给这件附过的不盖（作废的也算，作废不退回），所以重跑、旧任务晚到都不乱。
@@ -14,6 +15,7 @@ FIELD = "stock_card"
 ENTRY = "ERP Stock Entry"
 LINE = "ERP Stock Entry Line"
 LINE_FIELD = "stock_card"
+DIRECT = "stock_card_item"  # 物料页直接传的那张（来源登记）；``stock_card`` 那条是给物料当前用的复制登记
 
 
 def queue_entry(doc) -> None:
@@ -62,20 +64,64 @@ def _update(product, photo, entry):
     if not source or _newer_entry(product, entry):
         return
     doc = frappe.get_doc(DOCTYPE, product)
-    mine = {"attached_to_doctype": DOCTYPE, "attached_to_name": product, "attached_to_field": FIELD}
-    if doc.stock_card and frappe.db.get_value("File", {**mine, "file_url": doc.stock_card}, "content_hash") == source.content_hash:
+    url = _current(product, doc.stock_card, source)
+    if not url:
         return
-    from pearnly_core.originals import registered
-
-    doc.stock_card = registered.copy(source.name, **mine).file_url
+    doc.stock_card = url
     # 只改这一格：别的栏位的旧毛病（失效的链接、后来才必填的格）不该挡住
     doc.flags.ignore_links = doc.flags.ignore_mandatory = True
     doc.flags.updater_reference = {"doctype": ENTRY, "docname": entry.name, "label": entry.doc_no or entry.name}
     doc.save(ignore_permissions=True)
 
 
+def _current(product, url, source):
+    """``source`` 复制一条给物料当前用，回地址；与现在那张内容一样就不换，回 ``None``。"""
+    mine = {"attached_to_doctype": DOCTYPE, "attached_to_name": product, "attached_to_field": FIELD}
+    if url and frappe.db.get_value("File", {**mine, "file_url": url}, "content_hash") == source.content_hash:
+        return None
+    from pearnly_core.originals import registered
+
+    return registered.copy(source.name, **mine).file_url
+
+
+def replace(product, url, current=None):
+    """物料页上传的一张成为当前库存卡，回新地址；不用换时回 ``None``。调用方已核过能改物料，并锁着这件物料。
+
+    只收本人刚上传、还没挂到别处的图片。别的地址一律不算换：打开弹窗以后别人换过、页面把旧的那张原样带回来（拍照时页面被回收、
+    填回草稿也会），不能因此存不了别的栏位；别人的文件也就拿不进来。"""
+    url = str(url or "").strip()
+    if not url or url == current:
+        return None
+    rows = frappe.get_all("File", filters={"file_url": url},  # bounded: 同一份图的几条登记
+                          fields=["name", "owner", "is_private", "attached_to_name"], order_by="creation desc", limit_page_length=0)
+    name = next((row.name for row in rows if row.is_private and not row.attached_to_name and row.owner == frappe.session.user), None)
+    if not name:
+        return None
+    from pearnly_core.desk import heic
+
+    shown = heic.as_photo(name)
+    if not shown:
+        heic.unreadable()
+    # overwrite-ok: 本人刚传、没挂过的那条；物料行已锁
+    frappe.db.set_value("File", shown, {"attached_to_doctype": DOCTYPE, "attached_to_name": product, "attached_to_field": DIRECT})
+    from pearnly_erp_portal.products import photo_retention
+
+    photo_retention.queue(product)
+    return _current(product, current, frappe.db.get_value("File", shown, ["name", "content_hash"], as_dict=True))
+
+
+def start(product, url) -> None:
+    """新建物料时一起传的库存卡（同一个事务里刚建好的物料）。"""
+    card = replace(product, url)
+    if card:
+        frappe.db.set_value(DOCTYPE, product, FIELD, card, update_modified=False)
+
+
 def _newer_entry(product, entry) -> bool:
-    """这件物料在更晚提交的库存单上又附过库存卡（作废的也算：作废不退回）。"""
+    """这件物料有更晚的库存卡：在更晚提交的库存单上附过（作废的也算：作废不退回），或那之后在物料页换过。"""
+    if frappe.db.exists("File", {"attached_to_doctype": DOCTYPE, "attached_to_name": product, "attached_to_field": DIRECT,
+                                 "modified": [">", entry.submitted_at]}):
+        return True
     return bool(frappe.db.sql(
         f"""select 1 from `tab{ENTRY}` e join `tab{LINE}` l on l.parent = e.name and l.parenttype = %s
         where e.submitted_at > %s and l.product = %s and ifnull(l.{LINE_FIELD}, '') != '' limit 1""",
@@ -96,4 +142,4 @@ def on_rows(rows) -> list:
     return photos.with_thumbs(rows, key="product")
 
 
-__all__ = ["FIELD", "on_rows", "queue_entry", "update_from_entry"]
+__all__ = ["DIRECT", "FIELD", "on_rows", "queue_entry", "replace", "start", "update_from_entry"]

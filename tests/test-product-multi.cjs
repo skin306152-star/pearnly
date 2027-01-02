@@ -27,7 +27,7 @@ function element() {
 // 商品上的默认仓 09-24 删（6a76beada），分类由数字改成主档并加特性（11-01，5ca6ef9d7），内部编码 10-26 加（13658fc68）。
 const DIALOG_FIELDS = ['product_name', 'code', 'internal_code', 'code_value', 'unit', 'base_unit', 'category',
   'attribute', 'unit_price', 'default_cost', 'min_stock',
-  'vat_applicable', 'image_url'];
+  'vat_applicable', 'image_url', 'stock_card'];
 
 function boot({ create = async () => ({ name: 'P-1' }), unit_kind = '', turn_on = async () => null, can_edit = true,
   opens = false, linked = false, warehouse = '' } = {}) {
