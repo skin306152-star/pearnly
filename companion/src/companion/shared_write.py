@@ -61,6 +61,7 @@ APPLY_TIMEOUT_SECONDS = 60
 # 等锁一份额度 30 秒 + 断网时单个动作约 19 秒 + 余量。这时仍不结束 runner（同上），只是 CC 不再等：按「结果待定、没撤干净」报（不重试、
 # 转人工），临时目录与撤销日志留着，等它自己结束了再按它留下的输出或撤销日志收尾
 RUNNER_STALL_SECONDS = 90
+RUNNER_SCREEN_SECONDS = 150   # 在托盘界面线程里等的（:func:`before_update`）最多这么久：再等界面就一直没反应；没完的下次再看
 RUNNER_LOOK_SECONDS = 5    # 过了时限后隔多久看一次有没有进展
 WRITER_AFTER_SECONDS = 300  # 写久了的那张写完之后，读回与收尾最多再给看门狗留这么久
 RUNNER_SAY_SECONDS = 60    # 隔多久往日志写一句还在写
@@ -468,6 +469,7 @@ LEFTOVER_PREFIX = "pearnly-apply-"
 WRITE_DIR_NAME = "apply"
 WRITE_ROOT: Optional[Path] = None
 _recovered = threading.Lock()
+_on_screen = threading.local()   # ``until``：这条线程是界面线程，等写入程序最多等到这一刻
 _sweeping = threading.Lock()   # 启动恢复与更新前恢复不同时跑
 _kept: set = set()   # 本进程里没撤干净、留给下次启动的目录：本进程内不再撤第二次
 
@@ -637,7 +639,11 @@ def before_update() -> str:
     在托盘的更新定时器里跑：真有能撤的遗留时会等 runner 撤完（少见，断电 / 被杀之后），这几秒托盘不响应。"""
     with _sweeping:
         if cdx_reindex.runner_available() and not _yield_to_recalc():   # 没有 runner 撤不了（被杀毒隔离等）：不白试，原因里写明；重算画面开着不去开账套文件
-            _recover(0.0)
+            _on_screen.until = time.monotonic() + RUNNER_SCREEN_SECONDS
+            try:
+                _recover(0.0)
+            finally:
+                _on_screen.until = None
         return "; ".join(unresolved_leftovers())
 
 
@@ -1265,6 +1271,9 @@ def _run_runner_once(cmd: List[str], action: str, folder: Optional[Path] = None)
             log.error("[shared-write] runner %s made no progress for %ss: no longer waited for (not ended); its folder is kept",
                       action, RUNNER_STALL_SECONDS)
             raise RunnerAbandoned(f"runner {action} made no progress for {RUNNER_STALL_SECONDS}s, result pending") from None
+        if getattr(_on_screen, "until", None) is not None and now >= _on_screen.until:
+            log.warning("[shared-write] runner %s is still running; the screen does not wait any longer", action)
+            raise RunnerAbandoned(f"runner {action} still running, looked at again later") from None
         if now - said >= RUNNER_SAY_SECONDS:
             said = now
             log.info("[shared-write] runner %s is still writing, %.0fs past the time limit", action, now - started)

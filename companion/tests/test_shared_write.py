@@ -286,6 +286,26 @@ def test_a_runner_that_stops_moving_is_no_longer_waited_for_and_never_ended(monk
     assert still + W.RUNNER_STALL_SECONDS <= slow.now <= still + W.RUNNER_STALL_SECONDS + 2 * W.RUNNER_LOOK_SECONDS and not slow.killed
 
 
+def test_before_an_update_the_screen_does_not_wait_for_a_long_undo(monkeypatch):
+    """更新前收拾遗留在托盘界面线程里跑：写入程序还在撤也最多等 150 秒，界面不一直卡着；别的线程照常等到完。"""
+    slow = _Slow(monkeypatch, ends_at=600, works_until=600)
+    monkeypatch.setattr(cdx_reindex, "runner_available", lambda: True)
+    monkeypatch.setattr(W, "_yield_to_recalc", lambda: False)
+    monkeypatch.setattr(W, "unresolved_leftovers", lambda: ["x: " + W.LEFTOVER_REASONS["runner_running"]])
+    seen = []
+
+    def recover(_age):
+        with pytest.raises(W.RunnerAbandoned):
+            W._run_runner(["runner", "UNDO"], "UNDO")
+        seen.append(slow.now)
+
+    monkeypatch.setattr(W, "_recover", recover)
+    assert W.leftover_code(W.before_update()) == "runner_running"
+    assert seen[0] <= W.RUNNER_SCREEN_SECONDS + W.RUNNER_LOOK_SECONDS and not slow.killed
+    slow.now = 0.0
+    assert W._run_runner(["runner", "UNDO"], "UNDO") is True and slow.now == 600
+
+
 def test_the_undo_log_growing_counts_as_progress(tmp_path):
     before = W._runner_progress(object(), tmp_path)
     (tmp_path / "undo.txt").write_text("S|ARTRN|1|1", encoding="ascii")
