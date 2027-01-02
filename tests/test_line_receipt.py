@@ -561,6 +561,8 @@ PROCESS = {"Entering", "Reading from Express", "Reading from MR.ERP", "Recorded 
            "Reading the company list from the ERP. Tap the menu again in a moment.", "cowork.masters.reading"}
 # 过程词条只许写在这些兜底函数里（文件 → 函数）
 BUILDERS = {ERP + "line_cards.py": {"entering"}, ERP + "line_collection.py": {"_result_messages"},
+            # 第一张写进某本账套的票先读再问：那句 +【继续】，挂在 line_receipt.watch 上，同 Express 的「正在读取」（12-18、D-301）
+            ERP + "line_questions.py": {"_reading"},
             COWORK + "save.py": {"_entering"}, COWORK + "flow.py": {"_wait_accounts"}}
 # 兜底函数（与「正在读取」那句的取法）只许这些函数用：把它交给 line_receipt.start 的，或【查看结果】答此刻状态的
 CALLERS = {"entering": {"result", "_await"},  # result：只在 final（再点保存 / 查看结果）时回录入中

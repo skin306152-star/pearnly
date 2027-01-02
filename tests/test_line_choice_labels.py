@@ -161,7 +161,7 @@ class TypedNumber(unittest.TestCase):
         "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_collection.py": 1,
         "apps/pearnly_erp_portal/pearnly_erp_portal/integrations/line_items.py": 1,
         "apps/pearnly_cowork/pearnly_cowork/line/flow.py": 1,
-        "apps/pearnly_cowork/pearnly_cowork/line/items.py": 2,
+        "apps/pearnly_cowork/pearnly_cowork/line/items.py": 1,  # 问仓那一处撤了，仓由写账前置判定逐行问（D-300）
     }
 
     def test_every_numbered_list_that_takes_typing_reads_numbers_first(self):

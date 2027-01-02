@@ -624,10 +624,12 @@ def create_product_here(*, count, code, product_name, internal_code=None, track_
             frappe.throw(_("Several matches found for {0}. Please select a record.").format(value))
         if found:
             return {"name": found[0]["name"], "created": False}
-    values = here_record(task, company, code=code, internal_code=internal, product_name=product_name, track_serial=track_serial, **standard)
+    owner = express_push.owner(company, task.creation)
+    values = here_record(task, company, code=code, internal_code=internal, product_name=product_name, track_serial=track_serial,
+                         owner=owner or "", **standard)
     values["code"] = product_service._allocate_code()
     product_service._assert_unique(values["code"], None, internal=internal)
-    product_service._assert_unique(None, values.get("barcode"), qr=values.get("qr_payload"), owner=values["express_company"],
+    product_service._assert_unique(None, values.get("barcode"), qr=values.get("qr_payload"), owner=owner,
                                    company=company)  # 按这份盘点的公司核，不看本人此刻切在哪家（D-299）
     doc = frappe.get_doc({"doctype": PRODUCT, **values})
     # 建档权限只放这一条路（`count.write`）；商品页的其余能力照旧要 `products.manage`
