@@ -1634,6 +1634,7 @@ Stock of {0} is now {1},สต๊อก {0} คงเหลือ {1}
 Stock or expense for this company's documents like this?,บริษัทนี้บันทึกเอกสารประเภทนี้เข้าสินค้าคงเหลือหรือเป็นค่าใช้จ่าย
 Stock quantity not enough for Item Code: {0} under warehouse {1}. Available quantity {2} {3}.,สินค้า {0} ในคลังสินค้า {1} มีไม่เพียงพอ ใช้ได้ {2} {3}
 Stop watching,เลิกติดตาม
+Storage is full. Pictures cannot be added for now.,พื้นที่จัดเก็บเต็ม ยังเพิ่มรูปภาพไม่ได้ในขณะนี้
 Stored here for now; document numbers still come from the numbering rules,บันทึกไว้ก่อน เลขที่เอกสารยังออกตามกติกาการออกเลข
 Subcategory,หมวดหมู่ย่อย
 Submit,ยืนยัน
@@ -3177,6 +3178,7 @@ nav.stockCount,ตรวจนับสต็อก
 nav.stockTransfer,โอนย้ายระหว่างคลัง
 none,ไม่มี
 opening,ยอดยกมา
+original.storageFull,พื้นที่จัดเก็บเต็ม ยังเพิ่มรูปภาพไม่ได้ในขณะนี้
 paid,ชำระแล้ว
 pending_approval,รออนุมัติ
 person,บุคคล

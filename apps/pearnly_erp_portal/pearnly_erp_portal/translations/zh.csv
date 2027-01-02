@@ -1634,6 +1634,7 @@ Stock of {0} is now {1},{0} 的库存现为 {1}
 Stock or expense for this company's documents like this?,本公司这类单据走库存还是记费用？
 Stock quantity not enough for Item Code: {0} under warehouse {1}. Available quantity {2} {3}.,物料 {0} 在仓库 {1} 库存不足，可用 {2} {3}
 Stop watching,取消关注
+Storage is full. Pictures cannot be added for now.,存储空间已满，暂时不能添加图片。
 Stored here for now; document numbers still come from the numbering rules,先存着：单号仍按编号定义自动发
 Subcategory,子分类
 Submit,提交
@@ -3177,6 +3178,7 @@ nav.stockCount,盘点
 nav.stockTransfer,调拨
 none,无
 opening,期初
+original.storageFull,存储空间已满，暂时不能添加图片。
 paid,已付款
 pending_approval,待审批
 person,个人

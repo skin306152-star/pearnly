@@ -75,9 +75,10 @@ def over_limit() -> dict:
             GROUP BY l.product HAVING COUNT(*) > {CARDS}""", (ENTRY, ENTRY, CARD)):
         found.setdefault(product, {"cards": 0, "images": 0})["cards"] = count - CARDS
     for field, key, keep in ((CARD, "cards", 0), (IMAGE, "images", IMAGES)):
-        for product, count in frappe.db.sql(f"""SELECT p.name, COUNT(*) FROM `tabFile` f JOIN `tab{PRODUCT}` p ON p.name = f.attached_to_name
-                WHERE f.attached_to_doctype = %s AND f.attached_to_field = %s AND f.file_url != IFNULL(p.{field}, '')
-                GROUP BY p.name HAVING COUNT(*) > {keep}""", (PRODUCT, field)):  # loop-query: 两格各一条
+        statement = f"""SELECT p.name, COUNT(*) FROM `tabFile` f JOIN `tab{PRODUCT}` p ON p.name = f.attached_to_name
+            WHERE f.attached_to_doctype = %s AND f.attached_to_field = %s AND f.file_url != IFNULL(p.{field}, '')
+            GROUP BY p.name HAVING COUNT(*) > {keep}"""
+        for product, count in frappe.db.sql(statement, (PRODUCT, field)):  # loop-query: 两格各一条
             found.setdefault(product, {"cards": 0, "images": 0})[key] += count - keep
     return found
 

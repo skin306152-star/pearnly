@@ -19,9 +19,11 @@ from pearnly_erp_portal.access import guard
 # 库存单附件（入库 / 出库）、盘点照片（主会话 10-26）同一套上传：按方向要各自的开单能力
 CAPABILITY = {"purchase": "purchase.write", "sales": "sales.write", "stock_in": "stock.in", "stock_out": "stock.out",
               "stock_transfer": "stock.transfer", "stock_adjust": "stock.adjust",
-              "stock_count": "count.write"}
+              "stock_count": "count.write", "product": ("products.manage", "products.create", "count.write")}
 KINDS = {**{suffix: "image" for suffix in IMAGE_EXTENSIONS}, ".pdf": "pdf"}
 MAX_BYTES = UPLOAD_MAX_BYTES  # 共用层同一个数（页面上传框经启动信息 `pearnly_upload_max_bytes` 读它；12-03 由 20MB 放宽）
+# 库存卡、物料图片超过这么大就是页面没压过（压好的长边 1024 JPEG 远不到），改走服务器压
+PHOTO_DIRECT_BYTES = 1024 * 1024
 KEY = re.compile(r"[A-Za-z0-9-]{8,64}")
 HEIC = (".heic", ".heif")
 
@@ -29,7 +31,11 @@ HEIC = (".heic", ".heif")
 def _original_id(direction, request_key):
     if direction not in CAPABILITY:
         frappe.throw(_("Invalid value"))
-    guard.require(CAPABILITY[direction])
+    needed = CAPABILITY[direction]
+    if isinstance(needed, str):
+        guard.require(needed)
+    elif not any(guard.has(capability) for capability in needed):  # 物料图片：能改物料的、单据里和盘点时就地新建的都行
+        guard.require(needed[0])
     if not isinstance(request_key, str) or not KEY.fullmatch(request_key):
         frappe.throw(_("Invalid value"))
     seed = f"{frappe.local.site}|{frappe.session.user}|{direction}|{request_key}"
@@ -62,17 +68,17 @@ def _size(byte_size):
     return size
 
 
-def begin(direction, filename, byte_size, request_key):
+def begin(direction, filename, byte_size, request_key, photo=False):
     """直传第一步：``{"direct": 1, "url", "headers"}``；已登记过回 ``{"direct": 1, "done"}``；不直传（iPhone 照片、站点没配
-    原件层）回 ``{"direct": 0}``，页面改用 :func:`upload`。"""
+    原件层）回 ``{"direct": 0}``，页面改用 :func:`upload`。``photo``：库存卡、物料图片，只有页面压成小 JPEG 的才直传。"""
     original_id, size = _original_id(direction, request_key), _size(byte_size)
     suffix = file_extension(filename)
-    if suffix not in KINDS:
+    if suffix not in KINDS or photo and (suffix not in (".jpg", ".jpeg") or size > PHOTO_DIRECT_BYTES):
         return {"direct": 0}
     existing = _existing(original_id)
     if existing:
         return {"direct": 1, "done": _reply(existing)}
-    return store.begin_upload(original_id, suffix, size)
+    return store.begin_upload(original_id, suffix, size, **({"photo": True} if photo else {}))
 
 
 def finish(direction, filename, byte_size, request_key):
@@ -100,8 +106,9 @@ def finish(direction, filename, byte_size, request_key):
     return _reply(registered.create(original_id, filename, result))
 
 
-def upload(direction, request_key):
-    """经服务器上传一份（multipart 字段 ``file``）：交原件层存（iPhone 照片先转 JPEG）；站点没配原件层照旧建本机私有 File。"""
+def upload(direction, request_key, photo=False):
+    """经服务器上传一份（multipart 字段 ``file``）：交原件层存（iPhone 照片先转 JPEG；``photo`` 一律压成同一规格）；站点没配原件层照旧
+    建本机私有 File。"""
     from pearnly_core.execution.errors import Deferred
 
     original_id = _original_id(direction, request_key)
@@ -115,8 +122,12 @@ def upload(direction, request_key):
     existing = _existing(original_id)
     if existing:
         return _reply(existing)
+    if photo:
+        from pearnly_core.desk.upload import item_photo
+
+        content, filename = item_photo(content, filename)
     try:
-        stored = registered.put(original_id, filename, content)
+        stored = registered.put(original_id, filename, content, **({"photo": True} if photo else {}))
     except Deferred:
         frappe.throw(_("The file could not be saved. Please try again shortly."))
     if stored is None:  # 这个站点没配原件层：原件层会把读不出的图退回来，这里同样当场退
@@ -135,6 +146,8 @@ def _refused(code):
 
     if code == "image_unreadable":
         heic.unreadable()
+    if code == "storage_photo_full":
+        frappe.throw(_("original.storageFull"))
     frappe.throw(_("Invalid file"))
 
 

@@ -224,12 +224,12 @@ def _create(**kwargs):
 _module("pearnly_erp_portal.inventory.api", api_create_stock_entry=_create)
 
 
-def _shrink(content, filename, edge):
-    STATE["shrunk"].append((filename, edge))
+def _shrink(content, filename):
+    STATE["shrunk"].append(filename)
     return content, filename
 
 
-_module("pearnly_core.desk.upload", shrink_image=_shrink)
+_module("pearnly_core.desk.upload", item_photo=_shrink)
 
 
 def _attachment(file_id):
@@ -848,7 +848,7 @@ class Photos(Base):
         self.assertNotIn("photo", lines[0])
         # 同一份文件又是附件又是物料图片：各存一条
         self.assertEqual({lines[1]["photo"], *STATE["created"][0]["attachments"]}, {"FILE-1", "FILE-2"})
-        self.assertEqual(STATE["shrunk"], [("F1.png", stock_guide.PHOTO_EDGE)])
+        self.assertEqual(STATE["shrunk"], ["F1.png"])
 
     def test_the_same_file_on_two_lines_is_stored_once_per_line(self):
         name, found = self.walk("stock_adjust", {"warehouse": "WH1", "plus": [{"code": P1_WH1, "amount": "2"}], "minus": [{"code": P1_WH2, "amount": "1"}]},

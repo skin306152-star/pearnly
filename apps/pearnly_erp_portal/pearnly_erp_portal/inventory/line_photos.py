@@ -69,4 +69,12 @@ def urls(lines) -> dict:
                                limit_page_length=0))
 
 
-__all__ = ["DOCTYPE", "FIELD", "KEY", "bind", "check", "name_of", "saved", "urls"]
+def thumbs(names) -> dict:
+    """行图的小图地址 ``{File 名: 地址}``（没有小图的不在里面）；调用方已按单据判过权限。"""
+    from pearnly_core.originals import registered
+
+    return registered.thumbs(frappe.get_all("File", filters={"name": ["in", list(names)]}, fields=["name", "file_name", "file_url"],  # bounded: 一张单的行图
+                                            limit_page_length=0)) if names else {}
+
+
+__all__ = ["DOCTYPE", "FIELD", "KEY", "bind", "check", "name_of", "saved", "thumbs", "urls"]

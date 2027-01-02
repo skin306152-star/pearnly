@@ -119,26 +119,6 @@ def thumb_url(stored):
     return links.thumb_url(base, key, *stored)
 
 
-def listing(site):
-    """一个站存在甲骨文上的原件，逐页取全：``{对象名: (字节数, 存入时刻)}``（每月核对用）。"""
-    from pearnly_core.claude_ocr import client
-
-    found, after = {}, ""
-    while True:
-        page = client.internal("/v1/originals/list", {"site": site, "after": after})
-        found.update({name: (size, at) for name, size, at in page["objects"]})
-        after = page.get("next")
-        if not after:
-            return found
-
-
-def space():
-    """甲骨文那块盘用了多少：``{"used_percent", "free_bytes", "photo_full", "full"}``。"""
-    from pearnly_core.claude_ocr import client
-
-    return client.internal("/v1/originals/space", {})
-
-
 def read(stored):
     """取回整份原件字节（导出打包等少数地方）：经内部通道、核对 sha256。"""
     from pearnly_core.claude_ocr import client
@@ -158,4 +138,4 @@ def delete(names):
     return client.internal("/v1/originals/delete", {"objects": list(names)})
 
 
-__all__ = ["delete", "download_url", "enabled", "inspect", "listing", "preview_url", "read", "space", "thumb_url", "upload_target"]
+__all__ = ["delete", "download_url", "enabled", "inspect", "preview_url", "read", "thumb_url", "upload_target"]

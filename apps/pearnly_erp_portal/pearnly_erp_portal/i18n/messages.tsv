@@ -2553,3 +2553,4 @@ Stock card	库存卡	สต็อคการ์ด	在庫カード	stock.card.t
 Add stock card	添加库存卡	เพิ่มสต็อคการ์ด	在庫カードを追加	stock.card.add
 No stock card	无库存卡	ไม่มีสต็อคการ์ด	在庫カードなし	stock.card.none
 Cleared	已清理	ลบแล้ว	削除済み	stock.card.cleared
+Storage is full. Pictures cannot be added for now.	存储空间已满，暂时不能添加图片。	พื้นที่จัดเก็บเต็ม ยังเพิ่มรูปภาพไม่ได้ในขณะนี้	保存容量がいっぱいのため、現在は画像を追加できません。	original.storageFull

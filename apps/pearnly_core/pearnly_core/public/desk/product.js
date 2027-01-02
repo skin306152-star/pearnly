@@ -392,26 +392,28 @@ frappe.provide("frappe.pearnly");
 	//   email  —— 发邮件（只有收银台的发小票）；alert 官方注册了但前端没用，我们也不用。
 	// 只填进表单、还没保存（如按税号查到公司资料）官方不出声：传 `null`。默认 submit。
 	/** 一张缩略图。浏览器显示不了的（还没保存、保存时才转成 JPEG 的 TIFF）换成官方文件图标加文件名，不留破图。
-	 *  登记文件的地址是一串编号（`….bin`），不当文件名给人看。 */
-	p.photo = (url, name = "") => $("<img>").attr("alt", name).on("error", event => {
-		const last = String(url).split("/").pop(), label = name || (/\.bin$/.test(last) ? "" : last);
+	 *  登记文件的地址是一串编号（`….bin`），不当文件名给人看；存放处一时连不上的写「暂时无法显示」。
+	 *  `thumb`：小图地址，有就先用它；取不到（过期、存放处还没有这一版）再取 `url` 一次。 */
+	p.photo = (url, name = "", thumb = "") => $("<img>").attr("alt", name).on("error", event => {
+		if (thumb && event.target.getAttribute("src") === thumb) { event.target.src = url; return; }
+		const last = String(url).split("/").pop(), label = name || (/\.bin$/.test(last) ? __("Temporarily unavailable") : last);
 		$("<span class='pearnly-photo-file text-muted'>").html(frappe.utils.icon("file", "md"))
 			.append($("<span class='ellipsis'>").text(label))
 			.attr("title", label).replaceAll(event.target);
-	}).attr("src", url);
+	}).attr("src", thumb || url);
 
 	// ── 上传前缩照片（所有租户都开，参数由启动信息 `pearnly_shrink_photos` 给；见 `pearnly_core/desk/upload.py`）─────────────
 	// 按 EXIF 转正，只缩不放大：长边大于 2400 才缩到 2400（高质量缩放），存成 JPEG 0.92；其余（长边不超过 2400、PDF、
 	// 表格、SVG / GIF、浏览器解不开的 HEIC）原样返回。录入工作台与 ERP 采购 / 销售 / 出入库 / 盘点的照片上传口用。
 	// 缩图本身在 `desk/photo.js`（手机盘点页同一份）。
-	// `max_long_edge`：不拿去识别的照片（库存单的物料图片）可以缩得更小。
-	p.shrink_photo = async (file, max_long_edge) => {
+	// `more`：不拿去识别的照片（库存卡、物料图片，启动信息 `pearnly_item_photo`）缩得更小，`always` 时小图片、GIF / BMP 也转成 JPEG。
+	p.shrink_photo = async (file, more) => {
 		const given = frappe.boot.pearnly_shrink_photos;
-		const rule = given && max_long_edge ? { ...given, max_long_edge } : given;
+		const rule = given && more ? { ...given, ...more } : given;
 		if (!rule || !(file instanceof Blob)) return file;
 		try {
 			// 不缩的图片（GIF、BMP、TIFF 名字的）也按文件头核对扩展名：直传时登记的就是这个名字（D-185）
-			if (!/^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type || "")) return /^image\//i.test(file.type || "") ? await window.pearnlyTrueName(file) : file;
+			if (!(rule.always ? /^image\/(jpeg|png|webp|heic|heif|gif|bmp|avif)$/i : /^image\/(jpeg|png|webp|heic|heif)$/i).test(file.type || "")) return /^image\//i.test(file.type || "") ? await window.pearnlyTrueName(file) : file;
 			return await window.pearnlyShrinkPhoto(file, rule);
 		} catch (error) {
 			// 解不开（坏图、桌面浏览器的 HEIC）：原样上传，由服务端转或说清楚，不是页面的错，不回传（D-178）；别的错照报

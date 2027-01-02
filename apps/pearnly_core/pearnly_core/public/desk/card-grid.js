@@ -2,7 +2,7 @@
  *
  * 列表仍是 `p.list` 那一张：搜索、筛选、勾选、分页、点开都走同一套，只把「一行怎么画」换成一张卡。页面给了 `grid` 选项才有切换按钮：
  *   grid: {
- *     slots: row => [{label, photo, open}],         // 卡片上并排的几格：`photo` 图片地址，点它 `open()`；没图写格名
+ *     slots: row => [{label, photo, thumb, open}],         // 卡片上并排的几格：`photo` 图片地址（`thumb` 小图，有就画它），点它 `open()`；没图写格名
  *     lines: row => [[标签, 值, 列名]],             // 名称下面几行字；这一列在「选择列」里勾掉了就不出
  *     detail: 文字,                                 // 卡片右下「查看详情」（打开同点行）
  *   }
@@ -36,19 +36,19 @@
 		return node;
 	};
 	// 一张图：滚到才取（`loading` 要在 `src` 之前给，给晚了浏览器已经开始取）；显示不了的换成文件图标（同 `p.photo`）
-	const picture = url => {
-		const image = p.photo("", "");
-		image.attr("loading", "lazy").attr("decoding", "async").attr("src", url);
+	const picture = (url, thumb) => {
+		const image = p.photo(url, "", thumb).removeAttr("src");
+		image.attr("loading", "lazy").attr("decoding", "async").attr("src", thumb || url);
 		return image[0];
 	};
-	function slot(row, {label, photo}, index) {
+	function slot(row, {label, photo, thumb}, index) {
 		const box = element(photo ? "button" : "span", photo ? "pearnly-card-photo" : "pearnly-card-empty");
 		box.title = label;
 		if (!photo) { box.appendChild(element("span", "", label)); return box; }
 		box.type = "button";
 		box.setAttribute("aria-label", label);
 		Object.assign(box.dataset, {pearnlyRow: row.name, pearnlySlot: index});
-		box.appendChild(picture(photo));
+		box.appendChild(picture(photo, thumb));
 		return box;
 	}
 

@@ -75,6 +75,30 @@ def _copy(source, product):
     return registered.copy(source, attached_to_doctype=DOCTYPE, attached_to_name=product, attached_to_field=FIELD).name
 
 
+THUMBS = {"image_url": "image_thumb", "stock_card": "stock_card_thumb"}
+
+
+def with_thumbs(rows, key="name"):
+    """一页物料的行带上小图地址（``image_thumb``、``stock_card_thumb``；没有小图的不带，页面用大图）。行是已按权限取到的，``key`` 是物料号
+    那一格。只认挂在**这件物料名下**的文件：那一格里可以填任何地址，填了别处的文件地址也拿不到它的小图。"""
+    from pearnly_core.originals import registered
+
+    wanted = {(row[key], row[field]) for row in rows for field in THUMBS if str(row.get(field) or "").startswith("/private/files/")}
+    if not wanted:
+        return rows
+    products = list({product for product, _url in wanted})
+    rows_of = frappe.get_all("File", filters={"attached_to_doctype": DOCTYPE, "attached_to_name": ["in", products]},  # bounded: 一页物料，每件几条
+                             fields=["name", "file_name", "file_url", "attached_to_name"], limit_page_length=0)
+    files = {(file.attached_to_name, file.file_url): file for file in rows_of}
+    found = registered.thumbs([files[one] for one in wanted if one in files])
+    for row in rows:
+        for field, thumb in THUMBS.items():
+            file = files.get((row[key], row.get(field)))
+            if file and file.name in found:
+                row[thumb] = found[file.name]
+    return rows
+
+
 def _retire(product, previous):
     if not previous.startswith("/"):
         return
@@ -93,4 +117,4 @@ def update_from_entry(name, by=None) -> None:
     stock_card.update_from_entry(name, by)
 
 
-__all__ = ["attach", "update_from_entry"]
+__all__ = ["attach", "update_from_entry", "with_thumbs"]

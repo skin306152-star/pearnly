@@ -45,7 +45,7 @@ def update_from_entry(name, by=None) -> None:
         try:
             _update(product, chosen[product], entry)  # loop-query: 一张单附了库存卡的几件物料，每件两个事务
             frappe.db.commit()
-            photo_retention.trim(product)
+            photo_retention.trim(product)  # loop-query: 同上
             frappe.db.commit()
         except Exception:  # noqa: BLE001 — 记下，别的物料照常；最后整个任务重试
             frappe.db.rollback()
@@ -83,7 +83,7 @@ def _newer_entry(product, entry) -> bool:
 
 
 def on_rows(rows) -> list:
-    """库存页一页的行带上物料图片与库存卡，一次查全；行是已按权限取到的那一页。"""
+    """库存页一页的行带上物料图片与库存卡（连小图地址），一次查全；行是已按权限取到的那一页。"""
     names = list({row["product"] for row in rows}) or [""]
     found = {row.name: row for row in frappe.get_all(DOCTYPE, filters={"name": ["in", names]},  # bounded: 一页的物料
                                                      fields=["name", "image_url", FIELD], limit_page_length=0)}
@@ -91,7 +91,9 @@ def on_rows(rows) -> list:
         product = found.get(row["product"]) or {}
         row["image_url"] = product.get("image_url") or ""
         row[FIELD] = product.get(FIELD) or ""
-    return rows
+    from pearnly_erp_portal.products import photos
+
+    return photos.with_thumbs(rows, key="product")
 
 
 __all__ = ["FIELD", "on_rows", "queue_entry", "update_from_entry"]

@@ -304,14 +304,14 @@ frappe.provide("frappe.pearnly.pos_next");
 		available_map[row.name] = on_hand;
 		item_meta[row.name] = {
 			item_name: row.product_name || row.name,
-			item_image: row.image_url || "",
+			item_image: row.image_thumb || row.image_url || "",
 			uom: row.unit || "",
 			stock_uom: row.base_unit || row.unit || "",
 		};
 		return {
 			item_code: row.name,
 			item_name: row.product_name || row.name,
-			item_image: row.image_url || "",
+			item_image: row.image_thumb || row.image_url || "",
 			stock_uom: row.unit || "",
 			uom: row.unit || "",
 			price_list_rate: Number(row.unit_price || 0),
@@ -886,6 +886,10 @@ frappe.provide("frappe.pearnly.pos_next");
 
 		class PearnlyItemSelector extends O.ItemSelector {
 			constructor(args) { super(args); this.pearnly_scope = building_scope; }
+			/** 商品卡上的图滚到才取：一页 40 件，官方一次全取。 */
+			get_item_html(item) {
+				return super.get_item_html(item).replace('class="item-img"', 'class="item-img" loading="lazy" decoding="async"');
+			}
 			// 扫码：**用我们现成那条路**（旧页面商品区顶上那颗相机的做法）——
 			// 官方这个搜索框只认 `onscan.js` 那种键盘楔式扫码枪；`options: "Barcode"` 是**框架自己的开关**，
 			// 打开后 `ControlData.setup_barcode_field()` 会给控件挂上那颗 `icon-scan-barcode` 的

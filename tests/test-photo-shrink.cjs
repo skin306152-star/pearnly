@@ -66,6 +66,12 @@ function browser({ enumeration = true, orients = true, size = [8000, 6000], brok
     assert.equal(await desk.shrink_photo(raw), raw);
     assert.equal(caught.length, reported, error.name);
   }
+  // 库存卡、物料图片：小图片、GIF / BMP 也转，规格由调用方给
+  let given;
+  scope.window.pearnlyShrinkPhoto = async (file, rule) => { given = rule; return 'small'; };
+  const gif = new File([Uint8Array.from([0x47])], 'a.gif', { type: 'image/gif' });
+  assert.equal(await desk.shrink_photo(gif, { max_long_edge: 1024, quality: 0.8, always: true }), 'small');
+  assert.deepEqual([given.max_long_edge, given.quality, given.always], [1024, 0.8, true]);
   // 不缩的图片（名字、类型写成 BMP / TIFF 的）走同一个改名；PDF 不碰
   const real = browser(); scope.window.pearnlyTrueName = real.true_name;
   const bitmap = new File([Uint8Array.from(heads.jpg)], 'scan.tif', { type: 'image/tiff' }), pdf = new File(['%PDF'], 'a.pdf', { type: 'application/pdf' });
@@ -80,8 +86,8 @@ function browser({ enumeration = true, orients = true, size = [8000, 6000], brok
       append(child) { node.children.push(child); return node; }, replaceAll(target) { node.replaced = target; return node; } });
     made.push(node); return node; };
   const p = {};
-  vm.runInNewContext(product.slice(product.indexOf('p.photo = '), product.indexOf('// ── 上传前缩照片')), { p, $, frappe: { utils: { icon: name => `icon:${name}` } } });
-  for (const [url, name, label] of [['/private/files/scan.tif', 'scan.tif', 'scan.tif'], ['/private/files/a.tif', undefined, 'a.tif'], ['/private/files/ERO-1.bin', undefined, '']]) {
+  vm.runInNewContext(product.slice(product.indexOf('p.photo = '), product.indexOf('// ── 上传前缩照片')), { p, $, __: text => text, frappe: { utils: { icon: name => `icon:${name}` } } });
+  for (const [url, name, label] of [['/private/files/scan.tif', 'scan.tif', 'scan.tif'], ['/private/files/a.tif', undefined, 'a.tif'], ['/private/files/ERO-1.bin', undefined, 'Temporarily unavailable']]) {
     made.length = 0;
     const image = p.photo(url, name);
     assert.equal(image.attrs.src, url);
@@ -89,5 +95,14 @@ function browser({ enumeration = true, orients = true, size = [8000, 6000], brok
     image.error({ target: 'broken' });
     assert.deepEqual([made[1].replaced, made[1].icon, made[1].children[0].label], ['broken', 'icon:file', label]);
   }
+  // 有小图先画小图；小图取不到（过期、存放处还没有这一版）换大图再取一次，大图也取不到才是图标
+  made.length = 0;
+  const small_first = p.photo('/private/files/ERO-1.bin', '', 'https://store/t/1');
+  assert.equal(small_first.attrs.src, 'https://store/t/1');
+  const shown = { src: 'https://store/t/1', getAttribute: () => shown.src };
+  small_first.error({ target: shown });
+  assert.deepEqual([shown.src, made.length], ['/private/files/ERO-1.bin', 1]);
+  small_first.error({ target: shown });
+  assert.equal(made[1].replaced, shown);
   console.log('photo shrink: ok');
 })();

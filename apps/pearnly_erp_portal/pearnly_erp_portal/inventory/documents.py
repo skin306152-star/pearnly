@@ -382,6 +382,7 @@ def get_entry(name):
     # 老单 / 修复前生成的草稿行上没存单位：显示库存单位（空单位本来就按库存单位入账）
     stock_unit = stock_units(row.product for row in doc.get("lines") or [] if not row.unit)
     photos = line_photos.urls(doc.get("lines") or [])
+    thumbs = line_photos.thumbs(photos)
     tracked = serials.tracked(names, company) if doc.status == "draft" else set()  # 按台的行没有库存卡那一格（只有能改的单用得上）
     data["lines"] = [
         {"product": row.product, "qty": row.qty, "unit": row.unit or stock_unit.get(row.product) or None,
@@ -391,6 +392,7 @@ def get_entry(name):
                                  (shown.get(row.product) or {}).get("attribute")),
          "unit_cost": row.unit_cost, "unit_cost_manual": bool(row.get("unit_cost_manual")),
          "serials": units.get(row.idx, []), "photo": line_photos.saved(row) or None, "photo_url": photos.get(line_photos.saved(row)),
+         "photo_thumb": thumbs.get(line_photos.saved(row)),
          "photo_cleared": bool(line_photos.saved(row)) and doc.status != "draft" and line_photos.saved(row) not in photos,
          "tracked": row.product in tracked,
          **positions.public(row, doc.warehouse, company=company)}

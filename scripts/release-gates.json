@@ -551,6 +551,16 @@
       "duration": "看收掉它的那一件",
       "needs": "登记里写的那一件"
     },
+    "originals-disk": {
+      "product": "server",
+      "title": "存原件的那台盘还够（票据原件、库存卡与物料图片）",
+      "judge": "originals_disk",
+      "standalone": "发版工作流里本来没有这一关：那台快满时会先停收图片、再停收全部，告警邮件已停，靠发版预检与每月恢复演练报出来（2027-01-02）",
+      "release_only": "看的是那台盘此刻的用量，与提交无关",
+      "remedy": "找负责人定怎么扩（旧票据挪走或加盘）；定了之前别发会多存图片的版本",
+      "duration": "看定下的办法",
+      "needs": "负责人定"
+    },
     "device-records": {
       "product": [
         "server",

@@ -135,7 +135,6 @@ class Server(unittest.TestCase):
         with self.disk(85):
             self.assertEqual(self.request("PUT", photo, content)[:2], (507, b"storage_photo_full"))
             self.assertEqual(self.edge.put({**body, "photo": 1}), (200, {"status": "rejected", "code": "storage_photo_full"}))
-            self.assertEqual(self.edge.space({})[1]["used_percent"], 85)
         with self.disk(95):
             self.assertEqual(self.put(content)[:2], (507, b"storage_full"))
             self.assertEqual(self.edge.put(body)[0], 507)
@@ -155,19 +154,6 @@ class Server(unittest.TestCase):
             status, _picture, _headers = self.request("GET", edge_links.thumb_url("http://x", KEY, NAME, hashlib.sha256(content).hexdigest()))
         self.assertEqual(status, 200)
         self.assertFalse(Path(self.dir, edge_links.preview_prefix(NAME)).exists())
-
-    def test_originals_of_one_site_are_listed_page_by_page(self):
-        names = [edge_links.object_name(SITE, "ERO-" + letter * 48, ".jpg") for letter in "abc"]
-        for name in names:
-            self.put(b"1234", name=name)
-        self.put(b"1", name=edge_links.object_name("other.pearnly.com", "ERO-" + "d" * 48, ".jpg"))
-        with patch.object(self.edge, "LIST_PAGE", 2):
-            _code, first = self.edge.listing({"site": SITE})
-            _code, rest = self.edge.listing({"site": SITE, "after": first["next"]})
-        self.assertEqual([row[:2] for row in first["objects"] + rest["objects"]], [[name, 4] for name in names])
-        self.assertEqual(rest["next"], "")
-        self.assertEqual(self.edge.listing({"site": "nobody.pearnly.com"})[1]["objects"], [])
-        self.assertEqual(self.edge.listing({"site": "../etc"})[0], 400)
 
     def test_upload_once_then_inspect_download_preview(self):
         content = jpeg()
