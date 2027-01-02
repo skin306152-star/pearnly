@@ -120,7 +120,7 @@ def loosened(now: dict, before: dict | None) -> list[str]:
 
 
 def _git(*args) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True)
+    return subprocess.run(["git", "-c", "core.quotepath=off", *args], cwd=ROOT, capture_output=True, text=True)
 
 
 def base_commit(ref: str) -> str:
@@ -140,12 +140,12 @@ def new_entries(found, commit: str) -> list:
     """相对基线提交新增的入口：把那一版解到临时目录再扫一遍。"""
     with tempfile.TemporaryDirectory(prefix="pearnly-scale-") as folder:
         archive = Path(folder) / "base.tar"
-        subprocess.run(["git", "archive", "-o", str(archive), commit], cwd=ROOT, check=True)
+        subprocess.run(["git", "-c", "core.quotepath=off", "archive", "-o", str(archive), commit], cwd=ROOT, check=True)
         tree = Path(folder) / "tree"
         with tarfile.open(archive) as handle:
             handle.extractall(tree, filter="data")
-        subprocess.run(["git", "init", "-q"], cwd=tree, check=True)
-        subprocess.run(["git", "add", "-A", "-f"], cwd=tree, check=True)
+        subprocess.run(["git", "-c", "core.quotepath=off", "init", "-q"], cwd=tree, check=True)
+        subprocess.run(["git", "-c", "core.quotepath=off", "add", "-A", "-f"], cwd=tree, check=True)
         before = {e.id for e in scale.collect(tree)[0]}
     return [e for e in found if e.id not in before]
 

@@ -152,7 +152,7 @@ def main(argv=None) -> int:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--strict", action="store_true")
     args = parser.parse_args(argv)
-    commit = subprocess.run(["git", "describe", "--always", "--dirty", "--abbrev=10", "--exclude=*"], cwd=scale.ROOT, capture_output=True,
+    commit = subprocess.run(["git", "-c", "core.quotepath=off", "describe", "--always", "--dirty", "--abbrev=10", "--exclude=*"], cwd=scale.ROOT, capture_output=True,
                             text=True, check=True).stdout.strip()
     found, _ = scale.collect()
     left, wrong = write(args.out, found, scale.rules(), commit)
