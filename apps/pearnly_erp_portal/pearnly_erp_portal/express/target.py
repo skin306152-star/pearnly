@@ -82,12 +82,16 @@ def remembered(company, day, found, listed) -> tuple:
 
 
 def away_key(company, day, found, listed) -> str:
-    """选过、此刻不在名单里的那本的键（:func:`remembered` 要问 :data:`AWAY` 的那本；``found`` 空着——这一天一本都选不出——时同样认）；没有回空串。
+    """选过（没选过的，一直写的）、此刻不在名单里的那本的键（:func:`remembered` 要问 :data:`AWAY` 的那本；``found`` 空着——这一天一本都选不出——时同样认）；没有回空串。
     Express 与 MR.ERP 同一条。"""
     day = str(day)[:10]
     following = not found or not str(found[0].get("period_start") or "")[:10] <= day <= (str(found[0].get("period_end") or "")[:10] or "9999")
     chosen = account_match.carried(choices.years_chosen(company), day, found[0]) if found else choices.years_chosen(company)
-    _year, key, away = account_match.chosen_for(chosen, day, {item["key"] for item in found}, listed, following)
+    here = {item["key"] for item in found}
+    year, key, away = account_match.chosen_for(chosen, day, here, listed, following)
+    if not year and len(found) < 2:   # 从没选过的：一直写的那本（同 :func:`remembered`，D-322）
+        written = account_match.carried(choices.years_written(company), day, found[0]) if found else choices.years_written(company)
+        _year, key, away = account_match.chosen_for(written, day, here, listed, following)
     return key if away else ""
 
 

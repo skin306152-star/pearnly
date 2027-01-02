@@ -162,6 +162,7 @@ class BookChoice(unittest.TestCase):
         held = target.pick(company, day)
         self.assertEqual((held["book"], target.hold_of(held), held["subject"]), (None, contracts.BOOK_AWAY, "year:2026-01-01"))
         self.assertIsNone(target.current(company, day))                                # 主档也不读剩下那本
+        self.assertEqual(held["away"], "K2")                                           # 这时答的题记在等的那本名下，它回来不再问（D-322）
         self.assertIsNone(book_choice.question("CO-1", day))                           # LINE 收票前不问：存成单等它回来
         self.assertEqual(target.pick(company, "2025-03-05")["reason"], contracts.NO_BOOK)
         asked = json.dumps([{"kind": choices.ACCOUNT_SET, "options": held["options"]}])
@@ -306,6 +307,7 @@ class BookChoice(unittest.TestCase):
             self.memory[("CO-1", kind, "year:2023-01-01")] = "M1"
             self.assertEqual(pick("2026-03-05", mine)["book"]["key"], "M1")
             self.assertEqual([pick("2026-03-05", left)["book"] for left in (other, later)], [None, None])
+            self.assertEqual(pick("2026-03-05", other)["away"], "M1")
         self.assertEqual(pick("2026-03-05", mine, other)["book"]["key"], "M1")   # 选过的不多问一次
         choices.remember("CO-1", choices.ACCOUNT_SET, "year:2026-01-01", "M2")      # 人选了剩下那本
         self.assertEqual(pick("2026-03-05", other)["book"]["key"], "M2")
