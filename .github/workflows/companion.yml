@@ -67,6 +67,10 @@ jobs:
         # 正式发布（companion-release.yml，GitHub 的机器）发布前也跑同一步
         if: runner.environment == 'github-hosted'
         run: python packaging/smoke_launch.py dist/companion/companion.exe
+      # 真装一遍（2027-01-02 D-328）：有文件被占着时不许把旧版装没；占用放开后能装上；卸载清空。会换掉机器上的 CC，只在 GitHub 的机器上跑
+      - name: Install over a running CC, with a file in use, and uninstall
+        if: runner.environment == 'github-hosted'
+        run: python packaging/install_check.py dist/CC-Setup.exe
       # 不再把安装包存成运行附件（11-06：每次检查一份约 144 MB，一天十几次把 GitHub Actions 0.5 GB 存储用满）。
       # 要装到测试机的包走 companion-release.yml -f target=staging（发到 pearnly.com/downloads），或 companion-build.yml 手动打。
       # 云端精简包（packaging/companion-cloud.spec）以前只在正式发布（companion-release.yml）里打、才第一次启动；12-20 起每次 Companion checks
