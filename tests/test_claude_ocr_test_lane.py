@@ -3,6 +3,7 @@
 
 真的 HTTP 服务（``serve.py`` 的 ``Handler``，本机回环），只有调 Claude 换成假的。不联网、不调识别。
 """
+import base64
 import contextlib
 import hashlib
 import http.client
@@ -116,18 +117,34 @@ class BothLanes(Base):
             self.assertEqual(self.post(token, body=body)[0], 200)
         self.assertEqual(self.used, ["live-key-value", "test-key-value"])
 
-    def test_the_originals_routes_serve_both_lanes(self):
-        data = b"original"
-        digest = hashlib.sha256(data).hexdigest()
-        target = Path(os.environ["ORIGINALS_ROOT"], OBJECT)
-        target.parent.mkdir(parents=True)
-        for token in ("live-token-value", "test-token-value"):
-            target.write_bytes(data)
-            self.assertEqual(self.post(token, "/v1/originals/fetch", {"object": OBJECT, "sha256": digest})[0], 200)
-            self.assertEqual(self.post(token, "/v1/originals/delete", {"objects": [OBJECT]}), (200, {"deleted": 1}))
-            self.assertFalse(target.exists())
-            self.assertEqual(self.post(token, "/v1/originals/put", {"object": "../x"})[0], 400)
-            self.assertEqual(self.post(token, "/v1/originals/inspect", {"object": OBJECT})[1]["code"], "original_missing")
+    def test_both_lanes_keep_and_fetch_originals_but_only_live_deletes(self):
+        """测试站是线上站点的副本，对象名相同：测试令牌走哪个接口都删不掉已有的原件和预览。"""
+        data, checks = b"original", serve.originals_server.checks
+        root = Path(os.environ["ORIGINALS_ROOT"])
+        target, preview = root / OBJECT, root / serve.originals_server.links.preview_prefix(OBJECT) / "p1"
+        named = {"object": OBJECT, "filename": "a.jpg"}
+        put = {**named, "data": base64.b64encode(data).decode()}
+        gone = {"objects": [OBJECT]}
+
+        def there():
+            return target.exists(), preview.exists()
+        for token, deletes in (("test-token-value", False), ("live-token-value", True)):
+            with self.subTest(token), mock.patch.object(checks, "inspect", return_value={"kind": "image"}):
+                self.assertEqual(self.post(token, "/v1/originals/put", put)[1]["status"], "ok")
+                self.assertEqual(self.post(token, "/v1/originals/inspect", named)[1]["status"], "ok")
+                self.assertEqual(self.post(token, "/v1/originals/fetch", {
+                    "object": OBJECT, "sha256": hashlib.sha256(data).hexdigest()}), (200, {"data": put["data"]}))
+            for path, body in (("delete", gone), ("inspect", named), ("put", put)):
+                with self.subTest(token, path=path), mock.patch.object(checks, "inspect", side_effect=checks.Rejected("bad")):
+                    for file in (target, preview):
+                        file.parent.mkdir(parents=True, exist_ok=True)
+                        file.write_bytes(data)
+                    status, answer = self.post(token, f"/v1/originals/{path}", body)
+                    self.assertEqual(there(), (not deletes, not deletes))
+                    if path == "delete":
+                        self.assertEqual((status, answer), (200, {"deleted": 1}) if deletes else (403, {"error": "delete_not_allowed"}))
+                    else:
+                        self.assertEqual((status, answer), (200, {"status": "rejected", "code": "bad"}))
 
 
 class LaneOff(Base):

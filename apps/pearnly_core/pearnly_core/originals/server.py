@@ -53,8 +53,8 @@ def _read(name):
 # ── 对生产（内部接口）─────────────────────────────────────────────────────────────────────────────────────
 
 
-def inspect(body):
-    """上传后核对：读出这份原件，过与服务器收原件同一份检查；不通过就删掉（页面才能用同一个键重传）。"""
+def inspect(body, may_delete=True):
+    """上传后核对：读出这份原件，过与服务器收原件同一份检查；不通过就删掉（页面才能用同一个键重传）。``may_delete`` 见 :func:`route`。"""
     name, filename = body.get("object"), body.get("filename")
     if not links.valid_object(name):
         return 400, {"status": "error", "code": "invalid_request"}
@@ -65,7 +65,8 @@ def inspect(body):
         try:
             meta = checks.inspect(filename, content)
         except (checks.Rejected, checks.OcrInputError) as error:
-            _remove(name)
+            if may_delete:
+                _remove(name)
             return 200, {"status": "rejected", "code": error.code}
     return 200, {"status": "ok", "meta": meta, "md5": hashlib.md5(content).hexdigest()}
 
@@ -101,7 +102,7 @@ def fetch(body):
     return 200, {"data": base64.b64encode(content).decode()}
 
 
-def put(body):
+def put(body, may_delete=True):
     """生产手上已有字节的原件（LINE 收单、CC 对话交来的文件）：直接交来存（同一对象只写一次；已有且内容相同算存过），
     存完照上传后同一份检查核对，不通过就删掉。"""
     name, filename = body.get("object"), body.get("filename")
@@ -128,16 +129,22 @@ def put(body):
             pass
         finally:
             os.remove(temporary)
-    return inspect({"object": name, "filename": filename})
+    return inspect({"object": name, "filename": filename}, may_delete)
 
 
 ROUTES = {"/v1/originals/inspect": inspect, "/v1/originals/put": put, "/v1/originals/delete": delete,
           "/v1/originals/fetch": fetch}
 
 
-def route(path, body):
+def route(path, body, may_delete=True):
+    """``may_delete=False``（识别服务的测试通道）：什么都不删。测试站是线上站点的副本，站点名、对象名相同，原件又在同一个目录，
+    副本的每日清理会删到线上还在用的那份。删除接口回拒绝；核对不通过的也留着，只回不通过。"""
     handler = ROUTES.get(path)
-    return handler(body) if handler else None
+    if handler is None:
+        return None
+    if handler is delete and not may_delete:
+        return 403, {"error": "delete_not_allowed"}
+    return handler(body, may_delete) if handler in (inspect, put) else handler(body)
 
 
 # ── 对浏览器（签名地址）────────────────────────────────────────────────────────────────────────────────────

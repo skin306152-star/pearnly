@@ -16,7 +16,7 @@ from pearnly_core.originals import server as originals_server
 
 class Handler(claude.Handler):
     def route(self, path, body):
-        return originals_server.route(path, body)
+        return originals_server.route(path, body, may_delete=self.lane == "live")  # 测试通道不删原件
 
 
 def main():
