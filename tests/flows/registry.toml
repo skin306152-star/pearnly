@@ -5548,6 +5548,25 @@ covers = [
 ]
 
 [[flow]]
+id = "erp.cc.guide.collection.placed-book"
+title = "ERP CC 引导收款：系统摆的账套在卡上改选另一本，卡片接着走，发票与收款单都按改选的那本（D-315；站点里照页面的调法走 view_of → answer → confirm，不点页面）"
+module = "scripts/flows/erp_cc_guide_collection_placed_book.py"
+product = "erp"
+start = "/assistant"
+user = "admin"
+datasets = ["new"]
+viewports = ["desktop"]
+camera = false
+covers = [
+  "apps/pearnly_core/pearnly_core/assistant/ledger.py",
+  "apps/pearnly_core/pearnly_core/assistant/guide/run.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/collection/guide.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/collection/service.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/express/conversation.py",
+  "apps/pearnly_erp_portal/pearnly_erp_portal/masters/cc_projects.py",
+]
+
+[[flow]]
 id = "erp.cc.guide.unwritable-answer"
 title = "ERP CC 引导采购：一张卡上几张没读到供应商的票各缺仓库 / 物料，答过的题不跳、不丢，都答完交得上，缺供应商的在复核卡上标着那一格（12-25 D-111、12-28 A10；站点里照页面的调法走 view_of → peek → answer，不点页面、不调识别）"
 module = "scripts/flows/erp_cc_guide_unwritable_answer.py"
